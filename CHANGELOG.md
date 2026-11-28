@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.52.0
+
+- deps: cartwheel-engine v0.90.0: Water3D can take what shows through its surface from a copy of the scene at the
+  view's own size (refraction_mode SCREEN), so a hull's outline under the line follows the hull instead of stepping. No
+  game sets it: in jetski it costs about 4.4 ms of the reference GPU at High (the seabed under most of the picture is then
+  shaded at the full size), more than the frame has. The water draws as before, so no program table changes.
+
 ## 0.51.0
 
 - deps: cartwheel-engine v0.89.0 (from v0.87.0, so v0.88.0 too: a GL skinned crowd's main-thread millisecond back, GL
