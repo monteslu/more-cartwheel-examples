@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.53.0
+
+- deps: cartwheel-engine v0.91.0: at High the meshes that cross the water (a craft, a rider's legs, a buoy, a post) are drawn
+  into the refraction at the view's own size while the seabed stays at half, so a hull's stern and a rider's legs keep their
+  outline under the line instead of stepping and striping. On by default (Water3D refraction_sharp); in jetski it costs
+  0.49 ms (WebGPU) and 0.58 ms (GL) of the reference GPU at High in a night harbour race. Every water game's program tables
+  drawn again (arenafps, coopplatformer, jetski, partypack, pirates, skyfighter).
+
 ## 0.52.0
 
 - deps: cartwheel-engine v0.90.0: Water3D can take what shows through its surface from a copy of the scene at the
