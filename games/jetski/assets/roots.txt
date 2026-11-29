@@ -13,6 +13,8 @@ models/mark_right.glb
 models/ramp.glb
 models/ramp_marks.glb
 textures/ramp-deck-wood.png
+textures/ramp-deck-bold.png
+textures/ramp-deck-wood-bold.png
 models/palm.glb
 models/rock0.glb
 models/rock1.glb

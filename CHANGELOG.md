@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.55.0
+
+- jetski: no strobing in normal play. Riding, the title's moving scene and the ramps failed the photosensitive flash
+  rules (WCAG 2.3.1 and the Harding limits) in ordinary races; each cause is fixed in the game, the water left as real as
+  it was:
+  - Spray swells and fades. Each spray system (the rooster tail, its mist, the side sheets, the carve) stays emitting
+    while a craft can throw water and shows through its tint's alpha, eased up in about a tenth of a second and down in a
+    quarter. Switched straight from the hull's contact, a hull skipping over chop turned them on and off several times a
+    second, and every switch on restarted the system and killed the drops in the air: 4 to 6 flashes a second at the
+    bottom left. The side sheets fade from 4 m off the lens instead of 2.2, and the other riders' mist is finer (two and
+    a half times the puffs at under half the opacity each), so no single big puff comes and goes by the lens or against
+    a canyon wall. The wake's foam, collar and waterline skirt ease with the hull's contact too; the wake's small dents
+    ride smooth tracks (a stepped hash walked one along the trough every 7 ticks, a regular 8.5 Hz flicker), and the foam
+    fanning off each side is half as white, so the wake's edges no longer flicker past the bottom corners at race speed;
+    the wakes' foam is a little thinner (a rider's own 0.8, the other riders' 0.4), so a pack's wakes streaming under the
+    camera at race speed do not flash.
+  - The title's camera keeps out of the way: it rides higher, on the swell but not the chop (the water under it averaged
+    over 3 m and eased over a second, its aim eased the same way), and each shot is picked clear of ramps and buoys a
+    second and a half ahead (the other flank, behind, or high behind), changed at most every 2.5 s, rising over a
+    ramp's top meanwhile. It drove through a ramp's piles and under its deck and swept buoys across the picture.
+  - Up a ramp the chase camera stands well over the deck from before the foot, eased in, and its rise and aim ease in
+    with the craft's height instead of switching at 2 m; beside a ramp it keeps 5 m out from the side and a metre
+    higher, so the girder, stiffeners and piles go by below the line of sight instead of at arm's length. No shake.
+  - The ramp decks' paint is softer: two dull ochre chevrons 11 m apart and the lip's stripes in a dirty cream and rust
+    orange of nearly the same lightness, a shade over the steel or timber (tools/make-effects.mjs; the old amber
+    chevrons every 7 m and cream lip went by under the camera four or five times a second).
+  - The red side's buoys are an orange red under the saturated-red share: pure red, a buoy's reflection broken up by a
+    storm's chop was five red flashes a second as a rider passed it.
+  - Red Reach's walls are a shade toward ochre (the land's tint there): as made, most of a sunlit wall was saturated
+    red, and spray drifting over it from a rider alongside was six red flashes a second.
+  - Debug switches for the controls: sw spray_soft, attract_calm, ramp_cam, deck_soft, buoy_soft, rock_soft (0: the
+    old behaviour); debug field cam.ramp_push.
+- tests: the flash sweep covers jetski's normal play: whole races on Crater Atoll, Red Reach, Iron Quay and Gale Bank's
+  storm, a stunt run up a ramp with tricks, and the title in championship, time trial, stunt and free roam, each on GL
+  and WebGPU, with must-fail controls for the spray, the wake, Red Reach's rock, the deck paint, the ramp-side and
+  ramp-climb cameras, the title camera and the buoy colour (the deck paint's on WebGPU only: on GL the deck shows the
+  same paint whichever is set). Waiting on the engine and marked as known failures: Gale Bank's race, jetski-storm and
+  jetski-wx-event (Water3D's planar reflection on the storm's steep swell shows dark patches that come and go from one
+  frame to the next; with the reflection off the same frames pass), and jetski-wx-calm on GL (on calm water the
+  planar reflection shows ghost streaks that flicker; with it off the frames pass). The sweep also gains the moving
+  title screens of coopplatformer, pirates and partypack and a run down tuxracer's Bunny Hill; the other games' titles
+  stand still. AGENTS.md says what normal play the sweep must cover and what in ordinary motion strobes.
+  tests/jetski-camera.mjs: the thick spray must make 1.1x the thin spray's bright white under the camera, not
+  1.5x (1.17x on GL, 1.23x to 1.28x on WebGPU now), since the side sheets fade out nearer the lens.
+
 ## 0.54.0
 
 - deps: cartwheel-engine v0.92.0: the debug channel's `screen` command says where nodes are on the picture (a 3D node's

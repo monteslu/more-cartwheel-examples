@@ -1,6 +1,7 @@
 /* The water thrown about: the rooster tail behind each craft, spray off a carve, a mist that hangs in the low sun, and
  * bursts where something lands. Wakes and foam go into the water's ripple layer. */
 #include <math.h>
+#include <stdio.h>
 
 #include "cartwheel/environment.h"
 #include "cartwheel/input.h"
@@ -176,6 +177,35 @@ static void rain_tick(void) {
  * view: looking into a low sun the droplets glow in its colour and bloom (energy over 1), with it behind they are plain
  * white water, and at night they take the dim sky's colour. One colour and one energy a system, set only when they move */
 float g_spray_glow;     /* how back-lit the spray is now, 0..1, for the look gate */
+static float spray_rgb[3] = { 1, 1, 1 };
+/* Spray that swells and fades (sw spray_soft 0: the old spray, the flash sweep's control). Each system's emitting switch is
+ * left on while a craft could throw water and the spray is shown through its tint's alpha, eased toward what the hull
+ * throws now: in about a tenth of a second up, a quarter down. Switched straight from the hull's contact, a hull skipping
+ * over chop or leaning through a turn turned the rooster tail, the side sheets and the carve on and off several times a
+ * second, and every switch on starts a system's emission window afresh, killing the particles in the air: the white
+ * plume at the bottom of the picture went and came back from one frame to the next (the flash sweep: a sixth of the screen,
+ * 4 to 6 flashes a second, bottom left). Off, the emitting switch goes off only after the spray has faded out. The other
+ * riders' mist is also finer: two and a half times the puffs at under half the opacity each, the same veil on average
+ * but no single big puff against a canyon wall that comes and goes (in Red Reach's pack the riders' mist puffs were
+ * four red flashes a second over the red wall), and the side sheets fade from 4 m off the lens instead of 2.2 (by the
+ * lens their puffs came and went at the bottom corners, six flashes a second on Crater Atoll) */
+int g_spray_soft = 1;
+typedef struct spray_ease { float a; bool emit; } spray_ease;
+static spray_ease ease_tail[RACERS], ease_mist[RACERS], ease_sheet[2], ease_fine[2], ease_carve;
+static void spray_set(cw_node n, spray_ease *e, bool on, float scale, float dt) {
+  if (!g_spray_soft) {
+    e->a = on ? 1.0f : 0.0f;
+    if (e->emit != on) cw_node_set(n, "emitting", cw_val_bool(on)), e->emit = on;
+    cw_node_set(n, "color", cw_val_color(spray_rgb[0], spray_rgb[1], spray_rgb[2], 1));
+    return;
+  }
+  float want = on ? scale : 0.0f;
+  e->a += (want - e->a) * (1.0f - cw_exp(-dt * (want > e->a ? 9.0f : 4.0f)));
+  if (e->a < 0.004f && !on) e->a = 0;
+  bool emit = on || e->a > 0;
+  if (emit != e->emit) cw_node_set(n, "emitting", cw_val_bool(emit)), e->emit = emit;
+  cw_node_set(n, "color", cw_val_color(spray_rgb[0], spray_rgb[1], spray_rgb[2], e->a));
+}
 int g_spray_lit = 1;    /* sw spray_lit 0: the old flat white spray, the control */
 static void spray_light(void) {
   cw_sky_state sk;
@@ -199,19 +229,20 @@ static void spray_light(void) {
   /* front-lit or overcast: white water a shade under the sky; back-lit: the sun's colour, brighter */
   float k = g_spray_glow, base = 0.55f + 0.45f * day;
   float r = base * (1 - k) + sun.r * k, g = base * (1 - k) + sun.g * k, b = base * (1 - k) * 1.03f + sun.b * k;
+  spray_rgb[0] = r, spray_rgb[1] = g, spray_rgb[2] = b;
   static float last[4] = { -1, -1, -1, -1 };
   if (fabsf(r - last[0]) + fabsf(g - last[1]) + fabsf(b - last[2]) + fabsf(k - last[3]) < 0.01f) return;
   last[0] = r, last[1] = g, last[2] = b, last[3] = k;
   cw_value col = cw_val_color(r, g, b, 1);
   for (int i = 0; i < RACERS; i++) {
-    cw_node_set(tail[i], "color", col), cw_node_set(tail[i], "energy", cw_val_float(1.7f + 2.2f * k));
-    cw_node_set(mist[i], "color", col), cw_node_set(mist[i], "energy", cw_val_float(1.0f + 2.6f * k));
+    cw_node_set(tail[i], "energy", cw_val_float(1.7f + 2.2f * k));
+    cw_node_set(mist[i], "energy", cw_val_float(1.0f + 2.6f * k));
   }
   for (int s = 0; s < 2; s++) {
-    cw_node_set(sheet[s], "color", col), cw_node_set(sheet[s], "energy", cw_val_float(1.15f + 2.0f * k));
-    cw_node_set(sheet_fine[s], "color", col), cw_node_set(sheet_fine[s], "energy", cw_val_float(1.6f + 2.2f * k));
+    cw_node_set(sheet[s], "energy", cw_val_float(1.15f + 2.0f * k));
+    cw_node_set(sheet_fine[s], "energy", cw_val_float(1.6f + 2.2f * k));
   }
-  cw_node_set(side_spray, "color", col), cw_node_set(side_spray, "energy", cw_val_float(1.6f + 2.2f * k));
+  cw_node_set(side_spray, "energy", cw_val_float(1.6f + 2.2f * k));
   cw_node_set(bursts, "color", col), cw_node_set(bursts, "energy", cw_val_float(1.7f + 2.0f * k));
   cw_node_set(burst_mist, "color", col), cw_node_set(burst_mist, "energy", cw_val_float(1.0f + 2.4f * k));
 }
@@ -271,11 +302,27 @@ static void spray_weight(void) {
     cw_node_set(sheet_fine[s], "size", cw_val_float(t ? 0.024f : 0.017f));
   }
 }
+static void spray_soften(void) {
+  static int applied = -1;
+  int key = g_spray_soft * 2 + g_spray_thick;
+  if (applied == key) return;
+  applied = key;
+  bool k = g_spray_soft != 0, t = g_spray_thick != 0;
+  for (int i = 1; i < RACERS; i++) { /* (the other riders' mist: the player's own keeps its thick white plume) */
+    int base = 26;
+    float top = t ? 0.3f : 0.16f;
+    char ramp[96];
+    snprintf(ramp, sizeof ramp, "0 1 1 1 0, 0.12 1 1 1 %.3f, 1 1 1 1 0", k ? top * 0.42f : top);
+    cw_node_set(mist[i], "amount", cw_val_int(k ? base * 5 / 2 : base));
+    cw_node_set(mist[i], "color_ramp", cw_val_string(ramp));
+  }
+  for (int s = 0; s < 2; s++) cw_node_set(sheet[s], "camera_fade", cw_val_float(k ? 4.0f : 2.2f));
+}
 void fx_tick(float dt) {
   rain_tick();
   spray_light();
   spray_weight();
-  (void)dt;
+  spray_soften();
   for (int i = 0; i < RACERS; i++) {
     craft *c = &G.c[i];
     float sy, cy;
@@ -283,16 +330,23 @@ void fx_tick(float dt) {
     float v = c->speed;
     float k = v / 28.0f * (1.0f + 0.05f * (float)c->meter); /* the spray grows with the meter */
     bool wet = !c->air && c->wet > 0.15f;
+    /* the hull's contact eased like the spray (sw spray_soft): what it leaves on the water (the wake's foam and dents, the
+     * collar, the waterline skirt) swells and fades with it instead of going on and off as the hull skips over chop */
+    static float contact[RACERS];
+    if (g_spray_soft) contact[i] += ((wet ? 1.0f : 0.0f) - contact[i]) * (1.0f - cw_exp(-dt * (wet ? 9.0f : 3.0f)));
+    else contact[i] = wet ? 1.0f : 0.0f;
+    float ct = contact[i];
+    bool touch = ct > 0.02f;
     bool on = wet && v > 3 && c->in.throttle > 0.1f;
     /* the jet's rooster tail: up and back, higher with speed */
     t3_vec3 sp = { c->x - sy * 1.65f, c->surf + 0.1f, c->z - cy * 1.65f };
     cw_node3d_set_position(tail[i], sp);
-    cw_node_set(tail[i], "emitting", cw_val_bool(on));
+    spray_set(tail[i], &ease_tail[i], on, 1.0f, dt);
     cw_node_set(tail[i], "direction", cw_val_vec3(-sy * 0.45f + c->vx * 0.006f, 0.85f, -cy * 0.45f + c->vz * 0.006f));
     cw_node_set(tail[i], "speed_min", cw_val_float(3.0f + 3.5f * k));
     cw_node_set(tail[i], "speed_max", cw_val_float(5 + 4.5f * k));
     cw_node3d_set_position(mist[i], (t3_vec3){ sp.x - sy * 1.5f, sp.y + 0.5f, sp.z - cy * 1.5f });
-    cw_node_set(mist[i], "emitting", cw_val_bool(on && v > 7));
+    spray_set(mist[i], &ease_mist[i], on && v > 7, 1.0f, dt);
     cw_node_set(mist[i], "direction", cw_val_vec3(c->vx * 0.05f, 0.6f, c->vz * 0.05f));
     cw_node_set(mist[i], "speed_min", cw_val_float(0.5f + 2 * k));
     cw_node_set(mist[i], "speed_max", cw_val_float(1 + 4 * k));
@@ -307,8 +361,19 @@ void fx_tick(float dt) {
        * clear water at the line, faint from 7 m/s and full from 18 (sw skirt 2: full white at any speed, the coverage
        * check's control) */
       float wv = g_skirt == 2 ? 1.0f : cw_smoothstep(7.0f, 18.0f, v);
-      cw_node_set(skirt[i], "emitting", cw_val_bool(g_skirt && own && wet && c->spill <= 0 && wv > 0.0f));
-      cw_node_set(skirt[i], "color", cw_val_color(1, 1, 1, wv));
+      if (g_spray_soft) {
+        static spray_ease ease_skirt[2];
+        bool son = g_skirt && own && c->spill <= 0 && wv > 0.0f;
+        float want = son ? wv * ct : 0.0f, *a = &ease_skirt[i].a;
+        *a += (want - *a) * (1.0f - cw_exp(-dt * (want > *a ? 9.0f : 4.0f)));
+        if ((!son && *a < 0.004f) || !g_skirt) *a = 0; /* (sw skirt 0, a control, takes it away at once) */
+        bool emit = son || *a > 0;
+        if (emit != ease_skirt[i].emit) cw_node_set(skirt[i], "emitting", cw_val_bool(emit)), ease_skirt[i].emit = emit;
+        cw_node_set(skirt[i], "color", cw_val_color(1, 1, 1, *a));
+      } else {
+        cw_node_set(skirt[i], "emitting", cw_val_bool(g_skirt && own && wet && c->spill <= 0 && wv > 0.0f));
+        cw_node_set(skirt[i], "color", cw_val_color(1, 1, 1, wv));
+      }
       cw_node_set(skirt[i], "size", cw_val_float(g_skirt == 2 ? 0.5f : 0.2f + 0.4f * fminf(k, 1.2f)));
       cw_node_set(skirt[i], "energy", cw_val_float(g_skirt == 2 ? 3.0f : 1.0f));
       if (i == 0) { cw_value al; g_skirt_alive = cw_node_get_prop(skirt[0], "alive", &al) ? (int32_t)al.i : -1; }
@@ -322,12 +387,12 @@ void fx_tick(float dt) {
         t3_vec3 dir = { cy * sd * 0.62f - sy * 0.12f + c->vx * 0.018f, 0.5f, -sy * sd * 0.62f - cy * 0.12f + c->vz * 0.018f };
         bool go = wet && v > 7;
         cw_node3d_set_position(sheet[fl], at);
-        cw_node_set(sheet[fl], "emitting", cw_val_bool(go));
+        spray_set(sheet[fl], &ease_sheet[fl], go, 1.0f, dt);
         cw_node_set(sheet[fl], "direction", cw_val_vec3(dir.x, dir.y, dir.z));
         cw_node_set(sheet[fl], "speed_min", cw_val_float((0.8f + 2.0f * k) * out));
         cw_node_set(sheet[fl], "speed_max", cw_val_float((1.6f + 3.4f * k) * out));
         cw_node3d_set_position(sheet_fine[fl], at);
-        cw_node_set(sheet_fine[fl], "emitting", cw_val_bool(go));
+        spray_set(sheet_fine[fl], &ease_fine[fl], go, 1.0f, dt);
         cw_node_set(sheet_fine[fl], "direction", cw_val_vec3(dir.x, dir.y * 1.25f, dir.z));
         cw_node_set(sheet_fine[fl], "speed_min", cw_val_float((1.6f + 3 * k) * out));
         cw_node_set(sheet_fine[fl], "speed_max", cw_val_float((3 + 6 * k) * out));
@@ -339,33 +404,52 @@ void fx_tick(float dt) {
       /* (the hull's left is (cos, -sin): a right turn throws water out to the left) */
       t3_vec3 cp = { c->x + cy * side * 0.55f + sy * 0.1f, c->surf + 0.05f, c->z - sy * side * 0.55f + cy * 0.1f };
       cw_node3d_set_position(side_spray, cp);
-      cw_node_set(side_spray, "emitting", cw_val_bool(carve));
+      spray_set(side_spray, &ease_carve, carve || (g_spray_soft && wet && v > 8 && fabsf(s) > 0.1f), g_spray_soft ? fminf(1.0f, (fabsf(s) - 0.1f) / 0.3f) : 1.0f, dt);
       cw_node_set(side_spray, "direction", cw_val_vec3(cy * side * 0.8f - sy * 0.3f, 0.65f, -sy * side * 0.8f - cy * 0.3f));
       cw_node_set(side_spray, "speed_min", cw_val_float(2.5f + 7 * k * fabsf(s)));
       cw_node_set(side_spray, "speed_max", cw_val_float(4 + 11 * k * fabsf(s)));
     }
     /* wake: a churned trough from the jet (little dents all over it, foam thick at the stern), foam fanning off each side as
      * the hull passes */
-    if (wet && v > 1.5f) {
+    if (touch && v > 1.5f) {
+      /* (sw spray_soft: the wakes' foam a little thinner, the other riders' at 0.4, a rider's own at 0.8: a pack's five
+       * wakes and a rider's own trough streaming under the camera at race speed were five flashes a second at the bottom
+       * left, Red Reach 49 s) */
+      float wfoam = g_spray_soft ? (c->human ? 0.8f : 0.4f) : 1.0f;
       {
+        /* (sw spray_soft: the three dents ride smooth tracks along the trough, each swinging back and forth and side to
+         * side at its own slow, unrelated rates (0.9 to 2.6 s), so their foam lies in continuous threads. The old stepped
+         * hash walked the second dent along the wake every 7 ticks, a foam pulse at 8.5 Hz below the picture (Red Reach's
+         * pack, 71 s); dents scattered afresh every tick were blobs of foam coming and going behind the stern, 5 or 6
+         * flashes a second there) */
         uint32_t h = G.tick * 2654435761u + (uint32_t)i * 40503u;
+        static const float RB[3] = { 54, 78, 126 }, RL[3] = { 66, 96, 156 };
         for (int t = 0; t < 3; t++) {
           h = h * 747796405u + 2891336453u;
-          float back = 1.2f + (float)(h >> 24) / 255.0f * 5.0f, lat = ((float)((h >> 16) & 255) / 255.0f - 0.5f) * (0.6f + back * 0.24f);
-          cw_water_splash(G.water, c->x - sy * back + cy * lat, c->z - cy * back - sy * lat, 0.42f, 0.05f * k, 0.18f + 0.26f * k);
+          float ub = (float)(h >> 24) / 255.0f, ul = (float)((h >> 16) & 255) / 255.0f;
+          if (g_spray_soft) {
+            float ph = (float)i * 1.7f + (float)t * 2.3f;
+            ub = 0.5f + 0.5f * sinf((float)G.tick * TAU / RB[t] + ph), ul = 0.5f + 0.5f * sinf((float)G.tick * TAU / RL[t] + ph * 1.3f);
+          }
+          float back = 1.2f + ub * 5.0f, lat = (ul - 0.5f) * (0.6f + back * 0.24f);
+          cw_water_splash(G.water, c->x - sy * back + cy * lat, c->z - cy * back - sy * lat, 0.42f, 0.05f * k * ct, (0.18f + 0.26f * k) * ct * wfoam);
         }
       }
       float rx = cy, rz = -sy;
-      cw_water_wake(G.water, c->x - sy * 1.3f, c->z - cy * 1.3f, c->vx, c->vz, 0.5f, 0.045f + 0.03f * k, 0.35f + 0.4f * k);
-      cw_water_wake(G.water, c->x + rx * 0.6f + sy * 0.3f, c->z + rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k, 0.6f * k);
-      cw_water_wake(G.water, c->x - rx * 0.6f + sy * 0.3f, c->z - rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k, 0.6f * k);
+      /* (sw spray_soft: the foam fanning off each side at half its old whiteness. Full, the white edges of the wake
+       * streaming past the bottom corners at race speed were a regular 8.5 Hz flicker there, five flashes a second in
+       * Red Reach's pack; the trough between them keeps its foam) */
+      float fan = g_spray_soft ? 0.5f : 1.0f;
+      cw_water_wake(G.water, c->x - sy * 1.3f, c->z - cy * 1.3f, c->vx, c->vz, 0.5f, (0.045f + 0.03f * k) * ct, (0.35f + 0.4f * k) * ct * wfoam);
+      cw_water_wake(G.water, c->x + rx * 0.6f + sy * 0.3f, c->z + rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.6f * k * ct * fan * wfoam);
+      cw_water_wake(G.water, c->x - rx * 0.6f + sy * 0.3f, c->z - rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.6f * k * ct * fan * wfoam);
     }
     /* the hull's collar: the ring of bubbles a moving hull pushes up along its sides, three rings along it, thickest
      * at the bow, from walking pace up (a hull at rest has none: the water at its side shows the hull through it); the
      * collar layer is round the first player, so others' fall outside it */
-    if (g_waterline && !c->air && c->wet > 0.15f && v > 1.0f)
+    if (g_waterline && (g_spray_soft ? touch : !c->air && c->wet > 0.15f) && v > 1.0f)
       for (int r = -1; r <= 1; r++)
-        cw_water_collar(G.water, c->x + sy * 0.85f * (float)r, c->z + cy * 0.85f * (float)r, 0.5f, c->vx, c->vz, 0.9f * fminf(1.0f, (v - 1.0f) / 6.0f));
+        cw_water_collar(G.water, c->x + sy * 0.85f * (float)r, c->z + cy * 0.85f * (float)r, 0.5f, c->vx, c->vz, 0.9f * fminf(1.0f, (v - 1.0f) / 6.0f) * (g_spray_soft ? ct : 1.0f));
     /* a ring on the water at each buoy passed cleanly: the water keeps the score */
     if (c->ok_tick > 0 && c->human) {
       const float *b = BUOY_AT(c->ok_tick - 1);

@@ -323,6 +323,12 @@ static void cmd_switch(int argc, const char **argv, cw_reply *r) {
     else if (!strcmp(argv[1], "sink")) { extern float g_sink; g_sink = v; }
     else if (!strcmp(argv[1], "floats")) { extern int g_floats; g_floats = (int)v; }
     else if (!strcmp(argv[1], "spray_lit")) { extern int g_spray_lit; g_spray_lit = (int)v; }
+    else if (!strcmp(argv[1], "spray_soft")) { extern int g_spray_soft; g_spray_soft = (int)v; } /* 0: the spray switched on and off with the hull, as before (the flash sweep control) */
+    else if (!strcmp(argv[1], "attract_calm")) { extern int g_attract_calm; g_attract_calm = (int)v; } /* 0: the old title camera, low on the chop, through ramps and by buoys */
+    else if (!strcmp(argv[1], "buoy_soft")) { extern int g_buoy_soft; void view_buoy_repaint(void); g_buoy_soft = (int)v; view_buoy_repaint(); } /* 0: the red buoys pure red, as before */
+    else if (!strcmp(argv[1], "deck_soft")) { extern int g_deck_soft; g_deck_soft = (int)v; { void view_ramps_refresh(void); view_ramps_refresh(); } } /* 0: the decks' old bold paint */
+    else if (!strcmp(argv[1], "rock_soft")) { extern int g_rock_soft; void view_land_tint(void); g_rock_soft = (int)v; view_land_tint(); } /* 0: Red Reach's walls as red as before */
+    else if (!strcmp(argv[1], "ramp_cam")) { extern int g_ramp_cam; g_ramp_cam = (int)v; } /* 0: the old chase up a ramp, at the deck */
     else if (!strcmp(argv[1], "finish_hold")) g_finish_hold = v;
     else if (!strcmp(argv[1], "fov_span")) { extern float g_fov_span; g_fov_span = v; }
     else if (!strcmp(argv[1], "speedlines")) { extern int g_speedlines_on; g_speedlines_on = (int)v; }
@@ -648,6 +654,7 @@ static void init(void *user) {
   { extern int g_waterline_stamps; cw_debug_i32("fx.waterline", &g_waterline_stamps); }
   { extern int32_t g_near_floats; cw_debug_i32("fx.near_floats", &g_near_floats); extern int float_count; cw_debug_i32("fx.floats", &float_count); }
   { extern float g_spray_glow; cw_debug_f32("fx.spray_glow", &g_spray_glow); }
+  { extern float g_cam_push; cw_debug_f32("cam.ramp_push", &g_cam_push); }
   cw_debug_i32("race.rocket", &G.rocket);
   cw_debug_i32("race.bog", &G.bog);
   { extern float g_hud_rev; cw_debug_f32("hud.rev", &g_hud_rev); }

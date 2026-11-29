@@ -409,6 +409,17 @@ static void scatter_add(const char *model, const char *far_model, const char *ma
 }
 
 static cw_node land_n, landmark_n, hook_n;
+/* the land's tint over its splat. Red Reach's walls a shade toward ochre (sw rock_soft 0: as before, the flash sweep's
+ * control): as made, most of a sunlit wall was saturated red (red over 80 % of the light), and spray drifting over it
+ * from a rider alongside, or a mist puff in front of it, was six red flashes a second at the top of the picture */
+int g_rock_soft = 1;
+void view_land_tint(void) {
+  t3_material *lm = G.land ? cw_terrain_material(G.land) : NULL;
+  if (!lm) return;
+  bool soft = g_rock_soft && !strcmp(DEF->id, "canyon");
+  lm->color = soft ? (t3_color){ 1.55f * 0.88f, 1.5f * 1.45f, 1.45f * 1.5f } : (t3_color){ 1.55f, 1.5f, 1.45f };
+  lm->version++;
+}
 static bool g_marks_stale = true;
 static void land_init(cw_node root) {
 
@@ -427,7 +438,7 @@ static void land_init(cw_node root) {
   land_n = n;
   G.land = cw_terrain_of(n);
   cw_terrain_set_side_detile(G.land, d->side_detile);
-  { t3_material *lm = cw_terrain_material(G.land); if (lm) lm->color = (t3_color){ 1.55f, 1.5f, 1.45f }; }
+  view_land_tint();
   size_t bytes;
   uint32_t *ctl = cw_asset_load(d->control, &bytes);
   if (!ctl || bytes != (size_t)(d->quads + 1) * (d->quads + 1) * 4) CW_FATAL("course control missing");
@@ -465,12 +476,26 @@ int g_ramp_marks = 1, g_ramps_hide;
 int g_ramp_skin = -1;
 static t3_material *ramp_deck_mat;
 static t3_texture *deck_tex[2];
+/* sw deck_soft 0: the decks' old bold paint, amber chevrons every 7 m and a cream lip (tools/make-effects.mjs writes both:
+ * the flash sweep's control). Loaded with the game like the others (loaded on the switch, GL had already sent it up as
+ * linear colour before its colour space was set, and the paint came out washed white) */
+int g_deck_soft = 1;
+static t3_texture *deck_bold[2];
+static t3_texture *deck_load(const char *path) {
+  t3_texture *t = cw_res_texture(cw_res_load(path, CW_RES_TEXTURE));
+  if (!t) return NULL;
+  t3_retain(t);
+  if (deck_tex[0]) t->wrap_s = deck_tex[0]->wrap_s, t->wrap_t = deck_tex[0]->wrap_t;
+  t->color_space = T3_SRGB_COLOR_SPACE;
+  return t;
+}
 static void ramps_skin(void) {
   static const char *const TIMBER[] = { "atoll", "sound", "canyon" };
   int k = 0;
   for (unsigned i = 0; i < sizeof TIMBER / sizeof TIMBER[0]; i++) if (!strcmp(DEF->id, TIMBER[i])) k = 1;
   if (g_ramp_skin >= 0) k = g_ramp_skin;
-  if (ramp_deck_mat && deck_tex[k] && ramp_deck_mat->map != deck_tex[k]) { t3_material_set_map(ramp_deck_mat, deck_tex[k]); ramp_deck_mat->version++; }
+  t3_texture *want = !g_deck_soft && deck_bold[k] ? deck_bold[k] : deck_tex[k];
+  if (ramp_deck_mat && want && ramp_deck_mat->map != want) { t3_material_set_map(ramp_deck_mat, want); ramp_deck_mat->version++; }
   for (int p = 0; p < ramp_part_n; p++) if (cw_node_valid(ramp_nodes[p])) cw_node_set(ramp_nodes[p], "visible", cw_val_bool(!g_ramps_hide && (p < ramp_mark_from || g_ramp_marks != 0)));
 }
 void view_ramps_refresh(void) { ramps_skin(); }
@@ -518,8 +543,9 @@ static void ramps_init(cw_node root) {
   }
   /* both decks loaded with the game, so a course change reads nothing off the disk */
   if (ramp_deck_mat) { deck_tex[0] = ramp_deck_mat->map; if (deck_tex[0]) t3_retain(deck_tex[0]); }
-  deck_tex[1] = cw_res_texture(cw_res_load("res://textures/ramp-deck-wood.png", CW_RES_TEXTURE));
-  if (deck_tex[1]) { t3_retain(deck_tex[1]); if (deck_tex[0]) { deck_tex[1]->wrap_s = deck_tex[0]->wrap_s, deck_tex[1]->wrap_t = deck_tex[0]->wrap_t; } deck_tex[1]->color_space = T3_SRGB_COLOR_SPACE; }
+  deck_tex[1] = deck_load("res://textures/ramp-deck-wood.png");
+  deck_bold[0] = deck_load("res://textures/ramp-deck-bold.png");
+  deck_bold[1] = deck_load("res://textures/ramp-deck-wood-bold.png");
   ramps_apply();
 }
 
@@ -735,7 +761,24 @@ float mark_size(void) {
   return fminf(1.45f, fmaxf(1.0f, 1.0f + (amp - 2.0f) * 0.12f));
 }
 
-/* the buoy's band and lamp take its side's colour; one shared material per side */
+/* the buoy's band and lamp take its side's colour; one shared material per side. The red side's paint is an orange red
+ * (sw buoy_soft 0: the old pure red, the flash sweep's control). Pure red, it and its reflection were saturated red, and
+ * passing a buoy at arm's length in a storm its reflection broken up by the chop was five red flashes a second in the
+ * middle of the picture; the orange red keeps under the saturated-red share in the picture and in the water */
+int g_buoy_soft = 1;
+static t3_color buoy_col(int side) {
+  return side ? (g_buoy_soft ? (t3_color){ 1.0f, 0.26f, 0.06f } : (t3_color){ 1.0f, 0.12f, 0.03f }) : (t3_color){ 0.98f, 0.72f, 0.02f };
+}
+void view_buoy_repaint(void) {
+  for (int side = 0; side < 2; side++) for (int l = 0; l < 2; l++) {
+    t3_material *m = l ? lamp_mat[side] : band_mat[side];
+    if (!m) continue;
+    t3_color col = buoy_col(side);
+    float e = l ? 6.0f : 1.1f;
+    m->color = col, m->emissive = (t3_color){ col.r * e, col.g * e, col.b * e };
+    m->version++;
+  }
+}
 static void buoy_paint(t3_object *o, int side) {
   if (o->type == T3_MESH) {
     t3_mesh *m = (t3_mesh *)o;
@@ -747,7 +790,7 @@ static void buoy_paint(t3_object *o, int side) {
       t3_material **slot = lamp ? &lamp_mat[side] : &band_mat[side];
       if (!*slot) {
         *slot = t3_material_clone(mat);
-        t3_color col = side ? (t3_color){ 1.0f, 0.12f, 0.03f } : (t3_color){ 0.98f, 0.72f, 0.02f };
+        t3_color col = buoy_col(side);
         (*slot)->color = col;
         /* lit, so the colour holds in the dark and through rain */
         float e = lamp ? 6.0f : 1.1f;
@@ -934,12 +977,121 @@ static float clear_of_swell(float x, float z, const craft *c) {
   return need;
 }
 int g_attract_clear = 1; /* debug: 0 is the control, a camera that ignores the swell */
+float g_cam_push;        /* metres the chase is held out from a ramp side now (debug cam.ramp_push) */
+int g_ramp_cam = 1;      /* sw ramp_cam 0: the old chase up a ramp (the flash sweep's control) */
 float g_cam_acc_max; /* the chase camera's worst acceleration while racing, m/s^2 */
 int32_t g_cam_flips, g_cam_ticks; /* ticks its acceleration (over 30 m/s^2) turned back on itself; ticks measured */
 int g_cam_jitter;    /* debug: 1 shakes the chase camera, the no-shake gate's control */
 
+/* a ramp within margin metres of (x, z) (its deck's footprint grown by that much): the height of its top, or -1e9 */
+static float ramp_near(float x, float z, float margin) {
+  float top = -1e9f;
+  for (int r = 0; r < RAMPS; r++) {
+    float dx = x - G.ramp_x[r], dz = z - G.ramp_z[r], reach = ramp_hl(r) + margin;
+    if (dx * dx + dz * dz > reach * reach + ramp_hw(r) * ramp_hw(r)) continue;
+    float sy, cy;
+    cw_sincos(G.ramp_yaw[r], &sy, &cy);
+    float a = dx * sy + dz * cy, l = dx * -cy + dz * sy;
+    if (fabsf(a) > ramp_hl(r) + margin || fabsf(l) > ramp_hw(r) + margin) continue;
+    float t = ramp_top_at(r) + g_ramp_lift;
+    if (t > top) top = t;
+  }
+  return top;
+}
+/* the attract's shot from (x, z) is in the way of something standing in the sea: the camera at a ramp (in its piles or over
+ * its deck), now or a second and a half on as the craft goes, a ramp's deck or a buoy between it and the craft, or a buoy
+ * at the lens */
+static bool attract_in_way(float x, float z, const craft *c) {
+  float ax = x + c->vx * 1.5f, az = z + c->vz * 1.5f;
+  if (ramp_near(x, z, 7.0f) > -1e8f || ramp_near(ax, az, 7.0f) > -1e8f) return true;
+  for (int i = 1; i < 8; i++) {
+    float t = (float)i / 8.0f, px = x + (c->x - x) * t, pz = z + (c->z - z) * t;
+    if (ramp_near(px, pz, 2.0f) > -1e8f || ramp_near(px + c->vx * 1.5f, pz + c->vz * 1.5f, 2.0f) > -1e8f) return true;
+    for (int b = 0; b < BUOY_N; b++) {
+      float dx = BUOYS[b][0] - px, dz = BUOYS[b][1] - pz, ex = BUOYS[b][0] - (px + c->vx * 1.2f), ez = BUOYS[b][1] - (pz + c->vz * 1.2f);
+      if (dx * dx + dz * dz < 4.0f * 4.0f || ex * ex + ez * ez < 4.0f * 4.0f) return true;
+    }
+  }
+  for (int b = 0; b < BUOY_N; b++) {
+    float dx = BUOYS[b][0] - x, dz = BUOYS[b][1] - z, ex = BUOYS[b][0] - ax, ez = BUOYS[b][1] - az;
+    if (dx * dx + dz * dz < 9.0f * 9.0f || ex * ex + ez * ez < 9.0f * 9.0f) return true;
+  }
+  return false;
+}
+/* The attract's calm camera (sw attract_calm 0: the old one, the flash sweep's control). It rode 1 to 2 m over the water
+ * with its height on the chop under it and its aim on the bobbing hull, so the picture rocked with the chop, a regular
+ * 3.5 Hz flicker at the left of the picture; and nothing kept it out of what stands in the sea: it drove through a
+ * ramp's piles and under its deck, and swept a buoy across the picture at arm's length (the flash sweep: 5 flashes a
+ * second, 2 of them red). Now it rides higher, on the swell but not the chop (the water under it averaged over 3 m and
+ * eased over a second), its aim eased the same way, and each shot is picked clear of the ramps and buoys a second and a
+ * half ahead: the other flank, else behind, else high behind; one that comes into the way is changed for another at
+ * most every 2.5 s, and meanwhile the camera rises over a ramp's top */
+int g_attract_calm = 1;
 static bool attract_camera(float dt) {
   if (G.state != RACE_ATTRACT) return false;
+  if (g_attract_calm) {
+    const craft *c = &G.c[G.order[0]];
+    float sy, cy;
+    cw_sincos(c->yaw, &sy, &cy);
+    G.cam_orbit += dt;
+    if (G.cam_orbit > 32.0f) G.cam_orbit -= 32.0f;
+    int shot = (int)(G.cam_orbit / 8.0f);
+    static int last_shot = -1, cool, pick;
+    static float sea, look_y;
+    bool cut = shot != last_shot || G.cam[0] == 0;
+    last_shot = shot;
+    /* right of the hull is (-cos, sin) */
+    static const float SHOTS[4][4] = { { 0, 7.0f, 2.8f, 8 }, { 8.5f, 1.0f, 2.4f, 1.5f }, { -5.5f, -10.0f, 2.6f, -2 }, { -12.0f, 6.0f, 3.2f, 3 } };
+    float cand[4][4];
+    memcpy(cand[0], SHOTS[shot], sizeof cand[0]);
+    memcpy(cand[1], SHOTS[shot], sizeof cand[1]), cand[1][0] = -cand[1][0];
+    cand[2][0] = 0, cand[2][1] = 7.0f, cand[2][2] = 2.8f, cand[2][3] = 8;
+    cand[3][0] = 0, cand[3][1] = 10.0f, cand[3][2] = 6.0f, cand[3][3] = 10;
+#define CAND_XZ(k, X, Z) float X = c->x - cy * cand[k][0] - sy * cand[k][1], Z = c->z + sy * cand[k][0] - cy * cand[k][1]
+    if (cool > 0) cool--;
+    bool repick = cut;
+    if (!cut && cool == 0) { CAND_XZ(pick, px, pz); if (pick < 3 && (attract_in_way(px, pz, c) || shot_blocked(px, pz, cand[pick][2], c))) repick = true; }
+    if (repick) {
+      int k = 0;
+      for (; k < 3; k++) { CAND_XZ(k, px, pz); if (!shot_blocked(px, pz, cand[k][2], c) && !attract_in_way(px, pz, c)) break; }
+      if (!cut && k != pick) cool = 150;
+      if (k != pick) cut = true;
+      pick = k;
+    }
+    CAND_XZ(pick, cx, cz);
+#undef CAND_XZ
+    float up = cand[pick][2], lookf = cand[pick][3];
+    /* the sea under it, without the chop: five points 3 m apart, eased over a second */
+    float mean = 0;
+    static const float RING[5][2] = { { 0, 0 }, { 3, 0 }, { -3, 0 }, { 0, 3 }, { 0, -3 } };
+    for (int i = 0; i < 5; i++) mean += cw_water_height_at(G.water, cx + RING[i][0], cz + RING[i][1], G.wt) * 0.2f;
+    sea = cut ? mean : sea + (mean - sea) * (1.0f - cw_exp(-dt * 1.0f));
+    float gnd = ground_at(cx, cz), want = (sea > gnd ? sea : gnd) + up;
+    float clear = clear_of_swell(cx, cz, c);
+    if (clear + 0.1f > want) want = fminf(clear + 0.1f, want + 2.2f);
+    { float top = ramp_near(cx, cz, 12.0f); if (top > -1e8f && want < top + 3.5f) want = top + 3.5f; }
+    float ly = c->y + 0.7f;
+    look_y = cut ? ly : look_y + (ly - look_y) * (1.0f - cw_exp(-dt * 1.5f));
+    float lx = c->x + sy * lookf, lz = c->z + cy * lookf;
+    memcpy(G.cam_prev, G.cam, sizeof G.cam);
+    memcpy(G.look_prev, G.look, sizeof G.look);
+    G.cam[0] = cx, G.cam[2] = cz;
+    G.cam[1] = cut ? want : G.cam[1] + (want - G.cam[1]) * (1.0f - cw_exp(-dt * 2.0f));
+    float h = cw_water_height_at(G.water, cx, cz, G.wt);
+    if (G.cam[1] < h + 0.8f) G.cam[1] = h + 0.8f;
+    { float fx = lx - cx, fz = lz - cz, fl = sqrtf(fx * fx + fz * fz);
+      if (fl > 0.1f) { float off = fl * 0.2f; lx += fz / fl * off, lz -= fx / fl * off; } }
+    G.look[0] = lx, G.look[1] = look_y, G.look[2] = lz;
+    if (G.cam[1] < cw_water_height_at(G.water, cx, cz, G.wt)) G.attract_under++;
+    if (ground_at(cx, cz) > G.cam[1] - 0.3f) G.attract_land++;
+    if (land_between(cx, G.cam[1], cz, c)) G.attract_blocked++;
+    if (clear > G.cam[1]) G.attract_hidden++;
+    if (cut) memcpy(G.cam_prev, G.cam, sizeof G.cam), memcpy(G.look_prev, G.look, sizeof G.look);
+    G.cam_fov_prev = G.cam_fov = shot == 3 && pick < 2 ? 44.0f : 56.0f;
+    cw_water_ripple_follow(G.water, c->x + sy * 20.0f, c->z + cy * 20.0f);
+    cw_water_collar_follow(G.water, c->x, c->z);
+    return true;
+  }
   const craft *c = &G.c[G.order[0]];
   float sy, cy;
   cw_sincos(c->yaw, &sy, &cy);
@@ -1049,11 +1201,55 @@ static void chase(int seat, float dt) {
     back += 1.6f * air_k, up += 0.7f * air_k;
     if (seat == 0) g_cam_eye[3] = air_k; }
   float wx = c->x - bx * back + cy * 7.0f * off - cy * side_off, wz = c->z - bz * back - sy * 7.0f * off + sy * side_off;
+  /* riding along a ramp's side (sw ramp_cam): the camera keeps 5 m out from it, eased out and back. Behind a craft that
+   * hugs the side it ran inside the side girder, its web and stiffeners and the piles passing at arm's length across the
+   * top left of the picture four times a second (the flash sweep, Crater Atoll 41 s). Held 5 m out and a metre higher,
+   * the piles go by smaller and slower, below the line of sight */
+  float side_lift = 0;
+  if (g_ramp_cam) {
+    static float push_s[2][2];
+    float px = 0, pz = 0;
+    for (int r = 0; r < RAMPS; r++) {
+      float dx = wx - G.ramp_x[r], dz = wz - G.ramp_z[r], rs, rc;
+      if (dx * dx + dz * dz > (ramp_hl(r) + 12.0f) * (ramp_hl(r) + 12.0f)) continue;
+      cw_sincos(G.ramp_yaw[r], &rs, &rc);
+      float a = dx * rs + dz * rc, l = dx * -rc + dz * rs, hw = ramp_hw(r) + 5.0f;
+      if (fabsf(a) > ramp_hl(r) + 8.0f || fabsf(l) >= hw) continue;
+      /* only beside it: the craft alongside, outside the deck (never off the lip or up the foot) */
+      float ca = (c->x - G.ramp_x[r]) * rs + (c->z - G.ramp_z[r]) * rc, cl = (c->x - G.ramp_x[r]) * -rc + (c->z - G.ramp_z[r]) * rs;
+      if (fabsf(ca) > ramp_hl(r) + 6.0f || fabsf(cl) < ramp_hw(r)) continue;
+      float out = (cl < 0 ? -hw : hw) - l;
+      if (out * (cl < 0 ? -1.0f : 1.0f) <= 0) continue;
+      px += -rc * out, pz += rs * out;
+    }
+    float kp = 1.0f - cw_exp(-dt * 6.0f);
+    if (G.tick < 3) kp = 1;
+    push_s[seat][0] += (px - push_s[seat][0]) * kp, push_s[seat][1] += (pz - push_s[seat][1]) * kp;
+    wx += push_s[seat][0], wz += push_s[seat][1];
+    if (seat == 0) g_cam_push = sqrtf(push_s[0][0] * push_s[0][0] + push_s[0][1] * push_s[0][1]);
+    side_lift = fminf(1.0f, sqrtf(push_s[seat][0] * push_s[seat][0] + push_s[seat][1] * push_s[seat][1]) / 2.0f);
+  }
   float wh = cw_water_height_at(G.water, wx, wz, G.wt);
   /* up after a jump: the camera rises with the craft, so the air is seen and the craft stays in the picture */
   float rise = c->y - wh > 2.0f ? 0.97f : 0.45f;
-  float wy = (c->y * rise + wh * (1.0f - rise)) + up;
+  /* (sw ramp_cam: eased in from 1 m to 3 m over the water, not switched at 2 m, which jolted the camera up a ramp) */
+  if (g_ramp_cam) rise = 0.45f + 0.52f * cw_smoothstep(1.0f, 3.0f, c->y - wh);
+  float wy = (c->y * rise + wh * (1.0f - rise)) + up + 1.0f * side_lift;
   if (wy < wh + 1.25f) wy = wh + 1.25f;
+  /* climbing a ramp (sw ramp_cam): the camera stands well over the deck from before the foot, so the deck and its paint
+   * slide by far below and the horizon stays in the picture. Clamped 1.4 m over it at the last moment, it came up the
+   * slope at the deck's height, the deck filling the picture and its chevrons and the craft's shadow sweeping through it
+   * four or five times a second (the flash sweep) */
+  float deck_lift = 0;
+  if (g_ramp_cam) {
+    float dk, best = -1e9f;
+    for (int k = 0; k < 4; k++) { float ax = wx + bx * 3.0f * (float)k, az = wz + bz * 3.0f * (float)k; if (ramp_over(ax, az, &dk) && dk > best) best = dk; }
+    static float lift_s[2];
+    float want = best > -1e8f ? fmaxf(0.0f, best + 2.6f - wy) : 0.0f;
+    lift_s[seat] += (want - lift_s[seat]) * (1.0f - cw_exp(-dt * (want > lift_s[seat] ? 4.0f : 1.5f)));
+    if (G.tick < 3) lift_s[seat] = want;
+    deck_lift = lift_s[seat], wy += deck_lift;
+  }
   float kx = 1.0f - cw_exp(-dt * 18.0f), ky = 1.0f - cw_exp(-dt * (c->air && c->air_time > 0.25f ? 11.0f : 5.5f));
   bool first_tick = G.cam[0] == 0;
   if (G.tick < 3 || G.cam[0] == 0) kx = ky = 1;
@@ -1069,6 +1265,7 @@ static void chase(int seat, float dt) {
   /* the camera's place behind the craft, for its gate: metres back along the ground, and over the water under it */
   { float dx = G.cam[0] - c->x, dz = G.cam[2] - c->z; g_cam_eye[0] = sqrtf(dx * dx + dz * dz), g_cam_eye[1] = G.cam[1] - cw_water_height_at(G.water, G.cam[0], G.cam[2], G.wt), g_cam_eye[2] = c->speed; }
   float lx = c->x + sy * 7.0f * (1.0f - 0.8f * off), lz = c->z + cy * 7.0f * (1.0f - 0.8f * off), ly = (c->y - wh > 2.0f ? c->y : c->y * 0.7f + cw_water_height_at(G.water, lx, lz, G.wt) * 0.3f) + 1.0f;
+  if (g_ramp_cam) { float k = cw_smoothstep(1.0f, 3.0f, c->y - wh); ly = c->y * (0.7f + 0.3f * k) + cw_water_height_at(G.water, lx, lz, G.wt) * 0.3f * (1 - k) + 1.0f + 0.5f * deck_lift; }
   float kl = 1.0f - cw_exp(-dt * 8.0f);
   if (G.tick < 3 || G.look[0] == 0) kl = 1;
   G.look[0] += (lx - G.look[0]) * kl;

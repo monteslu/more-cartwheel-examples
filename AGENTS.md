@@ -33,7 +33,16 @@ and no regular flicker above 3 Hz): one romdev `frame({op:'flash'})` call a run,
 `--host native` runs the native build instead. Each entry's control, the same frames with an 8 Hz full-screen strobe
 over them, must fail; a `mustFail` entry is a game's own control (the old behaviour a fix replaced), whose run must
 still fail. A new game adds entries for
-its explosions, hits, weapons, pickups, weather, menus and transitions.
+its explosions, hits, weapons, pickups, weather, menus and transitions, and for its normal play end to end: a whole
+race or round on several of its courses or levels, and its title screen's moving scene. A short stretch misses what
+only comes round now and then (a chase camera beside a ramp, a pack's wake, an attract shot past a buoy).
+
+Ordinary motion strobes too. Spray and particles shown or hidden by a per-tick condition flicker (turning a
+GPUParticles3D's `emitting` on restarts its emission window and kills the particles in the air): leave it on and ease
+the tint's alpha instead. A camera at arm's length from repeated structure (piles, stiffeners, deck paint) or riding
+the chop sweeps it through the picture several times a second: keep it clear and smooth its height. Saturated red
+(linear R over 80 % of R+G+B) counts as red flashes wherever it is broken up by water or passed close by. A hashed
+"random" pattern stepped by the tick can be periodic: use a real hash.
 
 ## Newcomer and idle-seat gates
 

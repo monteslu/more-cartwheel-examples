@@ -3,7 +3,9 @@
 //   the water than the old chase did at the same moment, and never under the water (cam.under_ticks stays 0). Control:
 //   sw cam_old 1 (the old chase) fails the bound against itself by construction; the numbers are printed for both.
 //   Thick spray: in the same frame, the bright white (luminance over 0.85) in the lower middle of the picture is at least
-//   1.5x what the thin spray of before (sw spray_thick 0, the control) makes.
+//   1.1x what the thin spray of before (sw spray_thick 0, the control) makes. (1.5x until 0.55.0: the side sheets now fade
+//   from 4 m off the lens instead of 2.2, since their puffs by the lens came and went as flashes, so less of the plume's
+//   white is right under the camera; 1.17x on GL and 1.23x to 1.28x on WebGPU then)
 //   Water on the lens: a hard landing beads drops on the camera's glass that clear within 2.5 s and never cover more than
 //   15 % of the middle third. Control: sw lens 0 makes none.
 //   A long flight (a drop from 8 m): 0.9 s into it the camera has eased at least 0.5 m further back than without the
@@ -79,7 +81,7 @@ for (const backend of BACKENDS) {
   /* (the spray alone: the foam skirt along the hull, white in both, is left out of both) */
   const thick = await ride(backend, ['sw skirt 0'], 240, 'spray-thick'), thin = await ride(backend, ['sw skirt 0', 'sw spray_thick 0'], 240, 'spray-thin');
   const bt = bright(thick.path), bn = bright(thin.path);
-  check(`${backend}: thick white spray, at least 1.5x the thin spray's bright water`, bt >= 1.5 * bn && bn > 0, `${bt} bright pixels against ${bn} (${(bt / Math.max(1, bn)).toFixed(2)}x)`);
+  check(`${backend}: thick white spray, at least 1.1x the thin spray's bright water`, bt >= 1.1 * bn && bn > 0, `${bt} bright pixels against ${bn} (${(bt / Math.max(1, bn)).toFixed(2)}x)`);
   const land = await ride(backend, [], 75, 'lens', ['drop 0.05 4 24']), after = await ride(backend, [], 225, 'lens-after', ['drop 0.05 4 24']), off = await ride(backend, ['sw lens 0'], 75, 'lens-off', ['drop 0.05 4 24']);
   check(`${backend}: a hard landing beads drops on the lens, clear of the middle`, land.lens[0] >= 4 && land.lens[1] <= 0.15, `${land.lens[0]} drops, ${(100 * land.lens[1]).toFixed(1)} % of the middle third`);
   check(`${backend}: the drops clear within 2.5 s`, after.lens[0] === 0, `${after.lens[0]} left`);

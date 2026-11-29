@@ -146,9 +146,14 @@ paintSky('textures/sky-sound.png', {
   SHADE0: [0.2, 0.23, 0.28], SHADE1: [0.28, 0.3, 0.33], LIGHT0: [0.58, 0.61, 0.65], LIGHT1: [0.86, 0.84, 0.78], RIM: [0.95, 0.92, 0.84], cover: 5, scud: true,
 });
 // a ramp's deck: 18 m wide (u), 40 m long (v, 0 at the low end): worn steel plates, seams and rivets, rust from the seams, tyre-black scuffs
-// up the middle, chevrons and hazard paint at the lip worn through where hulls run
-{
+// up the middle, chevrons and hazard paint at the lip worn through where hulls run.
+// The paint is soft (bold false): two chevrons 11 m apart in a dull ochre and the lip's stripes in a dirty cream and rust
+// orange, a shade over the steel. Bright amber chevrons every 7 m and a cream lip (bold true, ramp-deck-bold.png: the
+// look before, kept for the flash sweep's control, sw deck_soft 0) went by under a chase camera up the deck four or
+// five times a second, each a flash over the bottom of the picture
+for (const bold of [false, true]) {
   const W = 1024, H = 2048, b = new Uint8Array(W * H * 4);
+  const SP = bold ? 7 : 11, CHEV = bold ? [0.95, 0.7, 0.08] : [0.5, 0.38, 0.1], CREAM = bold ? [0.78, 0.74, 0.62] : [0.4, 0.37, 0.31], RUST = bold ? [0.86, 0.36, 0.05] : [0.5, 0.3, 0.1];
   const mix = (A, B, t) => [lerp(A[0], B[0], t), lerp(A[1], B[1], t), lerp(A[2], B[2], t)];
   const PW = 4.5, PL = 5, RIV = 0.35;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -159,15 +164,15 @@ paintSky('textures/sky-sound.png', {
     const shade = 0.82 + 0.3 * hash(cx, cz, 304);
     let col = mix([0.2, 0.21, 0.2], [0.33, 0.32, 0.29], big).map((v) => v * shade * (0.86 + 0.28 * grit));
     // chevrons up the middle, faded
-    const zc = ((Z + Math.abs(c) * 7) % 7), chev = Z > 8 && Z < 31 ? smooth(1.0, 1.15, zc) * (1 - smooth(2.1, 2.25, zc)) * (1 - smooth(0.36, 0.4, Math.abs(c))) : 0;
+    const zc = ((Z + Math.abs(c) * 7) % SP), chev = Z > 8 && Z < 31 ? smooth(1.0, 1.15, zc) * (1 - smooth(2.1, 2.25, zc)) * (1 - smooth(0.36, 0.4, Math.abs(c))) : 0;
     // the warning stripes at the lip, diagonal
     const lip = smooth(33.9, 34, Z), stripe = ((X + Z) % 3) < 1.5;
     // where hulls run the paint is worn through
     const wear = smooth(0.3, 0.72, (1 - smooth(0.05, 0.55, Math.abs(c))) * 0.75 + 0.5 * fine + 0.25 * grit - 0.1);
     const keep = 1 - wear * 0.85;
     // (amber, worn less than the rest: the way up reads from far down the course)
-    col = mix(col, [0.95, 0.7, 0.08], chev * (0.55 + 0.45 * keep) * 0.92);
-    col = mix(col, stripe ? [0.86, 0.36, 0.05] : [0.78, 0.74, 0.62], lip * (0.5 + 0.5 * keep));
+    col = mix(col, CHEV, chev * (0.55 + 0.45 * keep) * 0.92);
+    col = mix(col, stripe ? RUST : CREAM, lip * (0.5 + 0.5 * keep));
     // scuffs: dark streaks along the run, thick up the middle
     const streak = fbm(X * 7, Z * 0.25, 3, 305), sc = smooth(0.56, 0.72, streak) * (1 - smooth(0.25, 0.8, Math.abs(c)));
     col = mix(col, [0.045, 0.045, 0.05], sc * 0.65);
@@ -192,13 +197,15 @@ paintSky('textures/sky-sound.png', {
     for (let k = 0; k < 3; k++) b[q + k] = Math.round(clamp(Math.pow(clamp(col[k]), 1 / 2.2)) * 255);
     b[q + 3] = 255;
   }
-  save('textures/ramp-deck.png', W, H, b);
+  save(bold ? 'textures/ramp-deck-bold.png' : 'textures/ramp-deck.png', W, H, b);
 }
 
 // a ramp's timber deck (the courses whose ramps are slipways and jetties: src/view.c RAMP_SKIN): planks across the run,
-// weathered grey-brown, the same amber chevrons up the middle and the striped lip, nail heads in rows on the joists
-{
+// weathered grey-brown, the same chevrons up the middle and the striped lip (soft paint, or bold as before), nail heads
+// in rows on the joists
+for (const bold of [false, true]) {
   const W = 1024, H = 2048, b = new Uint8Array(W * H * 4);
+  const SP = bold ? 7 : 11, CHEV = bold ? [0.95, 0.7, 0.08] : [0.5, 0.38, 0.1], CREAM = bold ? [0.85, 0.82, 0.74] : [0.42, 0.38, 0.31], RUST = bold ? [0.86, 0.36, 0.05] : [0.5, 0.3, 0.1];
   const mix = (A, B, t) => [lerp(A[0], B[0], t), lerp(A[1], B[1], t), lerp(A[2], B[2], t)];
   const PL = 0.32, JOIST = 2.25;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -215,13 +222,13 @@ paintSky('textures/sky-sound.png', {
     const jx = ((X + JOIST / 2) % JOIST) - JOIST / 2, nail = 1 - smooth(0.025, 0.04, Math.hypot(jx, (fz - 0.5) * PL * 0.6));
     col = col.map((v) => v * (1 - 0.6 * nail));
     // the chevrons and the lip, painted on
-    const zc = ((Z + Math.abs(c) * 7) % 7), chev = Z > 8 && Z < 31 ? smooth(1.0, 1.15, zc) * (1 - smooth(2.1, 2.25, zc)) * (1 - smooth(0.36, 0.4, Math.abs(c))) : 0;
+    const zc = ((Z + Math.abs(c) * 7) % SP), chev = Z > 8 && Z < 31 ? smooth(1.0, 1.15, zc) * (1 - smooth(2.1, 2.25, zc)) * (1 - smooth(0.36, 0.4, Math.abs(c))) : 0;
     const lip = smooth(33.9, 34, Z), stripe = ((X + Z) % 3) < 1.5, worn = 0.75 + 0.25 * fbm(X * 3, Z * 3, 3, 506);
-    col = mix(col, [0.95, 0.7, 0.08], chev * worn * (1 - gap));
-    col = mix(col, stripe ? [0.86, 0.36, 0.05] : [0.85, 0.82, 0.74], lip * worn * (1 - gap));
+    col = mix(col, CHEV, chev * worn * (1 - gap));
+    col = mix(col, stripe ? RUST : CREAM, lip * worn * (1 - gap));
     const q = (i + j * W) * 4;
     for (let k = 0; k < 3; k++) b[q + k] = Math.round(clamp(Math.pow(clamp(col[k]), 1 / 2.2)) * 255);
     b[q + 3] = 255;
   }
-  save('textures/ramp-deck-wood.png', W, H, b);
+  save(bold ? 'textures/ramp-deck-wood-bold.png' : 'textures/ramp-deck-wood.png', W, H, b);
 }
