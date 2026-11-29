@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.54.0
+
+- deps: cartwheel-engine v0.92.0: the debug channel's `screen` command says where nodes are on the picture (a 3D node's
+  meshes as a box through its view's camera, a control's rectangle, a 2D node's point) in drawable and canvas pixels, per
+  view in split screen, and `screen watch` boxes up to 16 nodes at the end of every frame into the debug field
+  screen.box, for overlays that follow things in a recording. Nothing else in the engine changed: the program tables are
+  unchanged (the build's table check passes).
+- tests: checks run for this engine move. Every game builds and passes its cart smoke, art, version and prompt checks, and
+  its cart has no missing program state on GL or WebGPU through romdev. In jetski the player's craft (node Craft0) is
+  boxed by `screen watch` at four points of a race on GL and WebGPU: the box holds every pixel that hiding the craft
+  changes, which fill 35 to 40% of it; a buoy's box and the craft's own box moved aside hold under 8% of them.
+
 ## 0.53.0
 
 - deps: cartwheel-engine v0.91.0: at High the meshes that cross the water (a craft, a rider's legs, a buoy, a post) are drawn
