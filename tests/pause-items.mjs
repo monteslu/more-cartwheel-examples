@@ -8,7 +8,7 @@
 //     Control, which must fail: sw no_pause_items 1 (the shell's own three rows: the row under Resume is Settings),
 //     play stays where it was.
 //   node tests/pause-items.mjs <hordeshooter|partypack> [--gl] [--webgpu] [--cart <path>]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
+import { romdev } from './lib/romdev.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,95 +17,83 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GAME = process.argv[2];
 if (!['hordeshooter', 'partypack'].includes(GAME)) { console.error('usage: node tests/pause-items.mjs <hordeshooter|partypack> [--gl] [--webgpu] [--cart <path>]'); process.exit(2); }
 const OUT = join(ROOT, `out/pause-items-${GAME}`);
-const SESSION = `pause-items-${GAME}-${process.pid}`;
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const CART = resolve(arg('--cart', join(ROOT, `build/cart-wgpu/carts/${GAME}.wasc`)));
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 mkdirSync(OUT, { recursive: true });
-const H = { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': 'pause-items' };
 // every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
-const bye = async (code) => {
-  try { await fetch(`${ROMDEV_URL}/tool/host`, { method: 'POST', headers: H, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
+const rd = romdev({ session: `pause-items-${GAME}-${process.pid}`, agent: 'pause-items' });
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => rd.bye(130));
+for (const ev of ['unhandledRejection', 'uncaughtException']) process.on(ev, (e) => { console.error(e); rd.bye(3); });
+/* ranges, not loops: a press is 4 frames held and 8 let go, every run of presses and waits is one input schedule whose
+   fields are read after its last frame, and a wait for a state is one step that stops on it */
+const P = (b) => [[{ [b]: true }, 4], [{}, 8]];
+const W = (frames) => [[{}, frames]];
+const H = (frames, p0) => [[p0, frames], [{}, 1]]; /* a stretch of play, then let go for a frame */
+const num = (f = {}) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +v]));
+const seq = async (steps, fields) => num((await rd.seq(steps, fields ? { fields } : {})).fields);
+/* a wait of up to `max` frames for game.state to be `want`, looked at every 30 frames (no frames when it already is) */
+const until = async (state, want, max) => {
+  if (state === want) return state;
+  return +(await rd.step(max, { fields: ['game.state'], stopWhen: { field: 'game.state', equals: want, every: 30 } })).fields['game.state'];
 };
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => bye(130));
-for (const ev of ['unhandledRejection', 'uncaughtException']) process.on(ev, (e) => { console.error(e); bye(3); });
-const tool = async (name, args) => {
-  let r;
-  try { r = await fetch(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: H, body: JSON.stringify(args) }); }
-  catch (e) { console.error(`romdev ${name}: ${e.cause?.message || e.message} (the server is down)`); await bye(3); }
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return +(v.values ?? v.value); };
-const step = (frames) => tool('frame', { op: 'step', frames });
-/* ranges, not loops: a press is one request (held 4 frames, let go for 8); a stretch of play is one request */
-const press = (b) => tool('input', { op: 'sequence', steps: [{ input: { ports: [{ [b]: true }, {}] }, frames: 4 }, { input: { ports: [{}, {}] }, frames: 8 }] });
-const hold = (frames, p0) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, {}] }, frames }, { input: { ports: [{}, {}] }, frames: 1 }] });
-const shot = (name) => tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, name) });
+const shot = (name) => rd.shot(join(OUT, name));
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 const SHELL_PLAY = 3;
 
 async function load(backend, pre) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(60);
-  if (pre) await tool('wasm', { op: 'command', text: pre });
-  await press('south'); await step(20); /* the title: Play */
-  await press('south');                 /* the join screen: P1 takes a seat */
-  await press('start'); await step(40); /* play */
+  await rd.load(CART, backend);
+  await rd.step(60);
+  if (pre) await rd.cmd(pre);
+  await seq([...P('south'), ...W(20), /* the title: Play */
+    ...P('south'),                    /* the join screen: P1 takes a seat */
+    ...P('start'), ...W(40)]);        /* play */
 }
-/* Start, then `downs` presses of down, then south: the pause menu's row that many under Resume */
-async function pauseRow(tag, downs) {
-  await press('start'); await step(20);
-  for (let i = 0; i < downs; i++) await press('down');
+/* Start, then `downs` presses of down, then south: the pause menu's row that many under Resume; `fields` read after */
+async function pauseRow(tag, downs, fields) {
+  const steps = [...P('start'), ...W(20)];
+  for (let i = 0; i < downs; i++) steps.push(...P('down'));
+  await seq(steps);
   await shot(`${tag}-menu.png`);
-  await press('south'); await step(30);
+  return seq([...P('south'), ...W(30)], fields);
 }
 
 async function horde(backend, tag, pre) {
   await load(backend, pre);
-  await hold(60 * 20, { south: true, axes: { rx: 1, ry: 0.3 } }); /* shooting about for 20 s */
-  await hold(60 * 10, { south: true, axes: { rx: -1, ry: -0.3 } });
-  const kills = await rd('game.kills');
-  await pauseRow(`${backend}-${tag}`, 1);
-  const r = { kills, after: await rd('game.kills'), restarts: await rd('game.restarts'), screen: await rd('shell.screen') };
-  await hold(120, { up: true, south: true });
-  r.playing = await rd('game.ticks');
+  const kills = (await seq([...H(60 * 20, { south: true, axes: { rx: 1, ry: 0.3 } }), /* shooting about for 20 s */
+    ...H(60 * 10, { south: true, axes: { rx: -1, ry: -0.3 } })], ['game.kills']))['game.kills'];
+  const a = await pauseRow(`${backend}-${tag}`, 1, ['game.kills', 'game.restarts', 'shell.screen']);
+  const r = { kills, after: a['game.kills'], restarts: a['game.restarts'], screen: a['shell.screen'] };
+  r.playing = (await seq(H(120, { up: true, south: true }), ['game.ticks']))['game.ticks'];
   await shot(`${backend}-${tag}-after.png`);
   return r;
 }
 
 const S_PICK = 1, S_INTRO = 4, S_PLAY = 6, S_MENU = 0;
+const AFTER = ['game.state', 'game.mg', 'game.pause_picks', 'shell.screen'];
 async function party(backend, tag, pre, row) {
   await load(backend, pre);
-  await press('down'); await press('south'); await step(30); /* the hub: Free Play, the list */
-  const pick = await rd('game.state');
-  await press('south'); await step(40); /* the first game in the list: its card */
-  await press('south');                 /* ready */
-  let f = 0;
-  for (; f < 60 * 12 && (await rd('game.state')) !== S_PLAY; f += 30) await step(30);
-  await hold(120, { right: true, south: true });
-  const before = await rd('game.state'), cur = await rd('game.mg');
-  await pauseRow(`${backend}-${tag}`, row);
-  return { pick, before, cur, state: await rd('game.state'), after: await rd('game.mg'), picks: await rd('game.pause_picks'), screen: await rd('shell.screen') };
+  const pick = (await seq([...P('down'), ...P('south'), ...W(30)], ['game.state']))['game.state']; /* the hub: Free Play, the list */
+  const s = (await seq([...P('south'), ...W(40), /* the first game in the list: its card */
+    ...P('south')], ['game.state']))['game.state']; /* ready */
+  await until(s, S_PLAY, 60 * 12);
+  const b = await seq(H(120, { right: true, south: true }), ['game.state', 'game.mg']);
+  const a = await pauseRow(`${backend}-${tag}`, row, AFTER);
+  return { pick, before: b['game.state'], cur: b['game.mg'], state: a['game.state'], after: a['game.mg'], picks: a['game.pause_picks'], screen: a['shell.screen'] };
 }
 
 async function tournament(backend, tag, pre) {
   await load(backend, pre);
-  await press('south');                 /* the hub: the highlighted Party Tournament */
-  for (let f = 0; f < 120 && (await rd('game.state')) !== 3; f += 30) await step(30);
-  await step(160); await press('south'); /* the board's next, once the tokens have moved */
-  for (let f = 0; f < 240 && (await rd('game.state')) !== S_INTRO; f += 30) await step(30);
-  await step(40); await press('south');  /* the card's ready */
-  for (let f = 0; f < 60 * 12 && (await rd('game.state')) !== S_PLAY; f += 30) await step(30);
-  await hold(120, { right: true, south: true });
-  const before = await rd('game.state');
-  await pauseRow(`${backend}-${tag}`, 1);
-  return { before, state: await rd('game.state'), picks: await rd('game.pause_picks'), screen: await rd('shell.screen') };
+  let s = (await seq(P('south'), ['game.state']))['game.state']; /* the hub: the highlighted Party Tournament */
+  await until(s, 3, 120);
+  s = (await seq([...W(160), ...P('south')], ['game.state']))['game.state']; /* the board's next, once the tokens have moved */
+  await until(s, S_INTRO, 240);
+  s = (await seq([...W(40), ...P('south')], ['game.state']))['game.state']; /* the card's ready */
+  await until(s, S_PLAY, 60 * 12);
+  const before = (await seq(H(120, { right: true, south: true }), ['game.state']))['game.state'];
+  const a = await pauseRow(`${backend}-${tag}`, 1, AFTER);
+  return { before, state: a['game.state'], picks: a['game.pause_picks'], screen: a['shell.screen'] };
 }
 
 for (const backend of BACKENDS) {
@@ -133,4 +121,4 @@ for (const backend of BACKENDS) {
   }
 }
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
