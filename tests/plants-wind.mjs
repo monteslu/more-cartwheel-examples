@@ -7,10 +7,13 @@
 //   - Pirates: the title's island, palms and undergrowth; control `sw still_plants 1`.
 //   - Tux racer: a shrub's crossed cards on a windy Bunny Hill (cam parks the camera, Tux hidden); control
 //     `opt cardwind off`.
+// Ranges, not loops: the wait for the load is one input({op:'policy'}) request that looks every 30 frames and stops when
+// it is done, and the six frames are one policy request that writes a picture every 6 frames.
 //   node tests/plants-wind.mjs [--gl] [--webgpu] [--only jetski,pirates,tuxracer]
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
+import { script } from './lib/romdev.mjs';
 import { ROOT, BACKENDS, arg } from './lib/jetski-romdev.mjs';
 import { readImage } from '../deps/cartwheel-engine/tools/lib/png.mjs';
 
@@ -34,23 +37,20 @@ function client(session) {
     tool, rd,
     cmd: (text) => tool('wasm', { op: 'command', text, maxFrames: 600 }),
     step: (frames) => tool('frame', { op: 'step', frames }),
+    /* a policy that only looks: `fn` is a self-contained factory (sent as source) */
+    look: (fn, args) => tool('input', { op: 'policy', script: script(fn), ...args }),
     async load(cart, backend) {
       await tool('loadMedia', { platform: 'wasmcart', path: join(ROOT, 'build/cart-wgpu/carts', cart), gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
       await tool('frame', { op: 'step', frames: 1 });
-      for (let k = 0; k < 200; k++) {
-        const v = await rd('cw.loading');
-        if (Array.isArray(v) ? Number(v[0]) >= Number(v[1]) : Number(v) === 0) break;
-        await tool('frame', { op: 'step', frames: 30 });
-      }
+      /* up to 200 looks 30 frames apart, done when cw.loading is */
+      const loaded = () => (f) => { const v = f['cw.loading']; return (Array.isArray(v) ? Number(v[0]) >= Number(v[1]) : Number(v) === 0) ? { stop: true } : {}; };
+      await this.look(loaded, { fields: ['cw.loading'], every: 30, maxFrames: 200 * 30 });
     },
     /** six frames six ticks apart: the mean change of a pixel (0..255) between neighbours inside the box */
     async motion(tag, [x, y, w, h]) {
-      const imgs = [];
-      for (let k = 0; k < 6; k++) {
-        const p = join(OUT, `${tag}-${k}.png`);
-        await tool('frame', { op: 'stepAndShot', frames: 6, path: p });
-        imgs.push(readImage(p));
-      }
+      const r = await this.look(() => () => ({}), { fields: [], every: 6, maxFrames: 36, shots: { dir: OUT, every: 6, prefix: tag } });
+      if (r.shots?.length !== 6) { console.error(`romdev policy: ${r.shots?.length ?? 0} pictures of 6`); process.exit(3); }
+      const imgs = r.shots.map((s, k) => { const p = join(OUT, `${tag}-${k}.png`); renameSync(s.path, p); return readImage(p); });
       let sum = 0;
       for (let k = 1; k < imgs.length; k++) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
         const o = ((y + j) * imgs[k].w + x + i) * 4;
