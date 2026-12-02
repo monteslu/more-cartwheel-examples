@@ -4,8 +4,10 @@
 // bubble, and player 1 gets as far as alone (past column GOAL). Control: sw idle_anchor 1 (the idle seat holds the
 // group back, as the game once let it: the player is bubbled back to the start whenever they get a screen and a half
 // ahead) must keep player 1 short of GOAL in the same frames.
+// The run plays inside romdev as one input({op:'policy'}) call (the runner below looks between its moves, as before),
+// so a run is about ten requests.
 //   node tests/coopplatformer-idle-seat.mjs [--gl] [--webgpu] [--cart <path>] [--legs alone,idle,control]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
+import { romdev } from './lib/romdev.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,66 +23,47 @@ const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes(
 const GOAL = 108, FRAMES = 60 * 50, LIPS = [78.6];
 mkdirSync(OUT, { recursive: true });
 // every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
-const bye = async (code) => {
-  try { await fetch(ROMDEV_URL+'/tool/host', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION }, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
-};
-const tool = async (name, args) => {
-  let r;
-  try { r = await fetch(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION }, body: JSON.stringify(args) }); }
-  catch (e) { console.error(`romdev ${name}: ${e.cause?.message || e.message} (the server is down)`); await bye(3); }
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
-/* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
-const hold = (frames, p0, p1 = {}) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, p1] }, frames }] });
-const press = async (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; await hold(3, ...a); await hold(8, {}, {}); };
+const rd = romdev({ session: SESSION, agent: 'coopplatformer-idle-seat' });
+const dbg = async () => { const v = await rd.tool('wasm', { op: 'debugState' }), o = {}; for (const f of v.fields) o[f.name] = f.values ?? f.value; return o; };
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 
+/* the runner, sent to romdev as source (self-contained): player 1 runs right holding Run; when a stretch of running
+ * gains nothing, a running jump held for height; at a lip, a running jump held for height; in small steps coming up
+ * to a lip. It looks at player 1's column before each move (a move's parts play without a look between, as before)
+ * and ends past GOAL (a fall sends player 1 back to the last flag: how far they got is what counts) or after FRAMES. */
+function runner(GOAL, FRAMES, LIPS) {
+  let frames = 0, best = -1e9, stall = 0, maxx = -1e9;
+  const queue = [], R = { right: true, west: true }, RJ = { right: true, west: true, south: true };
+  const move = (parts, n) => { queue.push(...parts.slice(1)); frames += n; return { ports: [parts[0][0], {}], hold: parts[0][1], result: { frames, maxx } }; };
+  return (k) => {
+    if (queue.length) { const [p, h] = queue.shift(); return { ports: [p, {}], hold: h, result: { frames, maxx } }; }
+    if (frames >= FRAMES) return { stop: true, result: { frames, maxx } };
+    const x = k['g.ppos'][0];
+    maxx = Math.max(maxx, x);
+    if (maxx >= GOAL) return { stop: true, result: { frames, maxx } };
+    if (x > best + 0.3) best = x, stall = 0; else stall++;
+    if (LIPS.some((l) => x > l - 1.2 && x < l + 0.3)) { stall = 0; return move([[RJ, 26], [R, 20]], 46); }
+    if (stall >= 2) { stall = 0; return move([[R, 4], [RJ, 22], [R, 6]], 32); }
+    const n = LIPS.some((l) => x > l - 8 && x < l) ? 2 : 15;
+    return move([[R, n]], n);
+  };
+}
+
 // from the title: Play, the seats join (P1, and P2 when idle), Start; P2 never touches its pad again
 async function run(backend, tag, idle, pre) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(60);
-  if (pre) await tool('wasm', { op: 'command', text: pre });
-  await press(0, 'south'); await step(20);
-  await press(0, 'south'); if (idle) await press(1, 'south');
-  await press(0, 'start');
-  for (let f = 0; f < 600 && (await rd('g.state')) !== 3; f += 30) await step(30); /* the level is up */
-  await step(60);
-  const players = await rd('g.players');
-  // player 1 runs right holding Run; when a stretch of running gains nothing, a running jump held for height
-  let frames = 0, best = -1e9, stall = 0, maxx = -1e9;
-  while (frames < FRAMES) {
-    const x = (await rd('g.ppos'))[0];
-    maxx = Math.max(maxx, x);
-    if (maxx >= GOAL) break; /* a fall sends player 1 back to the last flag: how far they got is what counts */
-    if (x > best + 0.3) best = x, stall = 0; else stall++;
-    if (LIPS.some((l) => x > l - 1.2 && x < l + 0.3)) { /* at a lip: a running jump held for height */
-      await hold(26, { right: true, west: true, south: true });
-      await hold(20, { right: true, west: true });
-      frames += 46; stall = 0; continue;
-    }
-    if (stall >= 2) {
-      await hold(4, { right: true, west: true });
-      await hold(22, { right: true, west: true, south: true });
-      await hold(6, { right: true, west: true });
-      frames += 32; stall = 0;
-    } else { /* run; in small steps coming up to a lip */
-      const n = LIPS.some((l) => x > l - 8 && x < l) ? 2 : 15;
-      await hold(n, { right: true, west: true }); frames += n;
-    }
-  }
-  await pads({}, {});
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}.png`) });
-  const pp = await rd('g.ppos');
-  return { players, frames, x: pp[0], maxx, p2: pp[2], carried: +(await rd('g.carried')), idle: await rd('g.idle'), deaths: +(await rd('g.deaths')) };
+  await rd.load(CART, backend);
+  await rd.step(60);
+  if (pre) await rd.cmd(pre);
+  /* each press held 3 frames, let go 8: one input schedule */
+  const s = await rd.seq([[{ south: true }, 3], [{}, 8], [{}, 20], [{ south: true }, 3], [{}, 8], ...(idle ? [[{}, 3, { south: true }], [{}, 8]] : []), [{ start: true }, 3], [{}, 8]], { fields: ['g.state'] });
+  if (+s.fields['g.state'] !== 3) await rd.step(600, { stopWhen: { field: 'g.state', equals: 3, every: 30 } }); /* the level is up */
+  const players = +(await rd.step(60, { fields: ['g.players'] })).fields['g.players'];
+  const p = await rd.policy(runner, { fields: ['g.ppos'], every: 15, maxFrames: FRAMES + 46 }, GOAL, FRAMES, LIPS);
+  const { frames, maxx } = p.result;
+  await rd.shot(join(OUT, `${backend}-${tag}.png`));
+  const o = await dbg(), pp = o['g.ppos'];
+  return { players, frames, x: pp[0], maxx, p2: pp[2], carried: +o['g.carried'], idle: o['g.idle'], deaths: +o['g.deaths'] };
 }
 
 for (const backend of BACKENDS) {
@@ -98,6 +81,5 @@ for (const backend of BACKENDS) {
     check('control: sw idle_anchor 1, the idle seat holds player 1 back', ctl.players === 2 && ctl.maxx < GOAL, `${ctl.players} players, furthest column ${ctl.maxx.toFixed(1)} after ${ctl.frames} frames (now at ${ctl.x.toFixed(1)}, the idle seat at ${ctl.p2.toFixed(1)}, ${ctl.deaths} falls)`);
   }
 }
-await pads({}, {});
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
