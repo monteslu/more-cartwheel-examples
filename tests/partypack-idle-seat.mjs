@@ -10,8 +10,10 @@
 // Controls: sw no_forks 1 (no forks: the route row never shows and the walk goes the long way);
 // sw ready_forever 1 (the card waits for every person, as it once did) must keep the round from starting;
 // sw shop_forever 1 (the shop waits for every person) must keep the board from moving.
+// In ranges: the menus are input schedules, each wait is one step that stops on the state it waits for (looked at
+// every 30 frames, as before), and the round is one input({op:'policy'}) call (a second of play a look).
 //   node tests/partypack-idle-seat.mjs [--gl] [--webgpu] [--cart <path>]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
+import { romdev } from './lib/romdev.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,83 +24,88 @@ const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/partypack.w
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 mkdirSync(OUT, { recursive: true });
 // every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
-const bye = async (code) => {
-  try { await fetch(ROMDEV_URL+'/tool/host', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': process.env.ROMDEV_AGENT || 'partypack-idle-seat' }, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
-};
-let requests = 0; /* romdev requests, printed at the end */
-const tool = async (name, args) => {
-  requests++;
-  const r = await fetch(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': process.env.ROMDEV_AGENT || 'partypack-idle-seat' }, body: JSON.stringify(args) });
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
-/* ranges, not loops: a press is one request (held 4 frames, let go for 8), a stretch of play one request per second */
-const seq = (...steps) => tool('input', { op: 'sequence', steps: steps.map(([p0, frames]) => ({ input: { ports: [p0, {}] }, frames })) });
-const press = (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; return tool('input', { op: 'sequence', steps: [{ input: { ports: a }, frames: 4 }, { input: { ports: [{}, {}] }, frames: 8 }] }); };
-const shot = (name) => tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, name) });
+const rd = romdev({ session: SESSION, agent: process.env.ROMDEV_AGENT || 'partypack-idle-seat' });
+/* a press on a port: held 4 frames, let go 8 */
+const P = (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; return [[a[0], 4, a[1]], [{}, 8]]; };
+const shot = (name) => rd.shot(join(OUT, name));
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 const S_BOARD = 3, S_INTRO = 4, S_COUNT = 5, S_PLAY = 6, S_RESULT = 8;
-const waitState = async (want, max) => { let f = 0, s; for (; f < max; f += 30) { s = +(await rd('game.state')); if (want(s)) break; await step(30); } return { s, f }; };
+/* wait on a field looked at every 30 frames for up to `max` frames, from `now` (its value at the start): the value
+ * found and the frames waited, as the old loop of a read and 30 frames (which, run out, kept the read before its last
+ * 30 frames); `extra` fields come back from the end of the wait */
+const until = async (now, field, test, max, extra = []) => {
+  const cond = typeof test === 'number' ? { equals: test } : test;
+  const hit = (s) => (cond.equals !== undefined ? s === cond.equals : s >= cond.atLeast);
+  if (hit(now)) return { s: now, f: 0, fields: null };
+  const fields = [field, ...extra];
+  const w = await rd.step(max - 30, { fields, stopWhen: { field, every: 30, ...cond } });
+  if (w.stopped) return { s: +w.fields[field], f: w.framesRun, fields: w.fields };
+  const e = await rd.step(30, { fields });
+  return { s: +w.fields[field], f: max, fields: e.fields };
+};
+
+/* the round, sent to romdev as source (self-contained): a second of play a look, as someone finding the controls:
+ * a direction (right, down, left, up in turn) held half a second with south pressed every third second, then half a
+ * second let go; it ends at the results or after `budget` frames */
+function roundPlayer(budget, sResult) {
+  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  let f = 0, half = false;
+  return (k) => {
+    if (half) { half = false; return { ports: [{}, {}], hold: 30, result: { f } }; }
+    if (f >= budget || +k['game.state'] >= sResult) return { stop: true, result: { f } };
+    const [x, y] = dirs[(f / 60) % 4];
+    const p = { south: (f / 60) % 3 === 0, axes: { lx: x, ly: y } };
+    f += 60; half = true;
+    return { ports: [p, {}], hold: 30, result: { f } };
+  };
+}
 
 // from the title: the seats join (P1, and P2 when idle), Start, Party Tournament, the board, ready on the card; P2
 // never touches its pad. P1 runs about while the round plays (any direction, as someone finding the controls).
 async function run(backend, tag, idle, pre, play = true, fork = false) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(60);
-  if (pre) await tool('wasm', { op: 'command', text: pre });
-  await press(0, 'south'); await step(20);            /* title: the south button goes to the join screen */
-  await press(0, 'south'); if (idle) await press(1, 'south');
-  await press(0, 'start'); await step(40);            /* join: Start plays, the hub */
-  const humans = +(await rd('game.humans'));
-  const unlocked = +(await rd('game.unlocked'));     /* a fresh save: every mini-game open (party points unlock hats) */
-  await press(0, 'south');                            /* the highlighted Party Tournament */
-  const board = await waitState((s) => s === S_BOARD, 120);
-  await step(160); await press(0, 'south');           /* the board's next, once the tokens have moved */
-  const intro = await waitState((s) => s === S_INTRO, 240);
-  await step(40); await press(0, 'south');            /* the card's "ready" */
-  await step(60);
-  const left = +(await rd('game.ready_left'));
+  await rd.load(CART, backend);
+  await rd.step(60);
+  if (pre) await rd.cmd(pre);
+  /* title: the south button goes to the join screen; the seats join; Start plays, the hub */
+  const hub = await rd.seq([...P(0, 'south'), [{}, 20], ...P(0, 'south'), ...(idle ? P(1, 'south') : []), ...P(0, 'start'), [{}, 40]], { fields: ['game.humans', 'game.unlocked'] });
+  const humans = +hub.fields['game.humans'];
+  const unlocked = +hub.fields['game.unlocked'];     /* a fresh save: every mini-game open (party points unlock hats) */
+  const pt = await rd.seq(P(0, 'south'), { fields: ['game.state'] });                     /* the highlighted Party Tournament */
+  const board = await until(+pt.fields['game.state'], 'game.state', S_BOARD, 120);
+  const nx = await rd.seq([[{}, 160], ...P(0, 'south')], { fields: ['game.state'] });     /* the board's next, once the tokens have moved */
+  const intro = await until(+nx.fields['game.state'], 'game.state', S_INTRO, 240);
+  const card = await rd.seq([[{}, 40], ...P(0, 'south'), [{}, 60]], { fields: ['game.ready_left'] }); /* the card's "ready" */
+  const left = +card.fields['game.ready_left'];
   await shot(`${backend}-${tag}-card.png`);
-  const go = await waitState((s) => s >= S_COUNT, 60 * 20);
+  const go = await until(+(await rd.read('game.state')), 'game.state', { atLeast: S_COUNT }, 60 * 20);
   const r = { unlocked, humans, board: board.s === S_BOARD, intro: intro.s === S_INTRO, left, started: go.s >= S_COUNT, wait: 60 + go.f, results: false, round: 0 };
   if (!r.started || !play) return r;
-  await waitState((s) => s === S_PLAY, 400);
-  if (fork) await tool('wasm', { op: 'command', text: 'sw place 0 8' }); /* P1 on the first fork before the board's rolls */
-  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-  let f = 0;
-  for (; f < 60 * 120 && +(await rd('game.state')) < S_RESULT; f += 60) {
-    const [x, y] = dirs[(f / 60) % 4];
-    await seq([{ south: (f / 60) % 3 === 0, axes: { lx: x, ly: y } }, 30], [{}, 30]);
-  }
-  await pads({}, {});
-  r.results = +(await rd('game.state')) === S_RESULT;
+  await until(go.s, 'game.state', S_PLAY, 400);
+  if (fork) await rd.cmd('sw place 0 8'); /* P1 on the first fork before the board's rolls */
+  const p = await rd.policy(roundPlayer, { fields: ['game.state'], every: 30, maxFrames: 60 * 120 }, 60 * 120, S_RESULT);
+  const f = p.result?.f ?? 0;
+  r.results = +p.fields['game.state'] === S_RESULT;
   await shot(`${backend}-${tag}-results.png`);
-  await step(80); await press(0, 'south');            /* the results' next */
-  const b2 = await waitState((s) => s === S_BOARD, 300);
-  r.round = b2.s === S_BOARD ? +(await rd('game.round')) : -1;
+  const nx2 = await rd.seq([[{}, 80], ...P(0, 'south')], { fields: ['game.state', 'game.round'] }); /* the results' next */
+  const b2 = await until(+nx2.fields['game.state'], 'game.state', S_BOARD, 300, ['game.round']);
+  r.round = b2.s === S_BOARD ? +(b2.fields ?? nx2.fields)['game.round'] : -1;
   r.playFrames = f;
   /* the board's shop: the seat's roll and its pick over its chip, "pick" under it; P1 picks (south), the idle seat never does */
-  await step(60);
-  r.shop = +(await rd('game.phase')) === 0;
-  r.fork = (await rd('game.fork'))[0];
-  if (fork) { await press(0, 'down'); r.route = (await rd('game.route'))[0]; }
+  const sh = await rd.step(60, { fields: ['game.phase', 'game.fork'] });
+  r.shop = +sh.fields['game.phase'] === 0;
+  r.fork = sh.fields['game.fork'][0];
+  if (fork) r.route = (await rd.seq(P(0, 'down'), { fields: ['game.route'] })).fields['game.route'][0];
   await shot(`${backend}-${tag}-shop.png`);
-  await press(0, 'south');
-  let g = 0;
-  for (; g < 60 * 14 && +(await rd('game.phase')) === 0; g += 30) await step(30);
-  r.shopMoved = +(await rd('game.phase')) === 1;
-  r.shopWait = g;
-  r.cut = (await rd('game.cut'))[0];
-  r.cell = (await rd('game.points'))[0];
-  if (fork) await step(110);
+  const SHOP = ['game.phase', 'game.cut', 'game.points'];
+  const pick = await rd.seq(P(0, 'south'), { fields: SHOP });
+  const sw = await until(+pick.fields['game.phase'] === 0 ? 0 : 1, 'game.phase', { atLeast: 1 }, 60 * 14, SHOP);
+  const end = sw.fields ?? pick.fields;
+  r.shopMoved = +end['game.phase'] === 1;
+  r.shopWait = sw.f;
+  r.cut = end['game.cut'][0];
+  r.cell = end['game.points'][0];
+  if (fork) await rd.step(110);
   await shot(`${backend}-${tag}-moved.png`);
   return r;
 }
@@ -126,7 +133,5 @@ for (const backend of BACKENDS) {
   const ctl = await run(backend, 'control', true, 'sw ready_forever 1', false);
   check('control: sw ready_forever 1, the idle seat holds the card', ctl.humans === 2 && ctl.intro && !ctl.started && ctl.left === 0, `${ctl.humans} people, started ${ctl.started} in ${ctl.wait} frames, ${ctl.left} s shown`);
 }
-await pads({}, {});
-console.log(`romdev requests: ${requests}`);
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
