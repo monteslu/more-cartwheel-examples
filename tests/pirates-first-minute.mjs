@@ -6,8 +6,9 @@
 // Controls, which must fail: sw voyage_hunt 1 (the patrol hunts from the start, as it once did) must cost the same
 // captain hull in the same frames. (A Treasure Race leg was dropped: one captain sailing this way is not shot there in
 // 90 s either, so it could not show the voyage-only rule; the race's 7 m anchorage rule is unchanged in can_hit.)
+// The 90 s sail is one input({op:'policy'}) request: the stick is set every 30 frames and the hull read at each look.
 //   node tests/pirates-first-minute.mjs [--gl] [--webgpu] [--cart <path>]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
+import { romdev } from './lib/romdev.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,51 +17,43 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), SESSION = p
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/pirates.wasc')));
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
-const HEADERS = { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': process.env.ROMDEV_AGENT || 'pirates-gates' };
+const rd = romdev({ session: SESSION, agent: process.env.ROMDEV_AGENT || 'pirates-gates' });
 mkdirSync(OUT, { recursive: true });
-// every exit tears this session's romdev host down, a failed run too
-const bye = async (code) => {
-  try { await fetch(ROMDEV_URL+'/tool/host', { method: 'POST', headers: HEADERS, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
-};
-const tool = async (name, args) => {
-  const r = await fetch(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: HEADERS, body: JSON.stringify(args) });
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0) => tool('input', { op: 'set', ports: [p0, {}] });
-/* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
-const hold = (frames, p0) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, {}] }, frames }] });
-const press = async (b) => { await hold(4, { [b]: true }); await hold(8, {}); };
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 
-const FRAMES = 60 * 90;
+const FRAMES = 60 * 90, EVERY = 30;
+/* the newcomer, run inside romdev every 30 frames: forward, with a slow turn one way and then the other (a person
+   finding the stick); the hull read at each look is the one after the 30 frames before it */
+function newcomer() {
+  let minHp = 100, sunk = 0, was = 100, mode = null, humans = null;
+  return (f, _h, t) => {
+    if (t.look === 0) { mode = f['pirates.mode']; humans = f['pirates.humans']; }
+    else {
+      const hp = f['pirates.hp'][0];
+      minHp = Math.min(minHp, hp);
+      if (hp === 0 && was > 0) sunk++;
+      was = hp;
+    }
+    return { ports: [{ axes: { lx: 0.45 * Math.sin(t.frame / 240), ly: -1 } }, {}], result: { minHp, sunk, was, mode, humans } };
+  };
+}
+
 async function run(backend, tag, { pre }) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(60);
-  if (pre) await tool('wasm', { op: 'command', text: pre });
-  await press('start'); await step(20);              /* "set sail" */
-  const r = { mode: +(await rd('pirates.mode')), humans: +(await rd('pirates.humans')), minHp: 100, sunk: 0, shots: 0 };
-  let was = 100;
-  for (let f = 0; f < FRAMES; f += 30) {
-    /* forward, with a slow turn one way and then the other: a newcomer finding the stick */
-    await pads({ axes: { lx: 0.45 * Math.sin(f / 240), ly: -1 } });
-    await step(30);
-    const hp = (await rd('pirates.hp'))[0];
-    r.minHp = Math.min(r.minHp, hp);
-    if (hp === 0 && was > 0) r.sunk++;
-    was = hp;
-  }
-  await pads({});
-  r.bank = (await rd('pirates.bank'))[0];
-  r.shots = +(await rd('pirates.shots'));
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}.png`) });
+  await rd.load(CART, backend);
+  await rd.step(60);
+  if (pre) await rd.cmd(pre);
+  await rd.seq([[{ start: true }, 4], [{}, 8], [{}, 20]]);   /* "set sail" */
+  const p = await rd.policy(newcomer, { fields: ['pirates.mode', 'pirates.humans', 'pirates.hp', 'pirates.bank', 'pirates.shots'], every: EVERY, maxFrames: FRAMES });
+  if (p.framesRun !== FRAMES) { console.error(`the policy ran ${p.framesRun} frames of ${FRAMES} (${JSON.stringify(p.stopped)})`); await rd.bye(3); }
+  /* the last stretch's hull is in the run's final fields (read after the last frame, as the last look would) */
+  const r = { ...p.result };
+  const hp = p.fields['pirates.hp'][0];
+  r.minHp = Math.min(r.minHp, hp);
+  if (hp === 0 && r.was > 0) r.sunk++;
+  r.bank = p.fields['pirates.bank'][0];
+  r.shots = +p.fields['pirates.shots'];
+  await rd.shot(join(OUT, `${backend}-${tag}.png`));
   return r;
 }
 
@@ -73,4 +66,4 @@ for (const backend of BACKENDS) {
   check('control: sw voyage_hunt 1, the patrol hunts the same captain', c.mode === 0 && c.minHp < 100, `lowest hull ${c.minHp}, sunk ${c.sunk}`);
 }
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
