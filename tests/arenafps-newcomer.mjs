@@ -12,84 +12,48 @@
 // for each new target and now and then while tracking, a wobble on the stick, a trigger pulled only when that (wrong)
 // point is near the crosshair, and a fifth of the looks lost to hesitation. With that error it must still frag at least
 // three times in the match: a game a newcomer cannot hit anything in fails here, however well it plays under a perfect aim.
+// It plays inside romdev as one input({op:'policy'}) call a run: from the setup panel's start to the screen after the
+// results, romdev reads the fields at every decision (every 12 frames in the match) and runs the player below in its
+// sandbox, so a run is a handful of requests, not two a decision.
 // Control: sw cues 0 (no damage bar or edges, no continue prompt on the results) must leave the same player on the results
 // screen with nothing to press.
 //   node tests/arenafps-newcomer.mjs [--gl] [--webgpu] [--cart <path>] [--max-secs 600] [--no-control | --control-only]
 // (a match is about 25 minutes of romdev time: one run per GPU job fits its hour)
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
-import { mkdirSync } from 'node:fs';
+import { romdev } from './lib/romdev.mjs';
+import { mkdirSync, renameSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), SESSION = process.env.ARENA_SESSION || 'arenafps-newcomer', OUT = join(ROOT, 'out/arenafps-newcomer');
-const SERVER = process.env.ROMDEV_URL || ROMDEV_URL;
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/arenafps.wasc')));
 const MAX = 60 * +arg('--max-secs', 600);
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 mkdirSync(OUT, { recursive: true });
-const HDR = { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': process.env.ROMDEV_AGENT || 'arenafps-newcomer' };
-// every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
-const bye = async (code) => {
-  try { await fetch(`${SERVER}/tool/host`, { method: 'POST', headers: HDR, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
-};
-let requests = 0; /* romdev requests, printed at the end */
-const tool = async (name, args) => {
-  requests++;
-  const r = await fetch(`${SERVER}/tool/${name}`, { method: 'POST', headers: HDR, body: JSON.stringify(args) });
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const one = async (n) => { const v = await rd(n); return Array.isArray(v) ? +v[0] : +v; };
-const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0 = {}) => tool('input', { op: 'set', ports: [p0] });
-/* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
-const hold = (frames, p0 = {}) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0] }, frames }] });
-/* one decision is one request: the input held for the frames until the next decision, stepped in the same call */
-const EVERY = 12; /* a decision every 12 frames (200 ms) */
-const act = (p0, frames, hold = frames) => tool('input', { op: 'sequence', steps: hold < frames ? [{ input: { ports: [p0] }, frames: hold }, { input: { ports: [{}] }, frames: frames - hold }] : [{ input: { ports: [p0] }, frames }] });
-const press = async (b) => { await hold(4, { [b]: true }); await hold(14); };
+const rd = romdev({ session: SESSION, agent: process.env.ROMDEV_AGENT || 'arenafps-newcomer', timeoutMs: 3 * 3600 * 1000 });
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
-const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
-const PT_HEAD = 32;
-/* the person's error (seeded, so a run is repeatable): mulberry32 and a normal from two uniforms */
-let seed = 0x5eed1;
-const rand = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+const FIELDS = ['ptest', 'game.state', 'game.ticks', 'cue.over', 'fighters.score', 'fighters.deaths'];
 
-async function run(backend, tag, pre) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(120);
-  if (pre) await tool('wasm', { op: 'command', text: pre });
-  await tool('wasm', { op: 'command', text: 'ptest on' }); /* the perception field only: nothing drives the pad but this script */
-  await press('south'); await step(20);  /* the title: Play */
-  await press('south');                  /* the join screen: join */
-  await press('start'); await step(40);  /* on to the setup panel */
-  const r = { state0: await one('game.state'), mode: await one('game.mode'), arena: await one('game.arena'), turned: 0, fired: 0, stuck_turns: 0, paused: 0, resumed: 0 };
-  /* the setup panel: its prompt says fire or Start to begin */
-  for (let i = 0; i < 6 && await one('game.state') !== 1; i++) { await hold(4, { r: true, axes: { rt: 1 } }); await hold(20); }
-  r.started = await one('game.state') === 1;
-  let f = 0, last = null, still = 0, turn = 0, pauseDone = false, ended = -1;
+// ── the newcomer ──
+// Sent to romdev as source (input({op:'policy'}) runs it in a sandbox at every look), so it is self-contained:
+// everything it uses is inside it. It returns the policy: a look's fields in, the pad and the frames to hold it out.
+// From the setup panel: fire until the match starts (at most six presses, a look before each), the match (a decision
+// every EVERY frames, MAX frames of play at most, a pause and resume after 40 s), then the results (30 frames, a shot,
+// the continue prompt looked for every 30 frames for 12 s and pressed, the state read 20 frames on, a shot).
+function newcomer(MAX, EVERY) {
+  const PT_HEAD = 32;
+  const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+  /* the person's error (seeded, so a run is repeatable): mulberry32 and a normal from two uniforms */
+  let seed = 0x5eed1;
+  const rand = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+  const r = { turned: 0, fired: 0, stuck_turns: 0, paused: 0, resumed: 0, started: false, ended: -1, prompt: 0, back: false, shots: [] };
+  let phase = 'setup', presses = 0, f = 0, last = null, still = 0, turn = 0, pauseDone = false, w = 0;
   let tgt = -1, seen = 0, offY = 0, offP = 0;
-  seed = 0x5eed1; /* the same person in the run and its control */
-  while (f < MAX) {
-    let p = await rd('ptest'); /* one read a decision: ptest[0] is the game state */
-    if (p[0] !== 1) { ended = f; break; }
-    if (!pauseDone && f > 60 * 40) { /* a pause and back: Start, the pause menu, back out of it */
-      await press('start'); await step(20);
-      r.paused = await one('game.ticks');
-      await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-pause.png`) });
-      await press('east'); await step(30);
-      r.resumed = (await one('game.ticks')) > r.paused ? 1 : 0;
-      pauseDone = true;
-      p = await rd('ptest');
-    }
+  const hold = (p0, frames, extra = {}) => ({ ports: [p0], hold: frames, result: r, ...extra });
+  /* one decision of the match, from the perception field p */
+  const decide = (p) => {
     const alive = p[1] > 0.5, pos = [p[4], p[6]];
     const input = { axes: {} };
     if (alive) {
@@ -125,24 +89,71 @@ async function run(backend, tag, pre) {
       }
       last = pos;
     }
-    await act(input, EVERY); f += EVERY;
-    if (f % 1800 < EVERY) console.log(`    ${backend} ${tag} ${f / 60}s frags ${p[11]} deaths ${p[18]} turned ${r.turned}`);
+    f += EVERY;
+    return hold(input, EVERY, f % 1800 < EVERY ? { log: `${f / 60}s frags ${p[11]} deaths ${p[18]} turned ${r.turned}` } : {});
+  };
+  /* the match is over (or out of time): the score as it stands, then 30 frames on to the results */
+  const over = (fl) => { r.frags = fl['fighters.score'][0], r.deaths = fl['fighters.deaths'][0]; phase = 'results0'; return hold({}, 30); };
+  return (fl) => {
+    const p = fl.ptest;
+    switch (phase) {
+      case 'setup': /* the setup panel: its prompt says fire or Start to begin */
+        if (presses < 6 && fl['game.state'] !== 1) { presses++; phase = 'setup-up'; return hold({ r: true, axes: { rt: 1 } }, 4); }
+        r.started = fl['game.state'] === 1; phase = 'play';
+        return play(fl);
+      case 'setup-up': phase = 'setup'; return hold({}, 20);
+      case 'play': return play(fl);
+      /* a pause and back: Start, the pause menu (a shot of it), back out of it */
+      case 'pause1': phase = 'pause2'; return hold({}, 14 + 20);
+      case 'pause2': r.paused = fl['game.ticks']; phase = 'pause3'; return hold({}, 1);
+      case 'pause3': r.shots.push('pause'); phase = 'pause4'; return hold({ east: true }, 4, { shot: true });
+      case 'pause4': phase = 'pause5'; return hold({}, 14 + 30);
+      case 'pause5': r.resumed = fl['game.ticks'] > r.paused ? 1 : 0; pauseDone = true; phase = 'play'; return decide(p);
+      case 'results0': phase = 'results1'; return hold({}, 1);
+      case 'results1': r.shots.push('results'); phase = 'prompt'; return { ...prompt(fl), shot: true };
+      case 'prompt': return prompt(fl);
+      case 'pressed': phase = 'back'; return hold({}, 20);
+      case 'back': return back(fl);
+      case 'after': r.shots.push('after'); return { ports: [{}], result: r, shot: true, stop: true };
+    }
+    throw new Error(`no phase ${phase}`);
+  };
+  function play(fl) {
+    if (f >= MAX) return over(fl);
+    const p = fl.ptest; /* ptest[0] is the game state */
+    if (p[0] !== 1) { r.ended = f; return over(fl); }
+    if (!pauseDone && f > 60 * 40) { phase = 'pause1'; return hold({ start: true }, 4); }
+    return decide(p);
   }
-  await pads();
-  r.ended = ended;
-  const sc = await rd('fighters.score'), dt = await rd('fighters.deaths');
-  r.frags = sc[0], r.deaths = dt[0];
-  await step(30);
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-results.png`) });
   /* the results: wait for their prompt, then press what it names; nothing else */
-  r.prompt = 0;
-  for (let w = 0; w < 60 * 12; w += 30) {
-    if (await one('cue.over')) { r.prompt = 1; await act({ r: true, axes: { rt: 1 } }, 26, 6); break; }
-    await step(30);
+  function prompt(fl) {
+    if (w >= 60 * 12) return back(fl);
+    if (fl['cue.over']) { r.prompt = 1; phase = 'pressed'; return hold({ r: true, axes: { rt: 1 } }, 6); }
+    w += 30;
+    return hold({}, 30);
   }
-  r.back = await one('game.state') === 0;
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-after.png`) });
-  return r;
+  function back(fl) { r.back = fl['game.state'] === 0; phase = 'after'; return hold({}, 1); }
+}
+
+async function run(backend, tag, pre) {
+  await rd.load(CART, backend);
+  await rd.step(120);
+  if (pre) await rd.cmd(pre);
+  await rd.cmd('ptest on'); /* the perception field only: nothing drives the pad but this script */
+  /* the title: Play; the join screen: join; on to the setup panel */
+  const s = await rd.tool('input', { op: 'sequence', fields: ['game.state', 'game.mode', 'game.arena'],
+    steps: [[{ south: true }, 4], [{}, 14 + 20], [{ south: true }, 4], [{}, 14], [{ start: true }, 4], [{}, 14 + 40]].map(([p0, frames]) => ({ input: { ports: [p0] }, frames })) });
+  const one = (v) => +[].concat(v)[0];
+  const head = { state0: one(s.fields['game.state']), mode: one(s.fields['game.mode']), arena: one(s.fields['game.arena']) };
+  const prefix = `${backend}-${tag}`;
+  const p = await rd.policy(newcomer, { fields: FIELDS, every: 12, maxFrames: MAX + 4000, timeoutMs: 1000, shots: { dir: OUT, prefix } }, MAX, 12);
+  const r = p.result;
+  if (!r || p.stopped?.reason !== 'script') { console.error(`${prefix}: the newcomer's run stopped on ${JSON.stringify(p.stopped)}`); await rd.bye(3); }
+  for (const l of p.logs || []) console.log(`    ${backend} ${tag} ${l.log}`);
+  /* the policy's shots under the names the gate always gave them */
+  (p.shots || []).forEach((sh, i) => renameSync(sh.path, join(OUT, `${prefix}-${r.shots[i]}.png`)));
+  delete r.shots;
+  return { ...head, ...r };
 }
 
 for (const backend of BACKENDS) {
@@ -163,6 +174,5 @@ for (const backend of BACKENDS) {
   check('control: sw cues 0 leaves the player on the results with nothing to follow', c.ended >= 0 && c.prompt === 0 && !c.back && c.turned === 0,
     `prompt seen ${c.prompt}, back ${c.back}, turns toward a bar ${c.turned}, frags ${c.frags}`);
 }
-console.log(`romdev requests: ${requests}`);
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
