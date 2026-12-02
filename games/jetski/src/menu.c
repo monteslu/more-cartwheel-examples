@@ -1,4 +1,4 @@
-/* The menus: over the live attract loop, a pause in the race, the results. Pad and keyboard; back works from any page. */
+/* The menus: over the live attract loop, a pause in the race, the results. Pads (the host maps the keyboard to pad 0); back works from any page. */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

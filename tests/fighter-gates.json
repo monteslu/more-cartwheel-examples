@@ -360,11 +360,11 @@
     "note": "F-PT3 on the analog stick: forward pushed 20 degrees high walks (50 frames), up pushed 14 degrees to the side jumps straight, the stick at 45 degrees jumps forward, a stick at 0.25 (inside the dead zone) does nothing, a held stick down crouches (30 frames), back pushed 17 degrees low walks back (40). Old build: walks 90 but 0 jumps and 0 crouch frames. Control: forward pushed 35 degrees high (a diagonal held: it becomes a forward jump). ctl.p1 is player 1: [walk frames, takeoffs, forward takeoffs, back takeoffs, high normals, low normals, crouch frames, dashes, highest jump mm, jump attacks]."
   },
   {
-    "name": "fighter-keys",
+    "name": "fighter-dpad-roll",
     "app": "fighter_test",
     "frames": 400,
-    "input": "fighter-keys.json",
-    "controlInput": "fighter-keys-ctl.json",
+    "input": "fighter-dpad-roll.json",
+    "controlInput": "fighter-dpad-roll-ctl.json",
     "maxGt16": 0.06,
     "fields": [
       "game.state",
@@ -396,13 +396,14 @@
     "webgpu": {
       "hosts": [
         "native",
+        "romdev",
         "chromium"
       ],
       "maxGt16": 0.06,
       "vsGl": 0.25,
-      "note": "keyboard: romdev has no wasmcart key op, so native and Chromium only"
+      "note": "dual cart on romdev and Chromium against native WebGPU, and on romdev GL against native GL"
     },
-    "note": "F-PT3 on the keyboard (W A S D, J): D held with W rolled in for 3 frames walks all 63 frames, a W tap jumps, W + J is the high punch, S held crouches. Old build: walks 41 of 63, 1 accidental dash, 0 jumps, 0 crouch frames. Control: W held 8 frames during the walk (a forward jump). Keyboard input cannot reach romdev, so native and Chromium only. ctl.p1 is player 1: [walk frames, takeoffs, forward takeoffs, back takeoffs, high normals, low normals, crouch frames, dashes, highest jump mm, jump attacks].",
+    "note": "F-PT3 on the d-pad as a keyboard player drives it (the host maps the keyboard to pad 0; the game binds no keys): right held with up rolled in for 3 frames walks all 63 frames, an up tap jumps, up + punch is the high punch, down held crouches. Old build: walks 41 of 63, 1 accidental dash, 0 jumps, 0 crouch frames. Control: up held 8 frames during the walk (a forward jump). ctl.p1 is player 1: [walk frames, takeoffs, forward takeoffs, back takeoffs, high normals, low normals, crouch frames, dashes, highest jump mm, jump attacks].",
     "skip": [
       "romdev"
     ]

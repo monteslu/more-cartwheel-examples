@@ -14,12 +14,9 @@ const stick = (d) => ({ lx: [1, 4, 7].includes(d) ? -1 : [3, 6, 9].includes(d) ?
 // a numpad direction facing right to d-pad buttons
 const dpadButtons = (d) => [...([1, 4, 7].includes(d) ? ['left'] : [3, 6, 9].includes(d) ? ['right'] : []),
   ...([7, 8, 9].includes(d) ? ['up'] : [1, 2, 3].includes(d) ? ['down'] : [])];
-// keyboard, player 1: W A S D, J punch, K kick, L block
-const KEY = { west: 'j', south: 'k', east: 'l', north: 'i' };
-const keysFor = (d, b) => [...([1, 4, 7].includes(d) ? ['a'] : [3, 6, 9].includes(d) ? ['d'] : []),
-  ...([7, 8, 9].includes(d) ? ['w'] : [1, 2, 3].includes(d) ? ['s'] : []), ...b.map((x) => KEY[x])];
 class Script {
-  // mode: 'stick' (the left stick at full tilt, the old scripts), 'dpad' or 'keys' for player 1
+  // mode: 'stick' (the left stick at full tilt, the old scripts) or 'dpad' for player 1 (the game binds no keys:
+  // the host maps the keyboard to pad 0)
   constructor(mode = 'stick') { this.p = []; this.f = 1; this.mode = mode; }
   // hold direction d with buttons b for n frames; ax: raw stick axes for this hold (stick mode)
   hold(d, n, b = [], who = 0, ax = null) { this.p.push({ f: this.f, who, d, b, ax }); this.f += n; return this; }
@@ -38,7 +35,6 @@ class Script {
       const pad2 = mk(cur[1]);
       if (c0.ax) return { frame: f, buttons: c0.b, axes: c0.ax, pad2 };
       if (this.mode === 'dpad') return { frame: f, buttons: [...dpadButtons(c0.d), ...c0.b], axes: { lx: 0, ly: 0 }, pad2 };
-      if (this.mode === 'keys') return { frame: f, buttons: [], axes: { lx: 0, ly: 0 }, keys: keysFor(c0.d, c0.b), pad2 };
       const s0 = mk(c0);
       return { frame: f, buttons: s0.buttons, axes: s0.axes, pad2 };
     });
@@ -139,10 +135,10 @@ const stickRun = (s, walkDeg) => {
 };
 write('fighter-stick', stickRun(new Script(), 20));
 write('fighter-stick-ctl', stickRun(new Script(), 35));
-// fighter-keys: the keyboard (player 1 is W A S D, J, K). D held with W rolled in for 3 frames walks; a W tap jumps;
-// W + J together is the high punch; S held crouches. Control: W held 8 frames
+// fighter-dpad-roll: the d-pad as a keyboard player drives it through the host. Right held with up rolled in for 3
+// frames walks; an up tap jumps; up + punch together is the high punch; down held crouches. Control: up held 8 frames
 // during the walk (a forward jump).
-const keysRun = (s, roll) => {
+const rollRun = (s, roll) => {
   s.wait(intro);
   s.hold(6, 30).hold(9, roll).hold(6, 30).wait(20);
   s.hold(8, 3).wait(57);
@@ -150,6 +146,6 @@ const keysRun = (s, roll) => {
   s.hold(2, 30);
   return s.wait(40);
 };
-write('fighter-keys', keysRun(new Script('keys'), 3));
-write('fighter-keys-ctl', keysRun(new Script('keys'), 8));
+write('fighter-dpad-roll', rollRun(new Script('dpad'), 3));
+write('fighter-dpad-roll-ctl', rollRun(new Script('dpad'), 8));
 console.log('F-PT3 scripts written');

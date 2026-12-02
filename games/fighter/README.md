@@ -5,7 +5,7 @@ Four fighters, three stages, a training mode that shows hitboxes and frame data.
 
 ## Playing
 
-Run `fighter` (or `scripts/build.sh` then `build/native/.../fighter`). Pick Play, join with a pad (the south face button) or the keyboard (enter), choose a fighter (left / right) and a stage (up / down), lock in with kick (the south face button).
+Run `fighter` (or `scripts/build.sh` then `build/native/.../fighter`). Pick Play, join with a pad (the south face button; the host maps the keyboard to pad 0), choose a fighter (left / right) and a stage (up / down), lock in with kick (the south face button).
 
 Two seats and one of them never locks in (a second pad that joined and was put down): once the other player has locked in,
 the select screen waits 12 seconds, counting the last 6 down ("P2 has not locked in: the computer plays P2 in 5"), then
@@ -17,17 +17,18 @@ The camera never shakes: hits, throws, wall splats, knockdowns, supers and the K
 
 Three buttons: punch, kick and block. The stick (or d-pad) picks where a punch or kick goes.
 
-| Action | Pad | Keyboard, player 1 | Keyboard, player 2 |
-|---|---|---|---|
-| Walk (hold), dash (tap twice) | left stick or d-pad, left / right | A, D | left, right arrows |
-| Jump (up-forward, up-back: that way) | up | W | up arrow |
-| Crouch (hold) | down | S | down arrow |
-| Punch | west face button | J | comma |
-| Kick | south face button | K | period |
-| Block | east face button or right shoulder | L | slash |
-| Throw (punch + kick together) | north face button or left shoulder, or punch + kick | I, or J + K | semicolon |
+| Action | Pad |
+|---|---|
+| Walk (hold), dash (tap twice) | left stick or d-pad, left / right |
+| Jump (up-forward, up-back: that way) | up |
+| Crouch (hold) | down |
+| Punch | west face button |
+| Kick | south face button |
+| Block | east face button or right shoulder |
+| Throw (punch + kick together) | north face button or left shoulder, or punch + kick |
 
-The screens show each control with the engine's button prompts, drawn for the device each player holds.
+The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap. The
+screens show each control with the engine's pad button prompts.
 
 Attack height: up with a button for a high attack (press them together), nothing for a mid one, down for a low one, forward for a
 stepping one (it moves in). Every fighter has its own eight: for example Bolt has a straight (punch), a rising elbow
@@ -59,7 +60,7 @@ Moving, jumping and crouching:
   across the d-pad never dashes).
 - A button or up pressed during a move's recovery is kept for 6 frames and comes out on the first free frame.
 - The stick has a dead zone (35 percent) and an 8-way gate whose up, down, forward and back sectors are 50 degrees
-  wide, so forward pushed a little high still walks. On the d-pad and keys, left + right together is neutral and up +
+  wide, so forward pushed a little high still walks. On the d-pad, left + right together is neutral and up +
   down is up.
 
 Special moves are a stick motion plus their button, shown on the select screen and in the training move list.

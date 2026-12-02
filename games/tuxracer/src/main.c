@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "cartwheel/core.h"
+#include "cartwheel/prompt.h"
 #include "cartwheel/environment.h"
 #include "cartwheel/gi.h"
 #include "cartwheel/debug.h"
@@ -131,7 +132,7 @@ static struct {
   int herring_req, score_req;
   float time_req;
   /* actions */
-  cw_action a_left, a_right, a_paddle, a_brake, a_jump, a_reset, a_view, a_quit, a_pause;
+  cw_action a_left, a_right, a_paddle, a_brake, a_jump, a_reset, a_view, a_pause;
   cw_action m_up, m_down, m_left, m_right, m_accept, m_back;
   int lever_edges;           /* the "Tree edges" graphics lever: Sharp / Smooth (MSAA 2x + alpha to coverage) */
   int lever_terrain;
@@ -952,7 +953,6 @@ static void racing_tick(float dt) {
   if (p->enabled && !p->airborne && p->surf_w[SURF_ROCK] > 0.3f && p->speed > 4 && (G.ticks % 6) == 0)
     rumble(0.12f * p->surf_w[SURF_ROCK], 0.28f * p->surf_w[SURF_ROCK], 120);
   if (course_finished(&G.course, p->pos)) { G.finished = true; race_over(false); return; }
-  if (cw_action_just_pressed(0, G.a_quit)) { race_over(true); return; }
   if (cw_action_just_pressed(0, G.a_pause)) { G.state = ST_PAUSED; G.pause_cursor = 0; audio_slide(p->surf_w, 0, false, false); }
 }
 
@@ -1258,7 +1258,7 @@ static void init(void *user) {
   cw_project_load_input();
   G.a_left = cw_action_find("left"), G.a_right = cw_action_find("right");
   G.a_paddle = cw_action_find("paddle"), G.a_brake = cw_action_find("brake"), G.a_jump = cw_action_find("jump");
-  G.a_reset = cw_action_find("reset"), G.a_view = cw_action_find("view"), G.a_quit = cw_action_find("quit_race"), G.a_pause = cw_action_find("pause");
+  G.a_reset = cw_action_find("reset"), G.a_view = cw_action_find("view"), G.a_pause = cw_action_find("pause");
   G.m_up = cw_action_find("menu_up"), G.m_down = cw_action_find("menu_down"), G.m_left = cw_action_find("menu_left"), G.m_right = cw_action_find("menu_right");
   G.m_accept = cw_action_find("menu_accept"), G.m_back = cw_action_find("menu_back");
   G.tree = cw_scene_app_tree();
@@ -1447,8 +1447,22 @@ static void env_pass_exec(cw_pass_ctx *ctx, void *u) {
   if (G.sky_env[c]) t3_scene_set_environment(cw_render3d_scene(G.tree), G.sky_env[c]->texture);
 }
 
+/* Prompts draw the pad's glyphs: the game binds no keys (every wasmcart host maps the keyboard to pad 0 with its own
+ * keymap), so a raw key a host still passes (one outside its keymap) or the mouse would leave the engine on a
+ * device with no bindings and the glyph would draw nothing. Asked once a frame. Only this game's
+ * own forcing is undone each frame, so a test's forced device stands. */
+static void prompts_as_pad(bool in_play) {
+  static bool as_pad[4];
+  for (int p = 0; p < 4; p++) {
+    if (as_pad[p]) cw_prompt_force_device(p, CW_PROMPT_NONE), as_pad[p] = false;
+    cw_prompt_device d = cw_prompt_device_of(p);
+    if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && in_play)) cw_prompt_force_device(p, CW_PROMPT_PAD), as_pad[p] = true;
+  }
+}
+
 static void update(void *user, double dt) {
   (void)user; (void)dt;
+  prompts_as_pad(true);
   /* the graphics page drives itself from the frame's raw input; save its changes when it closes */
   if (cw_quality_menu_is_open()) {
     cw_quality_menu_update();

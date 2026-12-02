@@ -56,7 +56,7 @@ static struct {
   float shown_hp[2];
   float lag_hp[2];
   uint32_t ev_seen;
-  cw_action ui_start, ui_quit, ui_pause, a_left, a_right, a_up, a_down, fs_left, fs_right, fs_up, fs_down, dp_left, dp_right, dp_up, dp_down, a_p, a_k, a_g, a_pk, k_left, k_right, k_up, k_down, k_p, k_k, k_g, k_pk, tr_mode, tr_reset, tr_dummy, tr_boxes;
+  cw_action ui_start, ui_quit, ui_pause, a_left, a_right, a_up, a_down, fs_left, fs_right, fs_up, fs_down, dp_left, dp_right, dp_up, dp_down, a_p, a_k, a_g, a_pk, tr_mode, tr_reset, tr_dummy, tr_boxes;
   t3_object *dbg_root;
   t3_mesh *dbg_box[10];
   int ndbg;
@@ -86,7 +86,7 @@ static void sfx(int id, float vol, float pitch) {
 
 /* The stick in a fight: a radial dead zone (a resting stick that drifts a little does nothing), then an 8-way gate
  * whose up, down, forward and back sectors are 50 degrees wide and diagonals 40, so pushing forward a little high
- * still walks and up a little to the side still jumps straight. Opposites on the d-pad or keys: left + right is
+ * still walks and up a little to the side still jumps straight. Opposites on the d-pad: left + right is
  * neutral, up + down is up (cw_cmd_dir; the 2XKO and Evo-style rule). */
 #define STICK_DEAD 0.35f
 #define STICK_CARDINAL 0.466f /* tan(25 degrees): within 25 degrees of an axis is that axis alone */
@@ -110,16 +110,6 @@ static ft_input read_pad(int p) {
   if (cw_action_pressed(p, G.a_k)) in.btn |= B_K;
   if (cw_action_pressed(p, G.a_g)) in.btn |= B_G;
   if (cw_action_pressed(p, G.a_pk)) in.btn |= B_P | B_K; /* the throw button is punch + kick */
-  if (p == 1) { /* the shared keyboard belongs to player 0's devices: player 2's keys are their own actions */
-    in.left |= cw_action_pressed(0, G.k_left);
-    in.right |= cw_action_pressed(0, G.k_right);
-    in.up |= cw_action_pressed(0, G.k_up);
-    in.down |= cw_action_pressed(0, G.k_down);
-    if (cw_action_pressed(0, G.k_p)) in.btn |= B_P;
-    if (cw_action_pressed(0, G.k_k)) in.btn |= B_K;
-    if (cw_action_pressed(0, G.k_g)) in.btn |= B_G;
-    if (cw_action_pressed(0, G.k_pk)) in.btn |= B_P | B_K;
-  }
   return in;
 }
 
@@ -286,18 +276,18 @@ static void start(int players, void *user) {
 /* ── the select screen ──────────────────────────────────────────────── */
 
 static int menu_pick(int p, int *v, int n) {
-  if (cw_action_just_pressed(p, G.a_left) || (p == 1 && cw_action_just_pressed(0, G.k_left))) { *v = (*v + n - 1) % n; sfx(SFX_LAND, 0.4f, 1.6f); return 1; }
-  if (cw_action_just_pressed(p, G.a_right) || (p == 1 && cw_action_just_pressed(0, G.k_right))) { *v = (*v + 1) % n; sfx(SFX_LAND, 0.4f, 1.6f); return 1; }
+  if (cw_action_just_pressed(p, G.a_left)) { *v = (*v + n - 1) % n; sfx(SFX_LAND, 0.4f, 1.6f); return 1; }
+  if (cw_action_just_pressed(p, G.a_right)) { *v = (*v + 1) % n; sfx(SFX_LAND, 0.4f, 1.6f); return 1; }
   return 0;
 }
 /* menus: A (kick) or Start confirms, B (block) backs out, X (punch) switches the mode */
-static bool confirm(int p) { return cw_action_just_pressed(p, G.a_k) || cw_action_just_pressed(p, G.ui_start) || (p == 1 && cw_action_just_pressed(0, G.k_k)); }
-static bool back_out(int p) { return cw_action_just_pressed(p, G.a_g) || (p == 1 && cw_action_just_pressed(0, G.k_g)); }
-/* anything a player does on the select screen (player 2 on the keyboard is on pad 0's keys) */
+static bool confirm(int p) { return cw_action_just_pressed(p, G.a_k) || cw_action_just_pressed(p, G.ui_start); }
+static bool back_out(int p) { return cw_action_just_pressed(p, G.a_g); }
+/* anything a player does on the select screen */
 static bool select_touched(int p) {
   const cw_action a[] = { G.a_left, G.a_right, G.a_up, G.a_down, G.a_p, G.a_k, G.a_g, G.ui_start };
   for (size_t i = 0; i < sizeof a / sizeof a[0]; i++) if (cw_action_just_pressed(p, a[i])) return true;
-  return p == 1 && (cw_action_just_pressed(0, G.k_left) || cw_action_just_pressed(0, G.k_right) || cw_action_just_pressed(0, G.k_k) || cw_action_just_pressed(0, G.k_g));
+  return false;
 }
 /* Two seats, one locked in: the other gets SEAT_WAIT to choose (a countdown shows for the last SEAT_WARN), any press
  * on its pad starts the wait again. A seat that joined and was never played does not hold the other player on this
@@ -656,8 +646,22 @@ static void update_debug_boxes(void) {
   G.d_boxes = k;
 }
 
+/* Prompts draw the pad's glyphs: the game binds no keys (every wasmcart host maps the keyboard to pad 0 with its own
+ * keymap), so a raw key a host still passes (one outside its keymap), or the mouse in play, would leave the engine on a
+ * device with no bindings and the glyph would draw nothing. Asked once a frame; the shell's menus keep the mouse. Only this game's
+ * own forcing is undone each frame, so a test's forced device stands. */
+static void prompts_as_pad(bool in_play) {
+  static bool as_pad[4];
+  for (int p = 0; p < 4; p++) {
+    if (as_pad[p]) cw_prompt_force_device(p, CW_PROMPT_NONE), as_pad[p] = false;
+    cw_prompt_device d = cw_prompt_device_of(p);
+    if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && in_play)) cw_prompt_force_device(p, CW_PROMPT_PAD), as_pad[p] = true;
+  }
+}
+
 static void update(void *u, double dtd) {
   (void)u;
+  prompts_as_pad(cw_shell_screen_now() == CW_SHELL_PLAY || cw_shell_screen_now() == CW_SHELL_PAGE);
   float dt = (float)dtd;
   if (!G.mdl[0]) return;
   cw_shell_screen sc = cw_shell_screen_now();
@@ -1259,7 +1263,7 @@ static void cmd_match(int argc, const char **argv, cw_reply *r) {
 }
 #endif
 
-/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "key:x, pad:north"): for checking
+/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "pad:west, pad:north"): for checking
  * that a rebound action's prompt shows its new button */
 static void cmd_bind(int argc, const char **argv, cw_reply *r) {
   if (argc < 3) { cw_reply_error(r, "bind <action> <bindings>"); return; }
@@ -1303,8 +1307,6 @@ static void init(void *u) {
   G.dp_left = cw_action_find("dp_left"); G.dp_right = cw_action_find("dp_right"); G.dp_up = cw_action_find("dp_up"); G.dp_down = cw_action_find("dp_down");
   G.ui_start = cw_action_find("ui_start"); G.ui_quit = cw_action_find("ui_quit");
   G.a_p = cw_action_find("atk_p"); G.a_k = cw_action_find("atk_k"); G.a_g = cw_action_find("atk_g"); G.a_pk = cw_action_find("atk_pk");
-  G.k_left = cw_action_find("k2_left"); G.k_right = cw_action_find("k2_right"); G.k_up = cw_action_find("k2_up"); G.k_down = cw_action_find("k2_down");
-  G.k_p = cw_action_find("k2_p"); G.k_k = cw_action_find("k2_k"); G.k_g = cw_action_find("k2_g"); G.k_pk = cw_action_find("k2_pk");
   G.tr_mode = cw_action_find("tr_mode"); G.tr_reset = cw_action_find("tr_reset"); G.tr_dummy = cw_action_find("tr_dummy"); G.tr_boxes = cw_action_find("tr_boxes");
   const cw_font_desc fd = { .mode = CW_FONT_SDF, .sdf_padding = 10 };
   G.font_ui = cw_font_load("fonts/Fredoka-SemiBold.ttf", &fd);

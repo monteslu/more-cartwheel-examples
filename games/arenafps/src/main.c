@@ -3659,7 +3659,7 @@ static void view_hook(int view, void *u) {
   }
 }
 
-/* Start from any seated pad (Enter on the keyboard): tick by tick, so a press on a frame with no tick still counts */
+/* Start from any seated pad: tick by tick, so a press on a frame with no tick still counts */
 static bool any_start(void) {
   for (int p = 0; p < G.players; p++) if (cw_action_just_pressed(p, G.ui_start)) return true;
   return false;
@@ -4576,8 +4576,22 @@ static void hud_over(void) {
   if (G.cue_over) ptext(cont, -1, 0, cy, cs_, cw_rgba(1, 1, 1, 0.8f), CW_ALIGN_CENTER, cs.x);
 }
 
+/* Prompts draw the pad's glyphs: the game binds no keys (every wasmcart host maps the keyboard to pad 0 with its own
+ * keymap), so a raw key a host still passes (one outside its keymap), or the mouse in play, would leave the engine on a
+ * device with no bindings and the glyph would draw nothing. Asked once a frame; the shell's menus keep the mouse. Only this game's
+ * own forcing is undone each frame, so a test's forced device stands. */
+static void prompts_as_pad(bool in_play) {
+  static bool as_pad[4];
+  for (int p = 0; p < 4; p++) {
+    if (as_pad[p]) cw_prompt_force_device(p, CW_PROMPT_NONE), as_pad[p] = false;
+    cw_prompt_device d = cw_prompt_device_of(p);
+    if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && in_play)) cw_prompt_force_device(p, CW_PROMPT_PAD), as_pad[p] = true;
+  }
+}
+
 static void render(void *user, double alpha) {
   (void)user, (void)alpha;
+  prompts_as_pad(cw_shell_screen_now() == CW_SHELL_PLAY || cw_shell_screen_now() == CW_SHELL_PAGE);
   cw_shell_screen sc = cw_shell_screen_now();
   cw_quality_auto_measure(sc == CW_SHELL_PLAY && G.state == ST_PLAY); /* Auto steps the preset down when play runs slow */
 #ifdef ARENA_AUTOPILOT
@@ -4786,7 +4800,7 @@ static void quality_changed(cw_quality q, void *u) {
   if (cw_node_valid(G.post)) cw_node_set(G.post, "depth_prepass", cw_val_bool(prepass));
 }
 
-/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "key:x, pad:north"): for checking
+/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "pad:west, pad:north"): for checking
  * that a rebound action's prompt shows its new button */
 /* the gates' switch: sw idle_lives 1 (the control of tests/arenafps-idle-seat.mjs) */
 /* sw killcam 0: the old dead view, the control of tests/arenafps-killcam.mjs */

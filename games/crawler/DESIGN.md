@@ -46,7 +46,7 @@ time, monsters take more, food gives it back. Four classes with their own streng
   shadow under every body. Keys, potions, charms, spawners and the exit under columns of light with glows on the
   floor.
 - Text is at least 2.4% of the screen's height; prompts are the engine's button prompts (a diamond of four dots
-  on a pad, a keycap on a keyboard).
+  on a pad; the game binds no keys: the host maps the keyboard to pad 0).
 
 ## The look: mood without darkness
 
@@ -67,7 +67,7 @@ time, monsters take more, food gives it back. Four classes with their own streng
 
 | Action | What it does |
 |---|---|
-| move | walk in eight directions (stick or d-pad; WASD or arrows) |
+| move | walk in eight directions (stick or d-pad) |
 | fire | hold: stand still and shoot the way you face; turn with the stick while holding |
 | magic | use a potion: blasts every monster on the screen |
 | bump | walking into a monster fights it hand to hand (your melee power) |

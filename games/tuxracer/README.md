@@ -32,18 +32,19 @@ Run `tuxracer` (from the repository root: `scripts/build.sh tuxracer`, then
 `npx wasmcart`). Title: Practice (pick a course, the conditions, wind, mirror), Cup, Settings, Rumble on or off
 (also on the pause menu, saved), Credits.
 
-| Action | Pad | Keyboard |
-|---|---|---|
-| Steer | left stick or d-pad, left / right | left / right arrows, J / L |
-| Paddle (faster on the flat, flap in the air) | A (south) or up | up arrow, I |
-| Brake | B (east) or down | down arrow, K |
-| Jump (hold to charge, release to jump) | X (west) | E |
-| Reset to the last checkpoint | Back | Backspace |
-| Camera: behind / follow | left / right shoulder | 1 / 2 |
-| Trick mode, in the air: spin, flip | stick left / right, B (east) or down | left / right, down arrow |
-| Pause | Start | Escape |
-| Quit the race | | Q |
-| Menus: move, accept, back | d-pad or stick, A, B | arrows, Enter or Space, Escape |
+| Action | Pad |
+|---|---|
+| Steer | left stick or d-pad, left / right |
+| Paddle (faster on the flat, flap in the air) | A (south) or up |
+| Brake | B (east) or down |
+| Jump (hold to charge, release to jump) | X (west) |
+| Reset to the last checkpoint | Back |
+| Camera: behind / follow | left / right shoulder |
+| Trick mode, in the air: spin, flip | stick left / right, B (east) or down |
+| Pause (its menu also quits the race) | Start |
+| Menus: move, accept, back | d-pad or stick, A, B |
+
+The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.
 
 Score = 100 × (par − time) + 200 × herring, as in the original. In the Cup a race is passed by taking the herring it
 asks for and finishing inside its time limit (Bunny Hill 4 herring inside 1:00, Twisty Slope 2 inside 0:55, Bumpy Ride

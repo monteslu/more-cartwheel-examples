@@ -1,12 +1,13 @@
 /* Brawler: a 1 to 4 player co-op street brawler on one shared scrolling screen, on cartwheel and three.c.
  *
- *   move      stick / WASD / arrows (x scrolls the stage, up and down walk the lane)
- *   attack    X / J: a three hit combo; with a weapon, a swing or a stab
- *   kick      Y / K: a heavy kick that knocks down
- *   jump      A / Space; attack in the air is a flying kick
- *   grab      right bumper / L: seize a body in front, then attack to knee it (three knees throws),
+ *   move      stick / d-pad (x scrolls the stage, up and down walk the lane)
+ *   attack    X: a three hit combo; with a weapon, a swing or a stab
+ *   kick      Y: a heavy kick that knocks down
+ *   jump      A; attack in the air is a flying kick
+ *   grab      right bumper: seize a body in front, then attack to knee it (three knees throws),
  *             or hold the stick away and press grab / kick to throw it over your shoulder
- *   special   left bumper / I: a spinning clear-out that costs a little health
+ *   special   left bumper: a spinning clear-out that costs a little health
+ * Pads only: the host maps the keyboard to pad 0, so the game binds and names no keys.
  * Four stages, a mini boss and a boss each, weapons and food from breakable props.
  *
  * Determinism: the whole match runs in fixed_update from the input snapshot and cw_rng; brawler_auto
@@ -17,6 +18,7 @@
 #include <string.h>
 
 #include "cartwheel/audio.h"
+#include "cartwheel/prompt.h"
 #include "cartwheel/core.h"
 #include "cartwheel/debug.h"
 #include "cartwheel/input.h"
@@ -809,8 +811,22 @@ static void title_pose(void) {
   cw_node3d_set_rotation(cam, (t3_vec3){ -0.04f, 0, 0 });
 }
 #endif
+/* Prompts draw the pad's glyphs: the game binds no keys (every wasmcart host maps the keyboard to pad 0 with its own
+ * keymap), so a raw key a host still passes (one outside its keymap), or the mouse in play, would leave the engine on a
+ * device with no bindings and the glyph would draw nothing. Asked once a frame; the shell's menus keep the mouse. Only this game's
+ * own forcing is undone each frame, so a test's forced device stands. */
+static void prompts_as_pad(bool in_play) {
+  static bool as_pad[4];
+  for (int p = 0; p < 4; p++) {
+    if (as_pad[p]) cw_prompt_force_device(p, CW_PROMPT_NONE), as_pad[p] = false;
+    cw_prompt_device d = cw_prompt_device_of(p);
+    if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && in_play)) cw_prompt_force_device(p, CW_PROMPT_PAD), as_pad[p] = true;
+  }
+}
+
 static void render(void *user, double alpha) {
   (void)user, (void)alpha;
+  prompts_as_pad(cw_shell_screen_now() == CW_SHELL_PLAY || cw_shell_screen_now() == CW_SHELL_PAGE);
 #ifndef BRAWLER_AUTOPILOT
   if (!cw_loading_active()) {
     if (prep_step >= 0 && !prep_ready && prep_again && cw_shell_screen_now() == CW_SHELL_TITLE) prepare_step();

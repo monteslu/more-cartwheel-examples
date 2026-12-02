@@ -17,7 +17,7 @@ An arcade jet combat game with eight freely selectable, goal-based missions, bui
 | Operation Snowglobe | North Pole workshops, decorated trees, candy canes and presents | Destroy three workshop power cores to drop giant Santa’s shield, then defeat him. A 326-metre striped pole with a gold finial marks the exact map center; elf AA crews and flying sleigh/reindeer teams defend the workshops. |
 | Steel Tide | Open ocean and offshore platforms at dusk | Destroy four oil rigs under aerial and platform defenses. |
 
-The BikeMesa-style mission grid shows all eight previews. Choose with the stick or arrows and launch with A/Enter, or click a mission to fly immediately. Play, Controls and Settings are visible buttons. Pause, victory and defeat use explicit action lists; Mission Select returns to the grid. B/Escape resumes a paused sortie and returns from submenus. Victory also offers A/Space to launch the next scenario. Inland terrain continues beyond the flight boundary to the fog horizon; ocean scenarios retain the continuous horizon water surface.
+The BikeMesa-style mission grid shows all eight previews. Choose with the stick and launch with the south face button, or click a mission to fly immediately. Play, Controls and Settings are visible buttons. Pause, victory and defeat use explicit action lists; Mission Select returns to the grid. The east face button resumes a paused sortie and returns from submenus. Victory also offers the south face button to launch the next scenario. Inland terrain continues beyond the flight boundary to the fog horizon; ocean scenarios retain the continuous horizon water surface.
 
 The scene uses Terrain3D with photographic material layers and anisotropic filtering, procedural atmospheric sky, Water3D, cascaded sun shadows, HDR/AGX, temporal antialiasing and bloom. A paved airfield and roads connect hangars and an inland industrial settlement. The DEM tapers into coves and headlands on every side; its square tile edges stay underwater. A single ocean mesh keeps a dense wave grid around the island and stretches its outer rows to the horizon. It uses one surface and reflection treatment throughout, without overlapping water patches. Distant wave normals fade before their glints become thin streaks. Twin translucent violet/pink exhaust plumes intensify under afterburner. Cannons have bright tracer cores and muzzle flashes. Missiles lock onto aircraft and buildings; destroyed structures leave charred foundations and layered fire/smoke. Large fuel explosions develop a rising stem and billowing cap. Swept fuselage and wing collision probes detect building impacts, destroying both the aircraft and the struck structure while leaving gaps between buildings flyable. Crashes get a 5.5 second impact camera, textured fire, dust, sparks and six actual aircraft sections simulated with Box3D, including terrain contacts and tumbling.
 
@@ -25,23 +25,25 @@ Dense GPU-instanced settlements add farms, alpine villages, canyon compounds, ci
 
 ## Controls
 
-| Action | Controller | Keyboard |
-|---|---|---|
-| Bank and pitch | Left stick / D-pad | Arrows / WASD |
-| Stunts: rolls / loops | Hold right shoulder + stick | Hold R + arrows/WASD; Q / E rolls |
-| Look around | Right stick | none |
-| Guns | South face button / right trigger | Space / Return |
-| Select mission on title | D-pad / left stick | Arrow keys / click mission |
-| Mission selection | Choose Mission Select | Choose Mission Select |
-| Start sortie / retry | South face button | Space / Return |
-| Cycle target | North face button | I |
-| Flares (7-second recharge) | Left trigger / right stick press / Back | F |
-| Guided missile (tap to queue / hold to repeat) | West face button | M |
-| Afterburner | East face button | Shift |
-| Airbrake | Left shoulder | Left Ctrl |
-| Pause | Start | P |
-| Settings from title or pause | North face button | I |
-| Back from settings | East face button | Escape |
+| Action | Controller |
+|---|---|
+| Bank and pitch | Left stick / D-pad |
+| Stunts: rolls / loops | Hold right shoulder + stick |
+| Look around | Right stick |
+| Guns | South face button / right trigger |
+| Select mission on title | D-pad / left stick |
+| Mission selection | Choose Mission Select |
+| Start sortie / retry | South face button |
+| Cycle target | North face button |
+| Flares (7-second recharge) | Left trigger / right stick press / Back |
+| Guided missile (tap to queue / hold to repeat) | West face button |
+| Afterburner | East face button |
+| Airbrake | Left shoulder |
+| Pause | Start |
+| Settings from title or pause | North face button |
+| Back from settings | East face button |
+
+The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.
 
 The game draws each control with the engine's button prompts, for the device the
 pilot is holding.

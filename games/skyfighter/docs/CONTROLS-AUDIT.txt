@@ -1,5 +1,8 @@
 SKY FIGHTER: CONTROLS AND AUDIO AUDIT
 
+Historical: the game now binds no keys. Every wasmcart host maps the keyboard to
+pad 0 with its own keymap, so the keyboard rows below describe the old bindings.
+
 Scope: keyboard and positional gamepad input in the real wasmcart runtime,
 weapon readiness, simultaneous actions, menu/state transitions and audio.
 Single player only: controller port 0; no co-pilot or weapon-selection mode.

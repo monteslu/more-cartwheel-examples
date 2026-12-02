@@ -1,1 +1,1 @@
-[{"frame": 10, "buttons": ["south"]}, {"frame": 12, "buttons": ["south"]}, {"frame": 50}, {"frame": 52, "keys": ["q"]}, {"frame": 54}]
+[{"frame": 10, "buttons": ["south"]}, {"frame": 12, "buttons": ["south"]}, {"frame": 50}, {"frame": 52, "buttons": ["start"]}, {"frame": 54}, {"frame": 56, "buttons": ["down"]}, {"frame": 58}, {"frame": 60, "buttons": ["down"]}, {"frame": 62}, {"frame": 64, "buttons": ["down"]}, {"frame": 66}, {"frame": 68, "buttons": ["south"]}, {"frame": 70}]

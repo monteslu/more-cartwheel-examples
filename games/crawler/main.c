@@ -903,8 +903,22 @@ static void hud(void) {
 
 /* ── frame ──────────────────────────────────────────────────────────── */
 
+/* Prompts draw the pad's glyphs: the game binds no keys (every wasmcart host maps the keyboard to pad 0 with its own
+ * keymap), so a raw key a host still passes (one outside its keymap), or the mouse in play, would leave the engine on a
+ * device with no bindings and the glyph would draw nothing. Asked once a frame; the shell's menus keep the mouse. Only this game's
+ * own forcing is undone each frame, so a test's forced device stands. */
+static void prompts_as_pad(bool in_play) {
+  static bool as_pad[4];
+  for (int p = 0; p < 4; p++) {
+    if (as_pad[p]) cw_prompt_force_device(p, CW_PROMPT_NONE), as_pad[p] = false;
+    cw_prompt_device d = cw_prompt_device_of(p);
+    if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && in_play)) cw_prompt_force_device(p, CW_PROMPT_PAD), as_pad[p] = true;
+  }
+}
+
 static void render(void *u, double alpha) {
   (void)u, (void)alpha;
+  prompts_as_pad(cw_shell_screen_now() == CW_SHELL_PLAY || cw_shell_screen_now() == CW_SHELL_PAGE);
   cw_shell_screen sc = cw_shell_screen_now();
   g_fx_level = CW_MAX(0, cw_gfx_effective(CW_GFX_EFFECTS) - 1); /* Low .. Ultra as 0..3; Very Low as Low */
   if (G.built) {

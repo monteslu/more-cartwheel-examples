@@ -111,7 +111,7 @@ static struct {
   blast blasts[FX];
   scenery scenery[SCENERY];
   cw_font title_font, ui_font;
-  cw_action left, right, up, down, gun, missile, boost, brake, pause, settings, back, roll_left, roll_right, aerobatics, look_left, look_right, look_up, look_down, flares_action;
+  cw_action left, right, up, down, gun, missile, boost, brake, pause, settings, back, aerobatics, look_left, look_right, look_up, look_down, flares_action;
   unsigned rng;
   int32_t state, return_state, ticks, kills, score, health, missiles, wave, shots_fired, hits;
   int32_t model_triangles, model_children, enemy_triangles, model_lods;
@@ -1012,10 +1012,9 @@ static void new_mission(void) {
   /* Direction held while choosing Retry belongs to the menu. Require its
    * release before it can steer the new aircraft. Other axes stay available. */
   G.flight_wait_neutral=0;
-  G.flight_start_input[0]=cw_input_axis(0,G.left,G.right);G.flight_start_input[1]=cw_input_axis(0,G.up,G.down);G.flight_start_input[2]=cw_input_axis(0,G.roll_left,G.roll_right);
+  G.flight_start_input[0]=cw_input_axis(0,G.left,G.right);G.flight_start_input[1]=cw_input_axis(0,G.up,G.down);G.flight_start_input[2]=0;
   if(fabsf(cw_input_axis(0,G.left,G.right))>.08f)G.flight_wait_neutral|=1;
   if(fabsf(cw_input_axis(0,G.up,G.down))>.08f)G.flight_wait_neutral|=2;
-  if(fabsf(cw_input_axis(0,G.roll_left,G.roll_right))>.08f)G.flight_wait_neutral|=4;
   G.boost_fuel = 100; G.hit_flash = G.kill_flash = G.missile_request = 0;
   G.boost_exhausted=G.boost_active=G.missile_launches=0;G.missile_last_target=-1;
   G.lock_target=-1;G.lock_timer=0;G.warning=0;G.manual_target=G.cycle_target=0;
@@ -1342,7 +1341,7 @@ static void enemy_fire(enemy *e,bool missile) {
 
 #include "campaign.h"
 
-/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "key:x, pad:north"): for checking
+/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "pad:west, pad:north"): for checking
  * that a rebound action's prompt shows its new button */
 /* development: `preview win|mothership|lost|off` draws a mission's results screen over the frame (render only: the state is
  * put back after drawing), so the text size check reaches the screens a whole mission stands in front of */
@@ -1384,14 +1383,11 @@ static void init(void *user) {
   G.down = cw_action_add("dive", 0.06f);
   G.gun = cw_action_add("guns", 0.35f);
   G.missile = cw_action_add("missile", 0.5f);
-  G.flares_action=cw_action_add("countermeasures",0.35f);cw_action_bind_text(G.flares_action,"key:f, axis:lt+@0.35, pad:rstick, pad:back"); /* Back too: a pad without analog triggers or stick presses still has it */
+  G.flares_action=cw_action_add("countermeasures",0.35f);cw_action_bind_text(G.flares_action,"axis:lt+@0.35, pad:rstick, pad:back"); /* Back too: a pad without analog triggers or stick presses still has it */
   G.brake=cw_action_add("airbrake",0.5f);
-  cw_action_bind_text(G.brake,"key:lctrl, pad:lshoulder");
-  G.roll_left=cw_action_add("roll_left",0.06f);G.roll_right=cw_action_add("roll_right",0.06f);
+  cw_action_bind_text(G.brake,"pad:lshoulder");
   G.aerobatics=cw_action_add("aerobatic_roll",0.5f);
-  cw_action_bind_text(G.roll_left,"key:q");
-  cw_action_bind_text(G.roll_right,"key:e");
-  cw_action_bind_text(G.aerobatics,"key:r, pad:rshoulder");
+  cw_action_bind_text(G.aerobatics,"pad:rshoulder");
   G.look_left=cw_action_add("look_left",0.08f);G.look_right=cw_action_add("look_right",0.08f);
   G.look_up=cw_action_add("look_up",0.08f);G.look_down=cw_action_add("look_down",0.08f);
   cw_action_bind_text(G.look_left,"axis:rx-");cw_action_bind_text(G.look_right,"axis:rx+");
@@ -1400,16 +1396,17 @@ static void init(void *user) {
   G.pause = cw_action_add("pause", 0.5f);
   G.settings = cw_action_add("settings", 0.5f);
   G.back = cw_action_add("back", 0.5f);
-  cw_action_bind_text(G.left, "key:left, key:a, pad:left, axis:lx-");
-  cw_action_bind_text(G.right, "key:right, key:d, pad:right, axis:lx+");
-  cw_action_bind_text(G.up, "key:up, key:w, pad:up, axis:ly-");
-  cw_action_bind_text(G.down, "key:down, key:s, pad:down, axis:ly+");
-  cw_action_bind_text(G.gun, "key:space, key:return, pad:south, axis:rt+@0.35");
-  cw_action_bind_text(G.missile, "key:m, pad:west");
-  cw_action_bind_text(G.boost, "key:lshift, key:rshift, pad:east");
-  cw_action_bind_text(G.pause, "key:p, key:escape, pad:start");
-  cw_action_bind_text(G.settings, "key:i, pad:north");
-  cw_action_bind_text(G.back, "key:escape, pad:east");
+  /* pads only: the host maps the keyboard to pad 0 with its own keymap, so the game binds and names no keys */
+  cw_action_bind_text(G.left, "pad:left, axis:lx-");
+  cw_action_bind_text(G.right, "pad:right, axis:lx+");
+  cw_action_bind_text(G.up, "pad:up, axis:ly-");
+  cw_action_bind_text(G.down, "pad:down, axis:ly+");
+  cw_action_bind_text(G.gun, "pad:south, axis:rt+@0.35");
+  cw_action_bind_text(G.missile, "pad:west");
+  cw_action_bind_text(G.boost, "pad:east");
+  cw_action_bind_text(G.pause, "pad:start");
+  cw_action_bind_text(G.settings, "pad:north");
+  cw_action_bind_text(G.back, "pad:east");
   G.title_font = cw_font_load("fonts/RussoOne-Regular.ttf", NULL);
   G.ui_font = cw_font_load("fonts/Oswald-VF.ttf", NULL);
   cw_font_preload_range(G.title_font,32,126);cw_font_preload_range(G.ui_font,32,126);menu_load();
@@ -1622,7 +1619,7 @@ static void fixed_update(void *user, double dt) {
   }
   float ix = cw_input_axis(0, G.left, G.right);
   float iy = cw_input_axis(0, G.up, G.down);
-  float manual_roll=cw_input_axis(0,G.roll_left,G.roll_right);
+  float manual_roll=0; /* a roll is the aerobatic button held with the stick (below) */
   G.flight_input[0]=ix;G.flight_input[1]=iy;G.flight_input[2]=manual_roll;
   float *axes[]={&ix,&iy,&manual_roll};
   for(int axis=0;axis<3;axis++)if(G.flight_wait_neutral&(1<<axis)){
@@ -1904,8 +1901,6 @@ static cw_vec2 ptext(cw_font f, const char *s, float x, float y, float size, cw_
   float px = align == CW_ALIGN_CENTER ? x + width * 0.5f : align == CW_ALIGN_RIGHT ? x + width : x;
   return cw_prompt_text(f, s, 0, (cw_vec2){ px, y }, size, color, align);
 }
-/* the pilot is on a pad (the stick look and the shoulder rolls are pad controls; a keyboard rolls on Q and E) */
-static bool on_pad(void) { return cw_prompt_device_of(0) == CW_PROMPT_PAD; }
 static bool hud_project(float x,float y,float z,cw_vec2 *out) {
   t3_vec3 v=t3_vec3_apply_mat4((t3_vec3){x,y,z},&G.camera->matrix_world_inverse);
   if(v.z>-1)return false;
@@ -2095,8 +2090,22 @@ static void hud(void) {
 }
 #include "menus.h"
 
+/* Prompts draw the pad's glyphs: the game binds no keys (every wasmcart host maps the keyboard to pad 0 with its own
+ * keymap), so a raw key a host still passes (one outside its keymap) or the mouse would leave the engine on a
+ * device with no bindings and the glyph would draw nothing. Asked once a frame. Only this game's
+ * own forcing is undone each frame, so a test's forced device stands. */
+static void prompts_as_pad(bool in_play) {
+  static bool as_pad[4];
+  for (int p = 0; p < 4; p++) {
+    if (as_pad[p]) cw_prompt_force_device(p, CW_PROMPT_NONE), as_pad[p] = false;
+    cw_prompt_device d = cw_prompt_device_of(p);
+    if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && in_play)) cw_prompt_force_device(p, CW_PROMPT_PAD), as_pad[p] = true;
+  }
+}
+
 static void render(void *user, double alpha) {
   (void)user; (void)alpha;
+  prompts_as_pad(true);
   cw_r2d_begin(&(cw_r2d_pass_desc){ .clear = false });
   int shown=G.state;if(menu_preview)G.state=menu_preview==3?LOST:WIN; /* the preview command: drawn as that screen, then put back */
   F.test_screen_ok=hud_project(G.enemies[0].x,G.enemies[0].y,G.enemies[0].z,(cw_vec2 *)F.test_screen); /* feel.h: where the tests look */

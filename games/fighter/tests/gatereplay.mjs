@@ -40,7 +40,7 @@ for (const g of gates) {
   try {
     if (g.input) {
       const script = JSON.parse(readFileSync(join(root, g.input), 'utf8'));
-      if (script.some((e) => e.keys?.length || e.pad2?.keys?.length)) throw new Error('a keyboard script, and main.c binds the keys');
+      if (script.some((e) => e.keys?.length || e.pad2?.keys?.length)) throw new Error('a keyboard script: the game binds no keys (the host maps the keyboard to pad 0)');
       events = join(scratch, `${g.name}.events`);
       writeFileSync(events, script.map((e) => `${e.frame} ${pad(e)} ${pad(e.pad2)}`).join('\n') + '\n');
     }

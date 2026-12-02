@@ -4,16 +4,18 @@ Street Toughs is the game in `games/brawler/`. One to four players fight through
 and up and down its width, fight a crowd that surrounds you, break crates and barrels for food and weapons,
 beat a mini boss and a boss at the end of every stage.
 
-## Controls (pad, or keyboard for player 1)
+## Controls
 
-| Action | Pad | Keyboard |
-|---|---|---|
-| Move | stick or d-pad | WASD or arrows |
-| Attack (three hit combo) | left face button | J or Z |
-| Heavy kick | top face button | K or X |
-| Jump (attack in the air: flying kick) | bottom face button | Space |
-| Grab | right bumper | L or C |
-| Spin move (costs a little health, won back by the blows that land in the next 4 s: the green on your bar) | left bumper | I or V |
+The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.
+
+| Action | Pad |
+|---|---|
+| Move | stick or d-pad |
+| Attack (three hit combo) | left face button |
+| Heavy kick | top face button |
+| Jump (attack in the air: flying kick) | bottom face button |
+| Grab | right bumper |
+| Spin move (costs a little health, won back by the blows that land in the next 4 s: the green on your bar) | left bumper |
 
 Grab a body in front of you, then Attack to knee it. Three knees hoist it overhead and throw it forward, or hold the stick
 away from it and press Grab or Kick to throw it over your head behind you. A thrown body knocks down every enemy it hits and

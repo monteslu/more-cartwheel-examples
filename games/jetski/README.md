@@ -30,14 +30,16 @@ Once a race each course sends a set of big waves through the pack: a cliff falli
 
 ## How to ride
 
-| Pad | Keys | |
-|---|---|---|
-| Left stick, d-pad | Arrows, A / D | Steer, and lean the rider into the turn |
-| Stick down | Down, S | Lean back: a tighter carve that costs speed. Throw it forward at a crest to jump higher |
-| South face button, right trigger | Space, J | Throttle |
-| West face button | K | In the air: a barrel roll, a back flip with the stick pulled back, a front flip with it pushed forward |
-| North face button | I | In the air: kick a foot out |
-| Right shoulder | L | Fire a turbo, when you have one |
+| Pad | |
+|---|---|
+| Left stick, d-pad | Steer, and lean the rider into the turn |
+| Stick down | Lean back: a tighter carve that costs speed. Throw it forward at a crest to jump higher |
+| South face button, right trigger | Throttle |
+| West face button | In the air: a barrel roll, a back flip with the stick pulled back, a front flip with it pushed forward |
+| North face button | In the air: kick a foot out |
+| Right shoulder | Fire a turbo, when you have one |
+
+The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.
 
 Buoys mark the course: tall masts over the swell, each with a board whose arrow points the way past it. Pass each one on the side its colour and the arrow show: orange-red on your right, yellow on your
 left. The next one stands larger than the rest, and an arrow on screen sits over it with the distance, or at the screen's edge pointing to it when it is out of sight. Ride back along the course and the game says so. Each one passed lights an arrow and raises your top speed, five at most. Miss one and they all go out.
@@ -78,10 +80,10 @@ The menu's Craft row picks what everyone rides, you and the computer racers alik
 - Sit-down: a runabout you sit astride. Stable at any speed, the faster of the two on a straight, wider in a turn. In the air: barrel roll, back and front flips, a kick out.
 - Stand-up: a short, chunky hull you ride on your feet in an open tray at the back, hands on a long handlepole hinged at the bow that rides up and down with you, your number on its hood. It sits low and rocks at a standstill (you kneel in the tray until it moves) and only planes at speed; it tops out lower but answers at once and turns far tighter, carved by leaning; a hard slide or a crooked landing throws you off sooner. Tricks of its own: on the water at speed the trick button drives the nose under for a submarine and the kick button puts you up on the hood for a pole stand; in the air a barrel roll, a back flip, a flat spin (stick forward) and a superman (kick), all quicker to turn than on a sit-down.
 
-| Pad | Keys | Stand-up only |
-|---|---|---|
-| West face button | K | On the water at speed: submarine. In the air with the stick forward: flat spin |
-| North face button | I | On the water at speed: pole stand. In the air: superman |
+| Pad | Stand-up only |
+|---|---|
+| West face button | On the water at speed: submarine. In the air with the stick forward: flat spin |
+| North face button | On the water at speed: pole stand. In the air: superman |
 
 ## The courses
 

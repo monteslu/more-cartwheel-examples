@@ -70,11 +70,10 @@ Everything is saved by the shell.
 
 ## Controls
 
-Stick or d-pad or arrows / WASD move. The south face button (Space, Enter) is
-the main button, east (Shift) the second, west (Z) and north (X) the others.
-Player 1 can also use the keyboard. Each mini-game's card shows the buttons it
-uses as the engine's button prompts, drawn for the device each player holds
-(a pad's four-dot diamond with the one to press solid, or a keycap).
+Stick or d-pad move. The south face button is the main button, east the second,
+west and north the others. The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap. Each mini-game's card shows the buttons it
+uses as the engine's pad button prompts (a pad's four-dot diamond with the one
+to press solid).
 
 The picture never shakes: hits, bumps, drops and the bombs of Blast Ring (by how close they go off) are felt in each
 person's own pad (rumble; Rumble on or off in the menu, saved).

@@ -6,15 +6,17 @@ player on screen.
 
 ## Playing
 
-| | Keyboard (player 1) | Pad |
-|---|---|---|
-| move | W A S D | left stick |
-| aim and shoot | arrow keys | right stick (aiming fires) |
-| shoot toward where you aim | Space | A or right trigger |
-| throw a blast | Left Shift or E | left shoulder |
-| dash | Q or Left Ctrl | right shoulder or left trigger |
-| take upgrade 1 / 2 / 3 | 1 / 2 / 3 | X / Y / B |
-| pause | Escape | Start |
+| | Pad |
+|---|---|
+| move | left stick |
+| aim and shoot | right stick (aiming fires) |
+| shoot toward where you aim | A or right trigger |
+| throw a blast | left shoulder |
+| dash | right shoulder or left trigger |
+| take upgrade 1 / 2 / 3 | X / Y / B |
+| pause | Start |
+
+The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.
 
 The pause menu's Restart run starts the run over from floor 1, wave 1, with the
 same players.

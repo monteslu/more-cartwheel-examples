@@ -2100,7 +2100,7 @@ static void cmd_sw(int argc, const char **argv, cw_reply *r) {
   G.idle_anchor = atoi(argv[2]) != 0;
   cw_reply_printf(r, "{\"idle_anchor\":%d}", G.idle_anchor);
 }
-/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "key:x, pad:north"): for checking
+/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "pad:west, pad:north"): for checking
  * that a rebound action's prompt shows its new button */
 static void cmd_bind(int argc, const char **argv, cw_reply *r) {
   if (argc < 3) { cw_reply_error(r, "bind <action> <bindings>"); return; }
@@ -3623,18 +3623,17 @@ static void draw_map(float W, float H) {
 /* the title screen's picture: a painted dusk meadow with three drifting ridges, a sun, fireflies and the four heroes */
 /* Who holds which seat while the join screen is up, so the heroes in the shell's slot cards follow it (the shell reports
  * the players only once the match starts): the screen's own rule, read frame by frame. South or Start takes the first free
- * seat, East leaves; the keyboard joins with Enter or Space and leaves with Esc. */
+ * seat, East leaves. The game reads pads only: the host maps the keyboard to pad 0. */
 static void join_seats_track(cw_shell_screen scr) {
   static bool open;
   if (scr != CW_SHELL_JOIN) { open = false; return; }
   if (!open) { open = true; for (int i = 0; i < 4; i++) join_seats[i] = -1; }
   const cw_raw_input *raw = cw_input_raw();
   if (!raw) return;
-  for (int pad = 0; pad <= CW_MAX_PADS; pad++) {
-    bool kb = pad == CW_MAX_PADS, on = kb || raw->pads[pad].connected;
-    uint32_t pr = !on || kb ? 0 : raw->pads[pad].pressed;
-    bool in = kb ? raw->keys_pressed[40] || raw->keys_pressed[44] : pr & ((1u << CW_PAD_SOUTH) | (1u << CW_PAD_START));
-    bool out = kb ? raw->keys_pressed[41] : pr & (1u << CW_PAD_EAST);
+  for (int pad = 0; pad < CW_MAX_PADS; pad++) {
+    uint32_t pr = raw->pads[pad].connected ? raw->pads[pad].pressed : 0;
+    bool in = pr & ((1u << CW_PAD_SOUTH) | (1u << CW_PAD_START));
+    bool out = pr & (1u << CW_PAD_EAST);
     int seat = -1, free_seat = -1;
     for (int i = 3; i >= 0; i--) {
       if (join_seats[i] == pad) seat = i;
@@ -3756,8 +3755,22 @@ static void attract_step(void) {
   G.events = 0;
 }
 
+/* Prompts draw the pad's glyphs: the game binds no keys (every wasmcart host maps the keyboard to pad 0 with its own
+ * keymap), so a raw key a host still passes (one outside its keymap), or the mouse in play, would leave the engine on a
+ * device with no bindings and the glyph would draw nothing. Asked once a frame; the shell's menus keep the mouse. Only this game's
+ * own forcing is undone each frame, so a test's forced device stands. */
+static void prompts_as_pad(bool in_play) {
+  static bool as_pad[4];
+  for (int p = 0; p < 4; p++) {
+    if (as_pad[p]) cw_prompt_force_device(p, CW_PROMPT_NONE), as_pad[p] = false;
+    cw_prompt_device d = cw_prompt_device_of(p);
+    if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && in_play)) cw_prompt_force_device(p, CW_PROMPT_PAD), as_pad[p] = true;
+  }
+}
+
 static void render(void *user, double alpha) {
   (void)user;
+  prompts_as_pad(cw_shell_screen_now() == CW_SHELL_PLAY || cw_shell_screen_now() == CW_SHELL_PAGE);
   float dt = 1.0f / 60.0f;
   g_ui_t += dt;
   attract_step();

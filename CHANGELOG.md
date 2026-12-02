@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.55.1
+
+- Every game reads the controller only and names no keys: each wasmcart host (the play site, wasmcart-native, the
+  libretro core, romdev) maps the keyboard to pad 0 with one common keymap, so the games no longer define their own.
+  - Input maps: every `key:` binding is gone from the input.cfg and project.cwproj maps of arenafps, brawler,
+    coopplatformer, crawler, fighter, hordeshooter, jetski, partypack, pirates and tuxracer, and from skyfighter's
+    binding strings. Mouse and touch bindings stay.
+  - Actions that had only keys: fighter's second keyboard player (k2_*, the arrows and comma, period, slash,
+    semicolon) is gone, player 2 plays on their own pad; tuxracer's quit_race (Q) is gone, the pause menu's Quit race
+    does it; skyfighter's roll_left / roll_right (Q / E) are gone, a roll is the aerobatic button held with the stick.
+  - Raw keys: coopplatformer's join screen no longer reads Enter, Space and Esc to follow the seats, only the pads.
+  - Prompts: skyfighter's controls page shows the pad line for everyone (no keyboard line with the rolls, no "PAD
+    ONLY"). Each game draws its prompts as the pad when the engine sees the keyboard (a raw key a host passes outside
+    its keymap) or the mouse in play, where an action with no binding on that device would draw nothing; the shell's
+    menus keep the mouse, and a test's forced device stands.
+  - READMEs, the controls tables and source comments describe the pad only and say the host maps the keyboard to pad 0.
+- tests: `tests/no-game-keys.mjs` (CI, after the prompt check) fails on a `key:` binding in a game's input map or C
+  binding string and on a key named in text a player reads; its control fixture `tests/no-game-keys/bad` must be
+  reported line for line, and the previous release's games give 156 findings. fighter-keys became fighter-dpad-roll
+  (the same roll, tap and crouch on the d-pad, now on romdev too; its control still fails); the text-size screens of
+  tuxracer, pirates and partypack press pad buttons where they pressed keys (tuxracer's race-over quits through the
+  pause menu).
+
 ## 0.55.0
 
 - jetski: no strobing in normal play. Riding, the title's moving scene and the ramps failed the photosensitive flash

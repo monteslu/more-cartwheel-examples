@@ -6,17 +6,19 @@ The camera pulls back to keep everyone in view; if you fall too far behind (or d
 
 ## Controls
 
-| | Keyboard | Pad |
-|---|---|---|
-| Move | arrows / WASD | left stick / d-pad |
-| Jump (hold for height; twice with the air jump; off a wall with the claws) | Space / Z | south face button |
-| Run (hold: speed builds, and a running jump goes much further and higher) | Shift / X | west face button |
-| Dash | C / F | right shoulder |
-| Grab a friend; again to throw them (a jump wriggles free) | V / E | left shoulder |
-| Drop through a wooden ledge | Down + Jump | down + south face button |
-| Swim | stick, Jump to stroke | same |
-| Map (left and right pick a flag you have touched, up and down a level you have reached, Jump travels there) | M / Tab | Back |
-| Back to the last flag (hold one second; the way out of any pit or wedge) | R | north face button |
+| | Pad |
+|---|---|
+| Move | left stick / d-pad |
+| Jump (hold for height; twice with the air jump; off a wall with the claws) | south face button |
+| Run (hold: speed builds, and a running jump goes much further and higher) | west face button |
+| Dash | right shoulder |
+| Grab a friend; again to throw them (a jump wriggles free) | left shoulder |
+| Drop through a wooden ledge | down + south face button |
+| Swim | same |
+| Map (left and right pick a flag you have touched, up and down a level you have reached, Jump travels there) | Back |
+| Back to the last flag (hold one second; the way out of any pit or wedge) | north face button |
+
+The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.
 
 Stomp enemies from above. Each world brings its own creature after its first level: a hopper in the meadow, a dropper in the caves that hangs from the roof and drops on whoever walks under (stomp it while it is dazed), a shell in the ruins (a stomp shuts it in, a touch kicks it, and a kicked shell hurts friends too), a slider in the head office with a spiked front (from behind). Every level hides three big coins, worth five each; the pips under the ability chips and the map count them. Spikes hurt, lava, pits and machinery do not forgive. Landing on a friend's head bounces you and flattens them for a moment. You can also pick them up and throw them, over a gap or otherwise. It does no harm and it will be remembered. Not everything that looks like a coin is a coin, and not every finish is a finish. Every level ends with something large behind you; run. Walk through a flag to set a checkpoint. On a touch screen there is a stick and buttons for Jump, Run, Dash and Grab.
 

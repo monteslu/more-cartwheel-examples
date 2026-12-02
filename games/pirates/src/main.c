@@ -2125,8 +2125,22 @@ static void draw_hud(void) {
 
 static void text_settings_save(void); /* with the save data, below */
 
+/* Prompts draw the pad's glyphs: the game binds no keys (every wasmcart host maps the keyboard to pad 0 with its own
+ * keymap), so a raw key a host still passes (one outside its keymap) or the mouse would leave the engine on a
+ * device with no bindings and the glyph would draw nothing. Asked once a frame. Only this game's
+ * own forcing is undone each frame, so a test's forced device stands. */
+static void prompts_as_pad(bool in_play) {
+  static bool as_pad[4];
+  for (int p = 0; p < 4; p++) {
+    if (as_pad[p]) cw_prompt_force_device(p, CW_PROMPT_NONE), as_pad[p] = false;
+    cw_prompt_device d = cw_prompt_device_of(p);
+    if (d == CW_PROMPT_KEYBOARD || (d == CW_PROMPT_MOUSE && in_play)) cw_prompt_force_device(p, CW_PROMPT_PAD), as_pad[p] = true;
+  }
+}
+
 static void update(void *user, double dt) {
   (void)user; (void)dt;
+  prompts_as_pad(true);
   cw_audio_update();
   static int previous_state=TITLE;
   if(G.state==PLAYING && previous_state==PLAYING) {
@@ -2671,7 +2685,7 @@ static void cmd_map(int argc,const char **argv,cw_reply *r) {
   cw_reply_printf(r,"{\"map\":%d}",active_map);
 }
 
-/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "key:x, pad:north"): for checking
+/* debug channel: "bind <action> <bindings>" replaces an action's bindings (the text form, "pad:west, pad:north"): for checking
  * that a rebound action's prompt shows its new button */
 static void cmd_bind(int argc, const char **argv, cw_reply *r) {
   if (argc < 3) { cw_reply_error(r, "bind <action> <bindings>"); return; }

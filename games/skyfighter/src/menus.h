@@ -1,5 +1,5 @@
 /* BikeMesa's direct track grid: visible choices, directional focus and
- * click-to-play. The same large buttons serve mouse, keyboard and pad.
+ * click-to-play. The same large buttons serve the mouse and the pad (the host maps the keyboard to pad 0).
  *
  * Every screen here is laid out from measured text at the player's text size (cartwheel/render2d.h "text size"): the
  * sizes asked for are the 100% ones, panels and buttons grow from measured widths and heights, and a list that no
@@ -99,11 +99,9 @@ static cw_rect action_button(int i){
 static const char *control_actions[CONTROL_ROWS]={"BANK / PITCH","GUNS","MISSILE","AFTERBURNER","AIRBRAKE","FLARES","ROLL / LOOP","LOOK AROUND","CYCLE TARGET","PAUSE"};
 static int controls_scroll;
 static void control_keys(const char *keys[CONTROL_ROWS]){
-  /* each control as the engine draws it for the pilot's device: a pad's glyphs, or the keys (the stick look is a pad
-   * control, and a keyboard rolls on Q and E) */
+  /* each control as the engine draws it: the pad's glyphs (the game binds no keys; the host maps the keyboard to pad 0) */
   const char *k[CONTROL_ROWS]={"{bank_left|bank_right|climb|dive}","{guns}","{missile}","{afterburner}","{airbrake}","{countermeasures}",
-    on_pad()?"{aerobatic_roll} + {bank_left|bank_right|climb|dive}":"{aerobatic_roll} + {bank_left|bank_right|climb|dive}    {roll_left|roll_right}",
-    on_pad()?"{look_left|look_right|look_up|look_down}":"PAD ONLY","{settings}","{pause}"};
+    "{aerobatic_roll} + {bank_left|bank_right|climb|dive}","{look_left|look_right|look_up|look_down}","{settings}","{pause}"};
   memcpy(keys,k,sizeof k);
 }
 static const char *controls_note(bool split){

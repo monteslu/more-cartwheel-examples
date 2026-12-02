@@ -9,13 +9,15 @@ gives it back. Four heroes, each with its own strengths. The design is in [DESIG
 
 Every player has one stick and two buttons; the game shows each player's own buttons as prompts.
 
-| | Keyboard (player 1) | Pad |
-|---|---|---|
-| move | W A S D or the arrow keys | left stick or d-pad |
-| shoot (hold: stand and shoot the way you face, turn with the stick) | Space or J | the bottom face button, or the right trigger |
-| magic (a potion, or a firebomb when you hold some) | Left Shift, K or E | the right or left face button, or the left shoulder |
-| join, or back in after falling | Enter | the top face button |
-| pause | Escape | Start |
+| | Pad |
+|---|---|
+| move | left stick or d-pad |
+| shoot (hold: stand and shoot the way you face, turn with the stick) | the bottom face button, or the right trigger |
+| magic (a potion, or a firebomb when you hold some) | the right or left face button, or the left shoulder |
+| join, or back in after falling | the top face button |
+| pause | Start |
+
+The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.
 
 - Choose a hero at the start: the **Brute** fights best hand to hand and throws axes, the **Warden** wears the
   heaviest armour and throws a hammer, the **Mage** throws fireballs and has the strongest magic (it cracks
