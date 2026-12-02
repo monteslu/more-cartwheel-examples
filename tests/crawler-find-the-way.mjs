@@ -3,9 +3,11 @@
 // 20 s on a floor), then the stick follows only the arrow (guide.u/v, the screen point it points to, against the
 // hero's view.p1u/p1v): to the key, through its door, onto the exit. Floor 2 must be reached, with the EXIT label drawn
 // over the hatch on the way (guide.exits_marked) and the arrow first pointing to the key (floor 1's door is shut).
+// The following runs inside romdev as one input({op:'policy'}) call (the follower below looks every 8 frames, as
+// before), so a run is about ten requests.
 // Control: sw guide_off 1 (no EXIT label, no arrow) must leave the same player on floor 1 with nothing to follow.
 //   node tests/crawler-find-the-way.mjs [--gl] [--webgpu] [--cart <path>]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
+import { romdev } from './lib/romdev.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,49 +18,53 @@ const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/crawler.was
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 mkdirSync(OUT, { recursive: true });
 // every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
-const bye = async (code) => {
-  try { await fetch(ROMDEV_URL+'/tool/host', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION }, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
-};
-const tool = async (name, args) => {
-  const r = await fetch(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION }, body: JSON.stringify(args) });
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const step = (frames) => tool('frame', { op: 'step', frames });
-const pad = (p) => tool('input', { op: 'set', ports: [p] });
-/* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
-const dbg = async () => { const v = await tool('wasm', { op: 'debugState' }), o = {}; for (const f of v.fields) o[f.name] = f.values ?? f.value; return o; };
-const hold = (frames, p) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p] }, frames }] });
-const press = async (b) => { await hold(3, { [b]: true }); await hold(6, {}); };
+const rd = romdev({ session: SESSION, agent: 'crawler-find-the-way' });
+const dbg = async () => { const v = await rd.tool('wasm', { op: 'debugState' }), o = {}; for (const f of v.fields) o[f.name] = f.values ?? f.value; return o; };
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 
+/* the follower, sent to romdev as source (self-contained). A look every 8 frames: the stick toward the arrow's point
+ * (none while no arrow shows), held 8 frames. When a look after a move finds the game out of play (game.state not 0)
+ * the pad is let go and floor 2 is looked for every 10 frames for up to 240; then the following goes on. It follows
+ * for up to `budget` frames of following (the waits not counted) and ends on floor 2. */
+function follower(budget) {
+  let frames = 0, moved = false, wait = -1;
+  return (k) => {
+    const v = (n) => +[].concat(k[n])[0];
+    if (wait >= 0) {
+      wait++;
+      if (v('game.floor') !== 1) return { stop: true, result: { frames } };
+      if (wait < 24) return { ports: [{}], hold: 10 };
+      wait = -1;
+    } else if (moved && v('game.state') !== 0) { wait = 0; return { ports: [{}], hold: 10, result: { frames } }; }
+    if (frames >= budget) return { stop: true, result: { frames } };
+    const kind = v('guide.kind');
+    const du = (v('guide.u') - v('view.p1u')) * 16, dv = (v('guide.v') - v('view.p1v')) * 9, d = Math.hypot(du, dv);
+    moved = true; frames += 8;
+    return { ports: [kind && d > 1e-3 ? { axes: { lx: du / d, ly: dv / d } } : {}], hold: 8, result: { frames } };
+  };
+}
+
 async function run(backend, tag, pre) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(20);
-  if (pre) await tool('wasm', { op: 'command', text: pre });
-  await press('start'); await step(10); await press('start'); await step(15); await press('south'); await step(30);
-  let waited = 0, first = 0, frames = 0, floor = 1;
-  while (waited < 60 * 30 && !(first = +(await rd('guide.kind')))) { await step(30); waited += 30; } /* standing: the arrow comes */
-  if (first) {
-    await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-arrow.png`) });
-    /* a decision every 8 frames: one read (every debug field at once) and one request that holds the stick and steps */
-    for (; frames < 60 * 90 && floor === 1; frames += 8) {
-      const o = await dbg(), v = (n) => +[].concat(o[n])[0];
-      const k = v('guide.kind');
-      const du = (v('guide.u') - v('view.p1u')) * 16, dv = (v('guide.v') - v('view.p1v')) * 9, d = Math.hypot(du, dv);
-      await hold(8, k && d > 1e-3 ? { axes: { lx: du / d, ly: dv / d } } : {});
-      if (+(await rd('game.state')) !== 0) { await pad({}); for (let f = 0; f < 240 && floor === 1; f += 10) { await step(10); floor = +(await rd('game.floor')); } }
-    }
+  await rd.load(CART, backend);
+  await rd.step(20);
+  if (pre) await rd.cmd(pre);
+  /* title: Start, Start, the hero (each press held 3 frames, let go 6), then standing: one input schedule */
+  const s = await rd.seq([[{ start: true }, 3], [{}, 6], [{}, 10], [{ start: true }, 3], [{}, 6], [{}, 15], [{ south: true }, 3], [{}, 6], [{}, 30]], { fields: ['guide.kind'] });
+  let first = +s.fields['guide.kind'], waited = 0, frames = 0;
+  if (!first) { /* standing: the arrow comes, looked for every 30 frames for up to 30 s */
+    const w = await rd.step(60 * 30, { fields: ['guide.kind'], stopWhen: { field: 'guide.kind', atLeast: 1, every: 30 } });
+    first = +w.fields['guide.kind']; waited = w.framesRun;
   }
-  await pad({});
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-end.png`) });
-  return { first, waited, frames, floor: +(await rd('game.floor')), marked: +(await rd('guide.exits_marked')), keys: +(await rd('game.keys_used')) };
+  if (first) {
+    await rd.shot(join(OUT, `${backend}-${tag}-arrow.png`));
+    const p = await rd.policy(follower, { fields: ['guide.kind', 'guide.u', 'guide.v', 'view.p1u', 'view.p1v', 'game.state', 'game.floor'], every: 8, maxFrames: 60 * 90 + 240 * 30, release: true }, 60 * 90);
+    frames = p.result?.frames ?? 0;
+  }
+  await rd.set({});
+  await rd.shot(join(OUT, `${backend}-${tag}-end.png`));
+  const o = await dbg(), v = (n) => +[].concat(o[n])[0];
+  return { first, waited, frames, floor: v('game.floor'), marked: v('guide.exits_marked'), keys: v('game.keys_used') };
 }
 
 for (const backend of BACKENDS) {
@@ -70,6 +76,5 @@ for (const backend of BACKENDS) {
   const c = await run(backend, 'control', 'sw guide_off 1');
   check('control: sw guide_off 1, nothing to follow, floor 1', c.first === 0 && c.floor === 1 && c.marked === 0, `kind ${c.first}, floor ${c.floor}, EXIT labels ${c.marked}`);
 }
-await pad({});
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
