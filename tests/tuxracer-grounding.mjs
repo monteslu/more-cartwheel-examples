@@ -3,67 +3,60 @@
 // samples against the course height under it, as drawn). The walk-in on Bunny Hill: while he walks the lower sole is on
 // the snow (-15 to +8 mm: the walk-in lifts him so a leg swung back never puts its toes into the snow), standing (keys 2.5 to 3.2 s) both soles are (-15 to
 // +15 mm); racing, paddling down the first slope, his belly is on the snow (the median -40 to +40 mm, never below -80).
+// The looks run inside romdev (input({op:'policy'}), one request for the walk-in and one for the slide), about a dozen
+// requests a run.
 // Control: TUXRACER_TUX_LIFT=0.06 (the model drawn 6 cm up) must fail, or the check could not see a floating Tux.
 //   node tests/tuxracer-grounding.mjs [--gl] [--webgpu] [--cart <path>] [--no-control]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
+import { romdev } from './lib/romdev.mjs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { request } from 'node:http';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/tuxracer.wasc')));
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 const SESSION = process.env.TUXRACER_SESSION || 'tuxracer-grounding', AGENT = process.env.TUXRACER_AGENT || 'tuxracer-grounding';
-const H = { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': AGENT };
-let calls = 0;
-const post = (name, body) => new Promise((ok, no) => {
-  calls++;
-  const q = request(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: H }, (res) => {
-    let t = ''; res.setEncoding('utf8'); res.on('data', (c) => (t += c)); res.on('end', () => ok({ ok: res.statusCode === 200, t }));
-  });
-  q.on('error', no); q.end(body);
-});
-const bye = async (code) => { try { await post('host', '{"op":"shutdown"}'); } catch {} console.log(`${calls} requests`); process.exit(code); };
+const rd = romdev({ session: SESSION, agent: AGENT });
+const { tool, bye, cmd, step } = rd;
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => bye(130));
-const tool = async (name, args) => {
-  let r; try { r = await post(name, JSON.stringify(args)); } catch (e) { console.error(`romdev ${name}: ${e.message} (the server is down)`); await bye(3); }
-  let j; try { j = JSON.parse(r.t); } catch { j = r.t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${r.t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const cmd = (t) => tool('wasm', { op: 'command', text: t });
-const step = (n) => tool('frame', { op: 'step', frames: n });
-const hold = (buttons, n) => tool('input', { op: 'sequence', steps: [{ input: { ports: [Object.fromEntries(buttons.map((b) => [b, true]))] }, frames: n }] });
 const ST_INTRO = 5, ST_RACING = 6;
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
 
+/* The looks, sent to romdev as source (self-contained; P carries the constants): romdev reads tux.ground every P.every
+ * frames and this keeps the samples. walk-in: a look at each frame f from its first measured tick, until the state leaves
+ * the walk-in; f <= 100 walking (the lower sole), 125 to 160 standing (both soles). race: the pad held on paddle, the
+ * belly read after each held stretch (the look at frame 0 is before any; the last comes back as the run's fields). */
+function looks(P) {
+  const walk = [], stand = [], belly = [];
+  return (k, _h, t) => {
+    const g = k['tux.ground'].map(Number), f = t.frame;
+    if (P.part === 'walk') {
+      if (g[3] !== P.ST_INTRO) return { stop: true, result: { walk, stand } };
+      if (f <= 100) walk.push(Math.min(g[0], g[1]));
+      if (f >= 125 && f <= 160) stand.push([g[0], g[1]]);
+      return { result: { walk, stand } };
+    }
+    if (f > 0 && g[3] === P.ST_RACING) belly.push(g[2]);
+    return { ports: [{ south: true }], result: { belly } };
+  };
+}
+
 async function run(backend, lift) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: process.env.CW_GPU_POWER || 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
+  await rd.load(CART, backend);
   await step(60);
   if (lift) await cmd(`env TUXRACER_TUX_LIFT=${lift}`);
   await cmd('race bunny_hill');
-  for (let f = 0; f < 1200 && +(await rd('game.state')) !== ST_INTRO; f += 10) await step(10);
-  /* the walk-in: a look every 5 frames (one step of 5, one read) from its first frame */
-  const walk = [], stand = [];
+  /* to the walk-in, a look every 10 frames */
+  if (+(await rd.read('game.state')) !== ST_INTRO) await step(1200, { stopWhen: { field: 'game.state', equals: ST_INTRO, every: 10 } });
   await step(1); /* the walk-in's first tick measured */
-  for (let f = 0; f < 165; f += 5) {
-    const g = await rd('tux.ground');
-    if (+g[3] !== ST_INTRO) break;
-    if (f <= 100) walk.push(Math.min(+g[0], +g[1]));
-    if (f >= 125 && f <= 160) stand.push([+g[0], +g[1]]);
-    await step(5);
-  }
-  for (let f = 0; f < 300 && +(await rd('game.state')) !== ST_RACING; f += 10) await step(10);
-  /* racing: paddling down the first slope, a look every 10 frames, ten seconds */
-  const belly = [];
-  for (let f = 0; f < 600; f += 10) {
-    await hold(['south'], 10);
-    const g = await rd('tux.ground');
-    if (+g[3] === ST_RACING) belly.push(+g[2]);
-  }
+  /* the walk-in: a look every 5 frames from its first frame, 165 frames at most, one request */
+  const w = await rd.policy(looks, { fields: ['tux.ground', 'game.state'], every: 5, maxFrames: 165 }, { part: 'walk', ST_INTRO, ST_RACING });
+  const { walk, stand } = w.result;
+  if (+w.fields['game.state'] !== ST_RACING) await step(300, { stopWhen: { field: 'game.state', equals: ST_RACING, every: 10 } });
+  /* racing: paddling down the first slope, a look every 10 frames, ten seconds, one request */
+  const b = await rd.policy(looks, { fields: ['tux.ground'], every: 10, maxFrames: 600 }, { part: 'race', ST_INTRO, ST_RACING });
+  const belly = b.result.belly, g = b.fields['tux.ground'].map(Number);
+  if (g[3] === ST_RACING) belly.push(g[2]);
   await tool('host', { op: 'shutdown' });
   return { walk, stand, belly };
 }
