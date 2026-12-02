@@ -12,6 +12,9 @@
 // Controls that must fail: the same walk checker fed by presses on the PITCH row (the row with no presets, so nothing cycles),
 // and the same restart checker after the saved word is cleared (the cart must come back on its Medium default, not on the
 // preset picked). Run with --cart on a build of the old modulus to see the walk fail on High going to Low.
+//
+// Ranges, not loops: a tap or a click is one input schedule that also reads the row's fields after its last frame, and
+// the wait for the cart's first tick is one ranged step that stops on it.
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -49,19 +52,19 @@ async function call(tool, a) {
 }
 const step = (frames) => call('frame', { op: 'step', frames });
 const fields = async () => Object.fromEntries(((await call('wasm', { op: 'debugState' })).fields || []).map((f) => [f.name, f.values ?? f.value]));
-async function tap(button) {
-  await call('input', { op: 'set', ports: [{ [button]: true }] });
-  await step(2);
-  await call('input', { op: 'set', ports: [{}] });
-  await step(4);
-}
+/* the fields a reading takes from the cart, read by the tap or click that came before it (those the cart has: set at load) */
+const ROW_FIELDS = ['cw.quality', 'cw.quality_mode', 'cw.gpu.errors', 'render.skipped', 'mission.state'];
+let rowFields = null;
+/** an input schedule (the steps' input objects as input({op:'set'}) takes them), the row's fields read after its last frame */
+const schedule = async (steps) => (await call('input', { op: 'sequence', steps: steps.map(([input, frames]) => ({ input, frames })), fields: rowFields })).fields;
+/** a button down 2 frames, up 4: one request; returns the row's fields after it */
+const tap = (button) => schedule([[{ ports: [{ [button]: true }] }, 2], [{ ports: [{}] }, 4]]);
+/** the pointer moved over (x, y) for 2 frames, pressed 2, let go 4 (a pointer set leaves the pad neutral, as the pointer op does) */
 async function click(x, y) {
   const v = (await fields())['cw.view'];
   const sx = v[2] / v[0], sy = v[3] / v[1];
-  const at = (left) => call('input', { op: 'pointer', id: 0, x: Math.round(v[4] + x * sx), y: Math.round(v[5] + y * sy), left, active: true });
-  await at(false); await step(2);
-  await at(true); await step(2);
-  await at(false); await step(4);
+  const at = (left) => ({ pointer: { id: 0, x: Math.round(v[4] + x * sx), y: Math.round(v[5] + y * sy), left, right: false, active: true } });
+  return schedule([[at(false), 2], [at(true), 2], [at(false), 4]]);
 }
 const saveFile = join(OUT, 'save.sav');
 async function readSave() {
@@ -72,10 +75,11 @@ async function writeSave(bytes) {
   writeFileSync(saveFile, bytes);
   await call('state', { op: 'importSram', path: saveFile });
 }
-/** the preset as the row prints it (cw_quality_name(cw_quality_get()) is what the engine answers here too), and the saved word */
-async function reading() {
+/** the preset as the row prints it (cw_quality_name(cw_quality_get()) is what the engine answers here too), and the saved word;
+ * `after` is the fields a tap or click read after its last frame (the same frame), else they are read here */
+async function reading(after) {
   const reply = (await call('wasm', { op: 'command', text: 'quality' })).reply;
-  const s = await fields();
+  const s = after ?? await fields();
   return { level: s['cw.quality'], mode: s['cw.quality_mode'], name: reply.preset, settings: reply.settings, word: (await readSave()).readUInt32LE(GRAPHICS_OFFSET), state: s };
 }
 async function load(gpu) {
@@ -84,15 +88,18 @@ async function load(gpu) {
   if (r.gpu !== gpu) throw new Error(`the cart runs on ${r.gpu}, not ${gpu}`);
   if (gpu === 'webgpu') pin.check('romdev', r.gpuAdapter && (r.gpuAdapter.device || r.gpuAdapter.description));
   let s = await fields();
-  for (let n = 0; !(s['cw.tick'] > 0) && n < 200; n++) { await step(10); s = await fields(); } /* ranges, not loops: 10 frames a look */
+  /* the first tick: one ranged step that looks every 10 frames and stops there (200 looks at most) */
+  if (!(s['cw.tick'] > 0)) s = (await call('frame', { op: 'step', frames: 2000, fields: ['cw.tick'], stopWhen: { field: 'cw.tick', atLeast: 1, every: 10 } })).fields;
   if (!(s['cw.tick'] > 0)) throw new Error('the cart never ticked');
   await step(20);
+  if (!rowFields) { s = await fields(); rowFields = ROW_FIELDS.filter((n) => n in s); } /* once, on a cart that runs */
 }
-const restart = async (gpu) => { await call('host', { op: 'shutdown' }); await load(gpu); };
+/* a restart is the cart torn down and loaded again in the same host: romdev keeps a cart's save between loads by its path
+   in the host's process, and host({op:'shutdown'}) ends that process (and the save with it) */
+const restart = (gpu) => load(gpu);
 /** the settings screen, on the graphics row */
 async function openRow() {
-  await tap('north');
-  const s = await fields();
+  const s = await tap('north');
   if (s['mission.state'] !== SETTINGS) throw new Error(`north did not open Settings (mission.state ${s['mission.state']})`);
   await tap('down');
 }
@@ -104,8 +111,7 @@ async function walk(press, dir) {
   const start = await reading();
   const seen = [start.level], problems = [];
   for (let i = 0; i < NAMES.length; i++) {
-    await press();
-    const r = await reading();
+    const r = await reading(await press());
     seen.push(r.level);
     const want = (seen[i] + NAMES.length + dir) % NAMES.length;
     if (r.level !== want) problems.push(`${NAMES[seen[i]]} went to ${NAMES[r.level]}, not ${NAMES[want]}`);
@@ -145,20 +151,17 @@ async function suite(gpu) {
   // what the save is for: the choice after a restart, each of the four
   for (const q of [ULTRA, LOW, HIGH, MEDIUM]) {
     await openRowOnce();
-    for (let n = 0; (await reading()).level !== q && n < NAMES.length; n++) await tap('right');
-    const before = await reading();
+    let before = await reading();
+    for (let n = 0; before.level !== q && n < NAMES.length; n++) before = await reading(await tap('right'));
     await restart(gpu);
     const after = await reading();
     check(`${NAMES[q]} survives a restart`, before.level === q && after.level === q && after.mode === MODE_PRESET && after.word === presetWord(q) && after.name === NAMES[q], `${NAMES[before.level]} before, ${NAMES[after.level]} after, word ${after.word}`);
     if (q === ULTRA) {
       // the wrap, from the restored preset rather than one set this run
       await openRow();
-      await tap('left');
-      const down = await reading();
-      await tap('right');
-      const up = await reading();
-      await tap('right');
-      const wrap = await reading();
+      const down = await reading(await tap('left'));
+      const up = await reading(await tap('right'));
+      const wrap = await reading(await tap('right'));
       check('from a restored Ultra: left is High, right is Ultra, right again is Very Low', down.level === HIGH && up.level === ULTRA && wrap.level === VERY_LOW, `${NAMES[down.level]}, ${NAMES[up.level]}, ${NAMES[wrap.level]}`);
       await tap('left'); // back on Ultra, the choice the next restart starts from
       await restart(gpu);
@@ -167,7 +170,7 @@ async function suite(gpu) {
 
   // control: a cleared word and the same restart must not read as the choice surviving
   await openRowOnce();
-  for (let n = 0; (await reading()).level !== ULTRA && n < NAMES.length; n++) await tap('right');
+  for (let n = 0, r = await reading(); r.level !== ULTRA && n < NAMES.length; n++) r = await reading(await tap('right'));
   const cleared = Buffer.from(await readSave());
   cleared.writeUInt32LE(0, GRAPHICS_OFFSET);
   await writeSave(cleared);
@@ -188,16 +191,14 @@ async function suite(gpu) {
   check('a saved Auto restores as Auto', auto.mode === MODE_AUTO, `mode ${auto.mode}, ${NAMES[auto.level]}`);
   await openRow();
   const fromAuto = auto.level;
-  await tap('right');
-  const leftAuto = await reading();
+  const leftAuto = await reading(await tap('right'));
   check('from Auto, right leaves Auto for the next preset and saves that', leftAuto.mode === MODE_PRESET && leftAuto.level === (fromAuto + 1) % NAMES.length && leftAuto.word === presetWord(leftAuto.level), `${NAMES[fromAuto]} to ${NAMES[leftAuto.level]}, mode ${leftAuto.mode}, word ${leftAuto.word}`);
   // resolution 100%, ambient occlusion off, shadows High, FXAA, effects Ultra: matches no preset
   const custom = await withWord(6 | 5 << 3 | 0 << 6 | 2 << 7 | 1 << 9 | 3 << 11);
   check('a saved Custom word restores as Custom', custom.mode === MODE_CUSTOM, `mode ${custom.mode}, level ${custom.level}`);
   await openRow();
   const fromCustom = custom.level;
-  await tap('left');
-  const leftCustom = await reading();
+  const leftCustom = await reading(await tap('left'));
   check('from Custom, left leaves it for a preset and saves that', leftCustom.mode === MODE_PRESET && leftCustom.level === (fromCustom + NAMES.length - 1) % NAMES.length && leftCustom.word === presetWord(leftCustom.level), `${NAMES[fromCustom]} to ${NAMES[leftCustom.level]}, mode ${leftCustom.mode}, word ${leftCustom.word}`);
 
   await writeSave(fresh);
