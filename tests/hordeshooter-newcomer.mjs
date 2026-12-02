@@ -13,9 +13,13 @@
 // way down in 90 s; under the old rules for an idle seat (sw idle_crew 1) the horde is sized for it too (game.crew 2),
 // the yard never slows for the cards, and the idle soldier, standing where it stood, holds the team box and its
 // tether: the person cannot reach the open hatch in 2 minutes (the shipped soft lock this gate found).
+// The floor runs inside romdev as one input({op:'policy'}) call: romdev reads nc.look every 9 frames and runs the person
+// below in its sandbox (the pause, its picture and the other pictures on the way included), so a run is about a dozen
+// requests, not two a decision.
 //   node tests/hordeshooter-newcomer.mjs [--gl] [--webgpu] [--cart <path>] [--no-control | --control-only] [--no-idle]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { romdev } from './lib/romdev.mjs';
+import { romdevCalls } from './lib/romdev-url.mjs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,144 +30,162 @@ const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/hordeshoote
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 const MAX = 60 * Number(arg('--max-secs', '900'));
 mkdirSync(OUT, { recursive: true });
-const H = { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': 'hordeshooter-newcomer' };
 // every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
-const bye = async (code) => {
-  try { await fetch(`${ROMDEV_URL}/tool/host`, { method: 'POST', headers: H, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
-};
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => bye(130));
-for (const ev of ['unhandledRejection', 'uncaughtException']) process.on(ev, (e) => { console.error(e); bye(3); }); /* a script error still tears the host down */
-let requests = 0; /* romdev requests this run (one decision is one input request and one read) */
-const tool = async (name, args) => {
-  requests++;
-  const r = await fetch(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: H, body: JSON.stringify(args) });
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const one = async (n) => +(await rd(n));
-const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0 = {}, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
-const press = (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; return tool('input', { op: 'sequence', steps: [{ input: { ports: a }, frames: 4 }, { input: { ports: [{}, {}] }, frames: 8 }] }); };
+const rd = romdev({ session: SESSION, agent: 'hordeshooter-newcomer' });
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => rd.bye(130));
+for (const ev of ['unhandledRejection', 'uncaughtException']) process.on(ev, (e) => { console.error(e); rd.bye(3); }); /* a script error still tears the host down */
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const ST_PLAY = 0, ST_OVER = 1, ST_CLEAR = 3, ST_HATCH = 4, ST_DESCEND = 5;
-const A = 16 / 9, NE = 16, NP = 4, E0 = 18, P0 = E0 + 2 * NE; /* nc.look layout (games/hordeshooter/main.c) */
 const EVERY = 9, DELAY = 2; /* a decision every 9 frames (150 ms), on the look 2 back (0.3 s) */
-/* one decision is one request: the input held for the frames until the next decision (a button tapped for its first 2
-   frames, then let go while the sticks stay where they are), stepped in the same call */
-const BUTTONS = ['north', 'south', 'east', 'west', 'l', 'r', 'start', 'select'];
-const act = (p0, frames) => {
-  const tap = BUTTONS.some((b) => p0[b]);
-  const rest = Object.fromEntries(Object.entries(p0).filter(([k]) => !BUTTONS.includes(k)));
-  return tool('input', { op: 'sequence', steps: tap ? [{ input: { ports: [p0, {}] }, frames: 2 }, { input: { ports: [rest, {}] }, frames: frames - 2 }] : [{ input: { ports: [p0, {}] }, frames }] });
-};
+/* what the person reads at every look: the picture (nc.look) and, for the gate's own notes, the counters it sampled
+   between decisions (reading a field changes nothing in the game) */
+const FIELDS = ['nc.look', 'game.ticks', 'shell.screen', 'game.crew', 'game.slow', 'game.kills'];
 
+/* The person, sent to romdev as source (self-contained: it uses nothing from this module). A generator that yields the
+   pad and the frames to hold it and is handed the fields read after them: one decision every EVERY frames on the look
+   DELAY back (its own history, so the frames spent on the pause and on the pictures are not looks), a button tapped for
+   its first 2 frames then let go while the sticks stay where they are, the pause and resume at 40 s, and the pictures
+   (pause, 60 s, the open hatch) each one frame stepped and then taken, all on the same frames as when the gate drove
+   them request by request. Its own random numbers (the same generator and seed as before). */
+function person(limit, hatchSecs, EVERY, DELAY) {
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const ST_PLAY = 0, ST_OVER = 1, ST_HATCH = 4;
+  const A = 16 / 9, NE = 16, E0 = 18, P0 = E0 + 2 * NE; /* nc.look layout (games/hordeshooter/main.c) */
+  const BUTTONS = ['north', 'south', 'east', 'west', 'l', 'r', 'start', 'select'];
+  const r = { paused: 0, resumed: 0, overruns: 0, picks: 0, dashes: 0, blasts: 0, stuck: 0, crewMax: 0, crewLate: 0, slowSeen: 0, cardsSeen: 0, hatchAt: -1, floor: 0, shots: [] };
+  let shotNext = null;
+  /* a picture is one frame stepped and then taken: the frame is a hold of 1, the picture rides on the next yield */
+  const y = (o) => { if (shotNext) { o.shot = true; r.shots.push(shotNext); shotNext = null; } return o; };
+  function* play() {
+    let k = yield null;
+    let seed = 0x5eed3, f = 0;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const seen = [], trace = [];
+    let aimErr = 0, moveErr = 0, cardWait = 0, unstick = 0, ux = 0, uy = 0, lastState = ST_PLAY, pauseDone = false, wx = 0, wy = 0, still = 0, wander = rand() * 6.28;
+    let nextTrace = 600, shot60 = false, nextSample = 0, hatchShot = false; /* (decisions are 9 frames apart: these go by thresholds) */
+    while (f < limit) {
+      const look = k['nc.look'].map(Number);
+      seen.push(look);
+      const o = seen.length > DELAY ? seen.shift() : seen[0];
+      const state = look[0];
+      r.floor = look[1];
+      if (look[1] >= 1) break; /* floor 2: the first floor is done */
+      if (state === ST_OVER && lastState !== ST_OVER) r.overruns++;
+      if (state === ST_HATCH && r.hatchAt < 0) r.hatchAt = f;
+      lastState = state;
+      if (hatchSecs && r.hatchAt >= 0 && f - r.hatchAt > 60 * hatchSecs) break;
+      if (!pauseDone && f > 60 * 40 && state === ST_PLAY) { /* a pause and back: Start, the pause menu, back out of it */
+        k = yield y({ ports: [{ start: true }, {}], hold: 4 });
+        k = yield y({ ports: [{}, {}], hold: 8 + 20 });
+        r.paused = +k['game.ticks'];
+        r.pauseScreen = +k['shell.screen'];
+        k = yield y({ hold: 1 }); shotNext = 'pause';
+        k = yield y({ ports: [{ east: true }, {}], hold: 4 });
+        k = yield y({ ports: [{}, {}], hold: 8 + 30 });
+        r.resumed = +k['game.ticks'] > r.paused ? 1 : 0;
+        pauseDone = true;
+      }
+      if (f >= nextSample) {
+        nextSample += 60;
+        const crew = +k['game.crew'];
+        r.crewMax = Math.max(r.crewMax, crew);
+        if (f > 60 * 30) r.crewLate = Math.max(r.crewLate, crew);
+        if (look[7]) { r.cardsSeen++; if (+k['game.slow']) r.slowSeen++; }
+      }
+      const mu = o[3], mv = o[4], hp = o[5], down = o[6] > 0;
+      const p0 = {};
+      aimErr = clamp(aimErr + (rand() - 0.5) * 0.05, -0.21, 0.21); /* up to 12 degrees, wandering */
+      moveErr = clamp(moveErr + (rand() - 0.5) * 0.12, -0.35, 0.35);
+      if (!down) {
+        /* move: away from the enemies close round, toward a gem or power-up when the way is clear, to the marker once it shows */
+        let mx = 0, my = 0, nearest = 1e9, nu = 0, nv = 0, close = 0;
+        for (let i = 0; i < NE; i++) {
+          const eu = o[E0 + 2 * i], ev = o[E0 + 2 * i + 1];
+          if (eu < 0) continue;
+          const dx = (mu - eu) * A, dy = mv - ev, d = Math.hypot(dx, dy) + 1e-4;
+          if (d < nearest) nearest = d, nu = eu, nv = ev;
+          if (d < 0.12) close++;
+          const R = 0.24;
+          if (d < R) mx += (dx / d) * (R - d) / R, my += (dy / d) * (R - d) / R;
+        }
+        if (o[12] >= 0) { const dx = (mu - o[12]) * A, dy = mv - o[13], d = Math.hypot(dx, dy) + 1e-4; if (d < 0.32) mx += (dx / d) * 1.5 * (0.32 - d) / 0.32, my += (dy / d) * 1.5 * (0.32 - d) / 0.32; }
+        const gu = o[P0], gv = o[P0 + 1];
+        if (gu >= 0 && nearest > 0.1) { const dx = (gu - mu) * A, dy = gv - mv, d = Math.hypot(dx, dy) + 1e-4; if (d < 0.3) mx += (dx / d) * 0.5, my += (dy / d) * 0.5; }
+        if (o[8]) { const dx = (o[9] - mu) * A, dy = o[10] - mv, d = Math.hypot(dx, dy) + 1e-4; mx += (dx / d) * 1.5, my += (dy / d) * 1.5; } /* STEP IN */
+        if (Math.hypot(mx, my) < 0.15) { wander += (rand() - 0.5) * 0.4; mx += Math.cos(wander) * 0.4, my += Math.sin(wander) * 0.4; } /* nothing pressing: drift round */
+        /* walked into a wall or a crate (the ground stops going by): turn away for a second */
+        const moved = Math.hypot(o[15] - wx, o[16] - wy);
+        wx = o[15], wy = o[16];
+        if (unstick > 0) { unstick--; mx = ux, my = uy; }
+        else if (Math.hypot(mx, my) > 0.3 && moved < 0.05) { if (++still > 4) { still = 0; const s = rand() < 0.5 ? 1 : -1; ux = -my * s + (rand() - 0.5) * 0.5, uy = mx * s + (rand() - 0.5) * 0.5; unstick = 10; r.stuck++; } }
+        else still = 0;
+        const ml = Math.hypot(mx, my);
+        if (ml > 0.05) { const a = Math.atan2(my, mx) + moveErr + (rand() - 0.5) * 0.3; p0.axes = { lx: Math.cos(a), ly: Math.sin(a) }; }
+        /* aim: the nearest enemy, or the boss when nothing is close; aiming fires */
+        let tu = -1, tv = -1;
+        if (nearest < 1e8) tu = nu, tv = nv;
+        if (o[12] >= 0 && nearest > 0.15) tu = o[12], tv = o[13];
+        if (tu >= 0) {
+          const a = Math.atan2(tv - mv, (tu - mu) * A) + aimErr + (rand() - 0.5) * 0.17;
+          p0.axes = { ...(p0.axes || {}), rx: Math.cos(a), ry: Math.sin(a) };
+        }
+        if (nearest < 0.05 && o[14] && rand() < 0.25 && ml > 0.05) { p0.r = true; r.dashes++; } /* a close one: dash away, some of the time */
+        if (close >= 8 && rand() < 0.15) { p0.l = true; r.blasts++; }                           /* a thick crowd: a blast */
+        if (o[7]) { /* the cards: read them a moment, then pick one */
+          if (++cardWait > 7 + Math.floor(rand() * 4)) { p0[['west', 'north', 'east'][Math.floor(rand() * 3)]] = true; cardWait = 0; r.picks++; }
+        } else cardWait = 0;
+      }
+      /* the decision: the input held for the frames until the next one (a button tapped for its first 2 frames) */
+      if (BUTTONS.some((b) => p0[b])) {
+        const rest = Object.fromEntries(Object.entries(p0).filter(([key]) => !BUTTONS.includes(key)));
+        k = yield y({ ports: [p0, {}], hold: 2 });
+        k = yield y({ ports: [rest, {}], hold: EVERY - 2 });
+      } else k = yield y({ ports: [p0, {}], hold: EVERY });
+      f += EVERY;
+      if (f >= nextTrace) nextTrace += 600, trace.push({ s: f / 60, state, floor: look[1], wave: look[2], hp: +hp.toFixed(0), onscreen: look[17], kills: +k['game.kills'], crew: +k['game.crew'] });
+      if (f >= 60 * 60 && !shot60) { shot60 = true; k = yield y({ hold: 1 }); shotNext = 't60'; }
+      if (state === ST_HATCH && r.hatchAt >= 0 && f - r.hatchAt >= 120 && !hatchShot) { hatchShot = true; k = yield y({ hold: 1 }); shotNext = 'hatch'; }
+    }
+    r.secs = f / 60;
+    return { r, trace, f };
+  }
+  const it = play();
+  it.next();
+  return (k) => {
+    const n = it.next(k);
+    return n.done ? y({ stop: true, result: n.value }) : n.value;
+  };
+}
 
 async function run(backend, tag, { idle = false, cmds = [], hatchSecs = 0, limit = MAX } = {}) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(60);
-  for (const c of cmds) await tool('wasm', { op: 'command', text: c });
-  await press(0, 'south'); await step(20);  /* the title: Play */
-  await press(0, 'south');                  /* the join screen: P1 takes a seat */
-  if (idle) await press(1, 'south');        /* a second pad takes one, and is never touched again */
-  await press(0, 'start'); await step(30);  /* play */
-  const r = { seats: await one('shell.players'), screen0: await one('shell.screen'), paused: 0, resumed: 0, overruns: 0, picks: 0, dashes: 0, blasts: 0, stuck: 0,
-    crewMax: 0, crewLate: 0, slowSeen: 0, cardsSeen: 0, hatchAt: -1, floor: 0 };
-  let seed = 0x5eed3, f = 0;
-  const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const seen = [], trace = [];
-  let aimErr = 0, moveErr = 0, cardWait = 0, unstick = 0, ux = 0, uy = 0, lastState = ST_PLAY, pauseDone = false, wx = 0, wy = 0, still = 0, wander = rand() * 6.28;
-  let nextTrace = 600, shot60 = false, nextSample = 0, hatchShot = false; /* (decisions are 9 frames apart: these go by thresholds) */
-  while (f < limit) {
-    const look = (await rd('nc.look')).map(Number);
-    seen.push(look);
-    const o = seen.length > DELAY ? seen.shift() : seen[0];
-    const state = look[0];
-    r.floor = look[1];
-    if (look[1] >= 1) break; /* floor 2: the first floor is done */
-    if (state === ST_OVER && lastState !== ST_OVER) r.overruns++;
-    if (state === ST_HATCH && r.hatchAt < 0) r.hatchAt = f;
-    lastState = state;
-    if (hatchSecs && r.hatchAt >= 0 && f - r.hatchAt > 60 * hatchSecs) break;
-    if (!pauseDone && f > 60 * 40 && state === ST_PLAY) { /* a pause and back: Start, the pause menu, back out of it */
-      await press(0, 'start'); await step(20);
-      r.paused = await one('game.ticks');
-      r.pauseScreen = await one('shell.screen');
-      await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-pause.png`) });
-      await press(0, 'east'); await step(30);
-      r.resumed = (await one('game.ticks')) > r.paused ? 1 : 0;
-      pauseDone = true;
-    }
-    if (f >= nextSample) {
-      nextSample += 60;
-      const crew = await one('game.crew');
-      r.crewMax = Math.max(r.crewMax, crew);
-      if (f > 60 * 30) r.crewLate = Math.max(r.crewLate, crew);
-      if (look[7]) { r.cardsSeen++; if (await one('game.slow')) r.slowSeen++; }
-    }
-    const mu = o[3], mv = o[4], hp = o[5], down = o[6] > 0;
-    const p0 = {};
-    aimErr = clamp(aimErr + (rand() - 0.5) * 0.05, -0.21, 0.21); /* up to 12 degrees, wandering */
-    moveErr = clamp(moveErr + (rand() - 0.5) * 0.12, -0.35, 0.35);
-    if (!down) {
-      /* move: away from the enemies close round, toward a gem or power-up when the way is clear, to the marker once it shows */
-      let mx = 0, my = 0, nearest = 1e9, nu = 0, nv = 0, close = 0;
-      for (let k = 0; k < NE; k++) {
-        const eu = o[E0 + 2 * k], ev = o[E0 + 2 * k + 1];
-        if (eu < 0) continue;
-        const dx = (mu - eu) * A, dy = mv - ev, d = Math.hypot(dx, dy) + 1e-4;
-        if (d < nearest) nearest = d, nu = eu, nv = ev;
-        if (d < 0.12) close++;
-        const R = 0.24;
-        if (d < R) mx += (dx / d) * (R - d) / R, my += (dy / d) * (R - d) / R;
-      }
-      if (o[12] >= 0) { const dx = (mu - o[12]) * A, dy = mv - o[13], d = Math.hypot(dx, dy) + 1e-4; if (d < 0.32) mx += (dx / d) * 1.5 * (0.32 - d) / 0.32, my += (dy / d) * 1.5 * (0.32 - d) / 0.32; }
-      const gu = o[P0], gv = o[P0 + 1];
-      if (gu >= 0 && nearest > 0.1) { const dx = (gu - mu) * A, dy = gv - mv, d = Math.hypot(dx, dy) + 1e-4; if (d < 0.3) mx += (dx / d) * 0.5, my += (dy / d) * 0.5; }
-      if (o[8]) { const dx = (o[9] - mu) * A, dy = o[10] - mv, d = Math.hypot(dx, dy) + 1e-4; mx += (dx / d) * 1.5, my += (dy / d) * 1.5; } /* STEP IN */
-      if (Math.hypot(mx, my) < 0.15) { wander += (rand() - 0.5) * 0.4; mx += Math.cos(wander) * 0.4, my += Math.sin(wander) * 0.4; } /* nothing pressing: drift round */
-      /* walked into a wall or a crate (the ground stops going by): turn away for a second */
-      const moved = Math.hypot(o[15] - wx, o[16] - wy);
-      wx = o[15], wy = o[16];
-      if (unstick > 0) { unstick--; mx = ux, my = uy; }
-      else if (Math.hypot(mx, my) > 0.3 && moved < 0.05) { if (++still > 4) { still = 0; const s = rand() < 0.5 ? 1 : -1; ux = -my * s + (rand() - 0.5) * 0.5, uy = mx * s + (rand() - 0.5) * 0.5; unstick = 10; r.stuck++; } }
-      else still = 0;
-      const ml = Math.hypot(mx, my);
-      if (ml > 0.05) { const a = Math.atan2(my, mx) + moveErr + (rand() - 0.5) * 0.3; p0.axes = { lx: Math.cos(a), ly: Math.sin(a) }; }
-      /* aim: the nearest enemy, or the boss when nothing is close; aiming fires */
-      let tu = -1, tv = -1;
-      if (nearest < 1e8) tu = nu, tv = nv;
-      if (o[12] >= 0 && nearest > 0.15) tu = o[12], tv = o[13];
-      if (tu >= 0) {
-        const a = Math.atan2(tv - mv, (tu - mu) * A) + aimErr + (rand() - 0.5) * 0.17;
-        p0.axes = { ...(p0.axes || {}), rx: Math.cos(a), ry: Math.sin(a) };
-      }
-      if (nearest < 0.05 && o[14] && rand() < 0.25 && ml > 0.05) { p0.r = true; r.dashes++; } /* a close one: dash away, some of the time */
-      if (close >= 8 && rand() < 0.15) { p0.l = true; r.blasts++; }                           /* a thick crowd: a blast */
-      if (o[7]) { /* the cards: read them a moment, then pick one */
-        if (++cardWait > 7 + Math.floor(rand() * 4)) { p0[['west', 'north', 'east'][Math.floor(rand() * 3)]] = true; cardWait = 0; r.picks++; }
-      } else cardWait = 0;
-    }
-    await act(p0, EVERY); f += EVERY;
-    if (f >= nextTrace) nextTrace += 600, trace.push({ s: f / 60, state, floor: look[1], wave: look[2], hp: +hp.toFixed(0), onscreen: look[17], kills: await one('game.kills'), crew: await one('game.crew') });
-    if (f >= 60 * 60 && !shot60) shot60 = true, await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-t60.png`) });
-    if (state === ST_HATCH && r.hatchAt >= 0 && f - r.hatchAt >= 120 && !hatchShot) hatchShot = true, await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-hatch.png`) });
-  }
-  await pads();
-  await step(90);
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-end.png`) });
-  Object.assign(r, { secs: f / 60, state: await one('game.state'), floor: await one('floor.level'), kills: await one('game.kills'), level: [...(await rd('player.level'))].map(Number)[0] });
+  const calls0 = romdevCalls();
+  await rd.load(CART, backend);
+  await rd.step(60);
+  for (const c of cmds) await rd.tool('wasm', { op: 'command', text: c });
+  /* the title's Play, the join screen's seat for P1 (and a second pad's, never touched again), Start: one input schedule */
+  const menu = await rd.seq([
+    [{ south: true }, 4], [{}, 8], [{}, 20], /* the title: Play */
+    [{ south: true }, 4], [{}, 8],           /* the join screen: P1 takes a seat */
+    ...(idle ? [[{}, 4, { south: true }], [{}, 8]] : []), /* a second pad takes one */
+    [{ start: true }, 4], [{}, 8], [{}, 30], /* play */
+  ], { fields: ['shell.players', 'shell.screen'] });
+  /* the floor, one request: the person plays until floor 2, the frame budget, or (controls) hatchSecs past the open hatch */
+  const p = await rd.policy(person, { fields: FIELDS, every: EVERY, maxFrames: limit + 600, timeoutMs: 1000, shots: { dir: OUT, prefix: `${backend}-${tag}-look` } }, limit, hatchSecs, EVERY, DELAY);
+  if (!p.result) { console.error(`the policy ended without the person's verdict (${JSON.stringify(p.stopped)})`); await rd.bye(3); }
+  const { r: b, trace, f } = p.result;
+  /* the pictures, by the names they had */
+  (p.shots || []).forEach((s, i) => renameSync(s.path, join(OUT, `${backend}-${tag}-${b.shots[i]}.png`)));
+  const r = { seats: +menu.fields['shell.players'], screen0: +menu.fields['shell.screen'], ...b };
+  delete r.shots;
+  await rd.step(90); /* the pads let go (the policy releases them), 1.5 s */
+  await rd.shot(join(OUT, `${backend}-${tag}-end.png`));
+  const end = (await rd.seq([[{}, 0]], { fields: ['game.state', 'floor.level', 'game.kills', 'player.level'] })).fields;
+  Object.assign(r, { state: +end['game.state'], floor: +end['floor.level'], kills: +end['game.kills'], level: [...end['player.level']].map(Number)[0] });
   writeFileSync(join(OUT, `${backend}-${tag}.json`), JSON.stringify({ r, trace }, null, 1));
   console.log(`  ${backend} ${tag}: floor ${r.floor + 1} after ${r.secs.toFixed(0)} s (hatch open at ${r.hatchAt < 0 ? '-' : (r.hatchAt / 60).toFixed(0) + ' s'}), ${r.kills} kills, level ${r.level}, overrun ${r.overruns} times, ${r.picks} cards picked, ${r.dashes} dashes, ${r.blasts} blasts, turned off a wall ${r.stuck} times`);
-  r.requests = requests; requests = 0;
-  console.log(`  ${backend} ${tag}: ${r.requests} romdev requests for ${f} frames`);
-  await tool('host', { op: 'shutdown' });
+  await rd.tool('host', { op: 'shutdown' });
+  r.requests = romdevCalls() - calls0;
+  console.log(`  ${backend} ${tag}: ${r.requests} romdev requests for ${f} frames (${p.looks} policy looks)`);
   return r;
 }
 
@@ -198,4 +220,4 @@ for (const backend of BACKENDS) {
   }
 }
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
