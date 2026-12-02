@@ -5,9 +5,12 @@
 // and the match starts with the computer playing P2 (it moves or lands a blow on player 1 within 20 s).
 // Control: sw seat_wait 1 (the select screen waits for ever for a seat that never locks in, as it once did) must leave
 // player 1 on the select screen for the same frames.
+// Ranges, not loops: the power-on presses are one input schedule, and the wait on the select screen and the first 20 s of
+// the match are one input({op:'policy'}) run that looks every 30 frames as the loop it replaces did (a run is a handful of
+// romdev requests).
 //   node tests/fighter-idle-seat.mjs [--gl] [--webgpu] [--cart <path>]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
-import { mkdirSync } from 'node:fs';
+import { romdev } from './lib/romdev.mjs';
+import { mkdirSync, renameSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,57 +19,57 @@ const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? proces
 const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/fighter.wasc')));
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 mkdirSync(OUT, { recursive: true });
-// every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
-const bye = async (code) => {
-  try { await fetch(ROMDEV_URL+'/tool/host', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION }, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
-};
-const tool = async (name, args) => {
-  const r = await fetch(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-romdev-session': SESSION }, body: JSON.stringify(args) });
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
-/* ranges, not loops: the pad held for a stretch of frames and those frames stepped, in one request */
-const hold = (frames, p0, p1 = {}) => tool('input', { op: 'sequence', steps: [{ input: { ports: [p0, p1] }, frames }] });
-const press = async (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; await hold(4, ...a); await hold(8, {}, {}); };
+const rd = romdev({ session: SESSION, agent: 'fighter-idle-seat' });
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 const WAIT = 60 * 20; /* player 1 waits this long after locking in (the seat's wait is 12 s) */
 
-async function run(backend, tag, idle, pre) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(60);
-  if (pre) await tool('wasm', { op: 'command', text: pre });
-  await press(0, 'south'); await step(20);  /* the title: Play */
-  await press(0, 'south');                  /* the join screen: P1 takes a seat */
-  if (idle) await press(1, 'south');        /* a second pad takes one, and is never touched again */
-  await press(0, 'start'); await step(30);  /* play */
-  const seats = +(await rd('shell.players'));
-  await press(0, 'south');                  /* the select screen: lock in */
-  let frames = 0, banner = 0, shot = false;
-  while (frames < WAIT && +(await rd('game.panel')) === 0) {
-    await step(30); frames += 30;
-    const w = +(await rd('seat.wait'));
-    if (w > 60 * 6) banner = Math.max(banner, w);
-    if (w > 60 * 8 && !shot) { shot = true; await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-countdown.png`) }); }
-  }
-  const panel = +(await rd('game.panel')), cpu = await rd('seat.cpu');
-  let acted = false;
-  if (panel === 1) { /* the match: player 1 stands; the side across moves or lands a blow */
-    const pos0 = (await rd('sim.pos'))[2], hp0 = (await rd('sim.hp'))[0];
-    for (let f = 0; f < 60 * 20 && !acted; f += 30) {
-      await step(30);
-      acted = Math.abs((await rd('sim.pos'))[2] - pos0) > 100 || (await rd('sim.hp'))[0] < hp0;
+/* player 1 waits on the select screen, then stands in the match: sent to romdev as source (self-contained). Every 30
+   frames: while the select screen is up (and WAIT not spent) read seat.wait (the countdown) and wait on; the countdown's
+   picture is taken one frame after the look that sees it past 8 s, as a step-and-shot took it. Once the match is up the
+   side across must move or land a blow on player 1 within 20 s. */
+function waiter(WAIT) {
+  let frames = 0, banner = 0, shot = 0, first = true, match = false, pos0 = 0, hp0 = 0, f = 0, acted = false, r = null;
+  return (x) => {
+    if (!match) {
+      let snap = false;
+      if (shot === 1) { shot = 2; snap = true; } /* the frame after the look that saw the countdown: its picture */
+      else if (!first) {
+        const w = x['seat.wait'];
+        if (w > 60 * 6) banner = Math.max(banner, w);
+        if (w > 60 * 8 && !shot) { shot = 1; return { hold: 1 }; }
+      }
+      first = false;
+      if (frames < WAIT && x['game.panel'] === 0) { frames += 30; return { hold: 30, shot: snap }; }
+      r = { panel: x['game.panel'], cpu: x['seat.cpu'], frames, banner };
+      if (r.panel !== 1) return { stop: true, shot: snap, result: { ...r, acted } };
+      match = true; pos0 = x['sim.pos'][2]; hp0 = x['sim.hp'][0];
+      f += 30;
+      return { hold: 30, shot: snap };
     }
-  }
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}.png`) });
-  return { seats, panel, frames, cpu: [...cpu], acted, banner };
+    acted = Math.abs(x['sim.pos'][2] - pos0) > 100 || x['sim.hp'][0] < hp0;
+    if (f < 60 * 20 && !acted) { f += 30; return { hold: 30 }; }
+    return { stop: true, result: { ...r, acted } };
+  };
+}
+
+async function run(backend, tag, idle, pre) {
+  await rd.load(CART, backend);
+  const intro = [[{ south: true }, 4], [{}, 8 + 20], /* the title: Play */ [{ south: true }, 4], [{}, 8] /* the join screen: a seat */];
+  if (idle) intro.push([{}, 4, { south: true }], [{}, 8]); /* a second pad takes one, and is never touched again */
+  intro.push([{ start: true }, 4], [{}, 8 + 30]); /* play */
+  if (pre) { await rd.step(60); await rd.cmd(pre); } else intro.unshift([{}, 60]);
+  const s = await rd.seq(intro, { fields: ['shell.players'] });
+  const seats = s.fields['shell.players'];
+  await rd.seq([[{ south: true }, 4], [{}, 8]]); /* the select screen: lock in */
+  const p = await rd.policy(waiter, {
+    fields: ['game.panel', 'seat.wait', 'seat.cpu', 'sim.pos', 'sim.hp'], every: 30, maxFrames: WAIT + 60 * 20 + 120,
+    shots: { dir: OUT, prefix: `${backend}-${tag}-countdown` },
+  }, WAIT);
+  if (p.shots?.length) renameSync(p.shots[0].path, join(OUT, `${backend}-${tag}-countdown.png`));
+  await rd.shot(join(OUT, `${backend}-${tag}.png`));
+  const r = p.result;
+  return { seats, panel: r.panel, frames: r.frames, cpu: [...r.cpu], acted: r.acted, banner: r.banner };
 }
 
 for (const backend of BACKENDS) {
@@ -80,6 +83,6 @@ for (const backend of BACKENDS) {
   const ctl = await run(backend, 'control', true, 'sw seat_wait 1');
   check('control: sw seat_wait 1, the select screen waits for the idle seat', ctl.seats === 2 && ctl.panel === 0 && ctl.frames >= WAIT, `${ctl.seats} seats, panel ${ctl.panel} after ${ctl.frames} frames`);
 }
-await pads({}, {});
+await rd.set({}, {});
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
