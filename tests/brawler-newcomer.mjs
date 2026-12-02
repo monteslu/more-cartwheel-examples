@@ -12,9 +12,15 @@
 // Controls, which must fail: the same person on the first stage as it shipped before (sw old_stage1 1: its crowd hitting
 // as hard as the later stages' and its bruiser at full health) wins it only on the last life, if at all; in a harder
 // game (sw dmg 300: every blow on a fighter does three times its damage) it runs out of lives.
+// Ranges, not loops: the menu presses are input schedules, and the wait on the select and the stage are one
+// input({op:'policy'}) run each side of the pause (the pause and resume are input schedules between them): romdev reads
+// the fields every look and runs the person below in its sandbox, the same decisions on the same frames as the loop of a
+// read and a request a decision it replaces (its state, the seeded generator too, carried across the pause), a few dozen
+// romdev requests a run instead of thousands.
 //   node tests/brawler-newcomer.mjs [--gl] [--webgpu] [--cart <path>] [--no-control | --control-only] [--no-idle]
-import { ROMDEV_URL } from './lib/romdev-url.mjs';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { romdev } from './lib/romdev.mjs';
+import { romdevCalls } from './lib/romdev-url.mjs';
+import { mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,148 +31,156 @@ const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/brawler.was
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 const MAX = 60 * Number(arg('--max-secs', '600'));
 mkdirSync(OUT, { recursive: true });
-const H = { 'Content-Type': 'application/json', 'x-romdev-session': SESSION, 'x-romdev-agent': 'brawler-newcomer' };
+const rd = romdev({ session: SESSION, agent: 'brawler-newcomer' });
 // every exit tears this session's romdev host down, a failed run too: a host left loaded holds the server's memory
-const bye = async (code) => {
-  try { await fetch(`${ROMDEV_URL}/tool/host`, { method: 'POST', headers: H, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
-  process.exit(code);
-};
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => bye(130));
-for (const ev of ['unhandledRejection', 'uncaughtException']) process.on(ev, (e) => { console.error(e); bye(3); }); /* a script error still tears the host down */
-let requests = 0; /* romdev requests this run (one decision is one input request and one read) */
-const tool = async (name, args) => {
-  requests++;
-  const r = await fetch(`${ROMDEV_URL}/tool/${name}`, { method: 'POST', headers: H, body: JSON.stringify(args) });
-  const t = await r.text();
-  let j; try { j = JSON.parse(t); } catch { j = t; }
-  if (!r.ok || j?.error) { console.error(`romdev ${name}: ${t.slice(0, 400)}`); await bye(3); }
-  return j;
-};
-const rd = async (n) => { const v = await tool('wasm', { op: 'read', name: n }); return v.values ?? v.value; };
-const one = async (n) => +(await rd(n));
-const step = (frames) => tool('frame', { op: 'step', frames });
-const pads = (p0 = {}, p1 = {}) => tool('input', { op: 'set', ports: [p0, p1] });
-const press = (port, b) => { const a = [{}, {}]; a[port] = { [b]: true }; return tool('input', { op: 'sequence', steps: [{ input: { ports: a }, frames: 4 }, { input: { ports: [{}, {}] }, frames: 8 }] }); };
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => rd.bye(130));
+for (const ev of ['unhandledRejection', 'uncaughtException']) process.on(ev, (e) => { console.error(e); rd.bye(3); }); /* a script error still tears the host down */
+const one = async (n) => +(await rd.read(n));
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const PLAY = 0, CLEAR = 1, OVER = 2, WIN = 3; /* game.phase */
 const LIVES = 3; /* lives a fighter starts with besides the one in play */
 const won = (r) => r.phase === CLEAR && r.lost < LIVES; /* the stage cleared with a life still in hand */
-const S_DOWN = 9, S_FALL = 8, S_DEAD = 11, S_GETUP = 10; /* bstate: enemies lying or going down are not a target */
 const EVERY = 9, DELAY = Number(arg('--delay', '2')); /* a decision every 9 frames (150 ms), on the look 2 back (0.3 s) */
-/* one decision is one request: the input held for the frames until the next decision (a button tapped for its first 2
-   frames, then let go while the sticks stay where they are), stepped in the same call */
-const BUTTONS = ['north', 'south', 'east', 'west', 'l', 'r', 'start', 'select'];
-const act = (p0, frames) => {
-  const tap = BUTTONS.some((b) => p0[b]);
-  const rest = Object.fromEntries(Object.entries(p0).filter(([k]) => !BUTTONS.includes(k)));
-  return tool('input', { op: 'sequence', steps: tap ? [{ input: { ports: [p0, {}] }, frames: 2 }, { input: { ports: [rest, {}] }, frames: frames - 2 }] : [{ input: { ports: [p0, {}] }, frames }] });
-};
-
 const ERR = Number(arg('--err', '1')), REST = !process.argv.includes('--no-rest'); /* diagnostics only: scale the misread, never rest from mashing */
+const FIELDS = ['nc.look', 'pick.on', 'game.wave', 'game.kills', 'game.hits', 'game.boss_phase', 'game.phase'];
 
-async function run(backend, tag0, { idle = false, cmds = [] } = {}) {
-  const tag = tag0 + arg('--tag', ''); /* (diagnostic runs keep their own frames) */
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(60);
-  for (const c of cmds) await tool('wasm', { op: 'command', text: c });
-  await press(0, 'south'); await step(20);  /* the title: Play */
-  await press(0, 'south');                  /* the join screen: P1 takes a seat */
-  if (idle) await press(1, 'south');        /* a second pad takes one, and is never touched again */
-  await press(0, 'start'); await step(30);  /* play: the character select */
-  const r = { seats: await one('shell.players'), select: await one('pick.on'), paused: 0, resumed: 0, lost: 0, presses: 0, picked: 0 };
-  await press(0, 'west');                   /* attack: ready (the card's prompt) */
-  let seed = 0x5eed7, f = 0;
-  const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let w = 0; w < 60 * 20 && +(await rd('pick.on')) === 1; w += 30) await step(30); /* the select counts an idle seat out */
-  r.selectLeft = await one('pick.on');
-  const seen = [], trace = [];
-  let errZ = 0, errX = 0, hold = 0, mash = 0, rest = 0, lastLives = -1, noFoe = 0, pauseDone = false, phase = PLAY, turnLate = 0;
-  let nextTrace = 600, shot60 = false, nextSample = 0, hatchShot = false; /* (decisions are 9 frames apart: these go by thresholds) */
-  while (f < MAX) {
-    const look = (await rd('nc.look')).map(Number);
-    seen.push(look);
-    const o = seen.length > DELAY ? seen.shift() : seen[0];
-    phase = look[0];
-    if (phase === CLEAR || phase === OVER || phase === WIN) break;
-    if (lastLives >= 0 && look[5] < lastLives) r.lost += lastLives - look[5];
-    lastLives = look[5];
-    if (!pauseDone && f > 60 * 40 && phase === PLAY) { /* a pause and back: Start, the pause menu, back out of it */
-      await press(0, 'start'); await step(20);
-      r.paused = await one('game.ticks');
-      r.pauseScreen = await one('shell.screen');
-      await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-pause.png`) });
-      await press(0, 'east'); await step(30);
-      r.resumed = (await one('game.ticks')) > r.paused ? 1 : 0;
-      pauseDone = true;
+/* The person, sent to romdev as source (self-contained); S is all its state, carried out and back in across the pause.
+   On the select: a look every 30 frames until the select is gone (20 s at most). On the street: one decision every 9
+   frames on the look DELAY back; the input held for the 9 frames (a button tapped for its first 2 frames, then let go
+   while the stick stays where it is); after each decision the trace every 10 s and the picture at 60 s (one frame on, as
+   a step-and-shot took it). It stops for the pause (the gate presses it) and at the end of the stage. */
+function person(C, S) {
+  const { PLAY, CLEAR, OVER, WIN, EVERY, DELAY, ERR, REST, MAX } = C;
+  const S_DOWN = 9, S_FALL = 8, S_DEAD = 11, S_GETUP = 10; /* bstate: enemies lying or going down are not a target */
+  const BUTTONS = ['north', 'south', 'east', 'west', 'l', 'r', 'start', 'select'];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rand = () => ((S.seed = (S.seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const end = (shot) => ({ stop: true, shot, result: S });
+  return (x) => {
+    if (S.tapRest) { const p = S.tapRest; S.tapRest = null; return { ports: [p, {}], hold: EVERY - 2 }; }
+    if (S.select) { /* the select counts an idle seat out */
+      if (S.w < 60 * 20 && x['pick.on'] === 1) { S.w += 30; return { hold: 30 }; }
+      S.select = false; S.selectLeft = x['pick.on'];
+    }
+    if (S.afterAct) { /* what the loop did after a decision's frames, at the frame they end */
+      S.afterAct = false;
+      if (S.f >= S.nextTrace) S.nextTrace += 600, S.trace.push({ s: S.f / 60, phase: S.phase, wave: x['game.wave'], kills: x['game.kills'], hp: +S.hp.toFixed(1), lives: S.look[5], cam: +S.look[9].toFixed(1), hits: x['game.hits'], boss: x['game.boss_phase'] });
+      if (S.f >= 60 * 60 && !S.shot60) { S.shot60 = true; S.snap = true; return { hold: 1 }; }
+    }
+    const snap = S.snap; S.snap = false;
+    let o, look;
+    if (S.pendingO) { o = S.pendingO; look = S.look; S.pendingO = null; } /* back from the pause: the decision it held */
+    else {
+      if (S.f >= MAX) return end(snap);
+      look = x['nc.look'];
+      S.seen.push(look);
+      o = S.seen.length > DELAY ? S.seen.shift() : S.seen[0];
+      S.phase = look[0];
+      if (S.phase === CLEAR || S.phase === OVER || S.phase === WIN) return end(snap);
+      if (S.lastLives >= 0 && look[5] < S.lastLives) S.lost += S.lastLives - look[5];
+      S.lastLives = look[5];
+      if (!S.pauseDone && S.f > 60 * 40 && S.phase === PLAY) { S.pendingO = o; S.look = look; return end(snap); } /* a pause and back: the gate's */
     }
     const [, , px, pz, hp, , pst, face, go] = o;
     /* the error of a person's read of the picture: it wanders, a little each look */
-    errZ = clamp(errZ + (rand() - 0.5) * 0.12 * ERR, -0.35 * ERR, 0.35 * ERR);
-    errX = clamp(errX + (rand() - 0.5) * 0.1 * ERR, -0.25 * ERR, 0.25 * ERR);
+    S.errZ = clamp(S.errZ + (rand() - 0.5) * 0.12 * ERR, -0.35 * ERR, 0.35 * ERR);
+    S.errX = clamp(S.errX + (rand() - 0.5) * 0.1 * ERR, -0.25 * ERR, 0.25 * ERR);
     let tgt = null, bd = 1e9;
     for (let k = 0; k < 8; k++) {
       const ex = o[11 + k * 3], ez = o[12 + k * 3], st = o[13 + k * 3];
       if (st < 0 || st === S_DOWN || st === S_FALL || st === S_DEAD || st === S_GETUP) continue;
       const d = (ex - px) ** 2 + 3 * (ez - pz) ** 2;
-      if (d < bd) bd = d, tgt = { x: ex + errX, z: ez + errZ };
+      if (d < bd) bd = d, tgt = { x: ex + S.errX, z: ez + S.errZ };
     }
     let food = null;
     for (let k = 0; k < 3; k++) if (o[37 + k * 3] === 0) food = { x: o[35 + k * 3], z: o[36 + k * 3] }; /* an apple: food */
     const p0 = {};
     let lx = 0, ly = 0;
-    if (hold > 0) hold--; /* a look round: hands off for a moment */
-    else if (rand() < 0.025) hold = 4 + Math.floor(rand() * 4);
+    if (S.hold > 0) S.hold--; /* a look round: hands off for a moment */
+    else if (rand() < 0.025) S.hold = 4 + Math.floor(rand() * 4);
     else if (food && hp < 55) { /* hurt, and food on the street: go and get it */
       const dx = food.x - px, dz = food.z - pz;
       lx = Math.abs(dx) > 0.3 ? Math.sign(dx) : 0; ly = Math.abs(dz) > 0.25 ? Math.sign(dz) : 0;
     } else if (tgt) {
-      noFoe = 0;
+      S.noFoe = 0;
       const side = px < tgt.x ? -1 : 1, dx = tgt.x + side * 0.8 - px, dz = tgt.z - pz;
       lx = Math.abs(dx) > 0.3 ? Math.sign(dx) : 0; ly = Math.abs(dz) > 0.2 ? Math.sign(dz) : 0;
       const fx = (tgt.x - px) * face;
       if (fx < -0.1 && Math.abs(tgt.x - px) < 2) { /* turned away from it: turn round, a beat late */
-        if (turnLate++ > 1) lx = Math.sign(tgt.x - px);
-      } else turnLate = 0;
+        if (S.turnLate++ > 1) lx = Math.sign(tgt.x - px);
+      } else S.turnLate = 0;
       /* a newcomer mashes as soon as an enemy is close in front, near enough in the street's depth (the blow's lane
          assist does the rest, or it whiffs) */
       const inReach = fx > -0.3 && fx < 1.8 && Math.abs(tgt.z - pz) < 0.7;
       if (inReach) {
-        if (rest > 0) rest--;
+        if (S.rest > 0) S.rest--;
         else { /* a tap a decision at most: a person's mashing pace */
           const r2 = rand();
           if (r2 < 0.14) p0.north = true; else if (r2 < 0.18) p0.south = true; else p0.west = true;
-          if (REST && ++mash >= 4 + Math.floor(rand() * 3)) mash = 0, rest = 1 + Math.floor(rand() * 2); /* a combo, a breath */
+          if (REST && ++S.mash >= 4 + Math.floor(rand() * 3)) S.mash = 0, S.rest = 1 + Math.floor(rand() * 2); /* a combo, a breath */
         }
         if (Math.abs(dx) < 0.5) lx = 0;
       }
     } else { /* nobody to fight on screen: the GO arrow (or a quiet street) says walk on */
-      noFoe++;
-      if (go || noFoe > 8) { lx = 1; ly = Math.abs(pz) > 0.4 ? -Math.sign(pz) : 0; }
+      S.noFoe++;
+      if (go || S.noFoe > 8) { lx = 1; ly = Math.abs(pz) > 0.4 ? -Math.sign(pz) : 0; }
     }
     if (pst === S_DOWN || pst === S_FALL) lx = ly = 0;
     if (lx || ly) p0.axes = { lx, ly };
-    if (p0.west || p0.north || p0.south) r.presses++;
-    await act(p0, EVERY); f += EVERY;
-    if (f >= nextTrace) nextTrace += 600, trace.push({ s: f / 60, phase, wave: await one('game.wave'), kills: await one('game.kills'), hp: +hp.toFixed(1), lives: look[5], cam: +look[9].toFixed(1), hits: await one('game.hits'), boss: await one('game.boss_phase') });
-    if (f >= 60 * 60 && !shot60) shot60 = true, await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-t60.png`) });
-  }
-  await pads();
-  r.phase = await one('game.phase');
-  if (r.phase === CLEAR) await step(60);
-  await tool('frame', { op: 'stepAndShot', frames: 1, path: join(OUT, `${backend}-${tag}-end.png`) });
-  Object.assign(r, { secs: f / 60, kills: await one('game.kills'), hits: await one('game.hits'), wave: await one('game.wave'), boss: await one('game.boss_phase'),
-    absent: [...(await rd('seat.absent'))].map(Number), crew: await one('game.crew'), unfair: await one('game.unfair') });
-  writeFileSync(join(OUT, `${backend}-${tag}.json`), JSON.stringify({ r, trace }, null, 1));
-  console.log(`  ${backend} ${tag}: phase ${r.phase} after ${r.secs.toFixed(0)} s, ${r.kills} kills, ${r.hits} hits landed of ${r.presses} presses, lives lost ${r.lost}, boss phase ${r.boss}`);
-  r.requests = requests; requests = 0;
-  console.log(`  ${backend} ${tag}: ${r.requests} romdev requests for ${f} frames`);
-  await tool('host', { op: 'shutdown' });
-  return r;
+    if (p0.west || p0.north || p0.south) S.presses++;
+    S.hp = hp; S.look = look; S.f += EVERY; S.afterAct = true;
+    if (BUTTONS.some((b) => p0[b])) { /* a button tapped for 2 frames, then let go while the stick stays */
+      S.tapRest = Object.fromEntries(Object.entries(p0).filter(([k]) => !BUTTONS.includes(k)));
+      return { ports: [p0, {}], hold: 2, shot: snap };
+    }
+    return { ports: [p0, {}], hold: EVERY, shot: snap };
+  };
 }
 
+async function run(backend, tag0, { idle = false, cmds = [] } = {}) {
+  const tag = tag0 + arg('--tag', ''); /* (diagnostic runs keep their own frames) */
+  const calls0 = romdevCalls();
+  await rd.load(CART, backend, { gpuPower: 'low-power' });
+  const intro = [[{ south: true }, 4], [{}, 8 + 20] /* the title: Play */, [{ south: true }, 4], [{}, 8] /* the join screen: P1 takes a seat */];
+  if (idle) intro.push([{}, 4, { south: true }], [{}, 8]); /* a second pad takes one, and is never touched again */
+  intro.push([{ start: true }, 4], [{}, 8 + 30]); /* play: the character select */
+  if (cmds.length) { await rd.step(60); for (const c of cmds) await rd.cmd(c); } else intro.unshift([{}, 60]);
+  const s = await rd.seq(intro, { fields: ['shell.players', 'pick.on'] });
+  const r = { seats: s.fields['shell.players'], select: s.fields['pick.on'], paused: 0, resumed: 0, lost: 0, presses: 0, picked: 0 };
+  await rd.seq([[{ west: true }, 4], [{}, 8]]); /* attack: ready (the card's prompt) */
+  const C = { PLAY, CLEAR, OVER, WIN, EVERY, DELAY, ERR, REST, MAX };
+  let S = { seed: 0x5eed7, f: 0, w: 0, select: true, selectLeft: -1, seen: [], trace: [], errZ: 0, errX: 0, hold: 0, mash: 0, rest: 0, lastLives: -1, noFoe: 0,
+    pauseDone: false, phase: PLAY, turnLate: 0, nextTrace: 600, shot60: false, snap: false, afterAct: false, tapRest: null, pendingO: null, look: null, hp: 0, lost: 0, presses: 0 };
+  const shots = { dir: OUT, prefix: `${backend}-${tag}-t60` };
+  let p = await rd.policy(person, { fields: FIELDS, every: EVERY, maxFrames: MAX + 60 * 25, shots }, C, S);
+  S = p.result;
+  const taken = [...(p.shots ?? [])];
+  if (S.pendingO) { /* a pause and back: Start, the pause menu, back out of it */
+    const a = await rd.seq([[{ start: true }, 4], [{}, 8 + 20]], { fields: ['game.ticks', 'shell.screen'] });
+    r.paused = a.fields['game.ticks']; r.pauseScreen = a.fields['shell.screen'];
+    await rd.shot(join(OUT, `${backend}-${tag}-pause.png`));
+    const b = await rd.seq([[{ east: true }, 4], [{}, 8 + 30]], { fields: ['game.ticks'] });
+    r.resumed = b.fields['game.ticks'] > r.paused ? 1 : 0;
+    S.pauseDone = true;
+    p = await rd.policy(person, { fields: FIELDS, every: EVERY, maxFrames: MAX - S.f + 60 * 5, shots }, C, S);
+    S = p.result;
+    taken.push(...(p.shots ?? []));
+  }
+  for (const sh of taken) renameSync(sh.path, join(OUT, `${backend}-${tag}-t60.png`));
+  r.selectLeft = S.selectLeft; r.lost = S.lost; r.presses = S.presses;
+  const f = S.f, trace = S.trace;
+  r.phase = +p.fields['game.phase'];
+  await rd.shot(join(OUT, `${backend}-${tag}-end.png`), r.phase === CLEAR ? 61 : 1);
+  Object.assign(r, { secs: f / 60, kills: await one('game.kills'), hits: await one('game.hits'), wave: await one('game.wave'), boss: await one('game.boss_phase'),
+    absent: [...(await rd.read('seat.absent'))].map(Number), crew: await one('game.crew'), unfair: await one('game.unfair') });
+  writeFileSync(join(OUT, `${backend}-${tag}.json`), JSON.stringify({ r, trace }, null, 1));
+  console.log(`  ${backend} ${tag}: phase ${r.phase} after ${r.secs.toFixed(0)} s, ${r.kills} kills, ${r.hits} hits landed of ${r.presses} presses, lives lost ${r.lost}, boss phase ${r.boss}`);
+  await rd.tool('host', { op: 'shutdown' });
+  r.requests = romdevCalls() - calls0;
+  console.log(`  ${backend} ${tag}: ${r.requests} romdev requests for ${f} frames`);
+  return r;
+}
 const ONLY = arg('--only', ''); /* alone | idle | control: one leg (each is long) */
 const CTL_ONLY = process.argv.includes('--control-only') || ONLY === 'control', NO_CTL = process.argv.includes('--no-control') || ONLY === 'alone' || ONLY === 'idle', NO_IDLE = process.argv.includes('--no-idle') || ONLY === 'alone';
 const NO_ALONE = ONLY === 'idle';
@@ -194,4 +208,4 @@ for (const backend of BACKENDS) {
   }
 }
 console.log(fail ? `${fail} FAILED` : 'all ok');
-await bye(fail ? 1 : 0);
+await rd.bye(fail ? 1 : 0);
