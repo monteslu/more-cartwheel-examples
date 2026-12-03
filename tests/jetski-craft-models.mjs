@@ -1,7 +1,8 @@
 // The craft models against the real ones, read from the model files themselves (no GPU): the shape a player sees.
 //   sit-down: the bow short and rounded in plan, not a pointed beak (the generated hull of tools/make-craft.py). Controls:
 //     the raked, pointed bow it replaced (tests/jetski-sit-beak.glb) and the first, scooped one (tests/jetski-sit-scoop.glb).
-//     Its stern closed and clean: the side whole under the rail, no loose strips (control: the torn 0.56.0 hull, git 0fb19d3).
+//     Its stern closed and clean: the side whole under the rail, no loose strips (control: the torn 0.56.0 hull, git 0fb19d3),
+//     and shaped like the bow, narrowing to a transom with rounded corners (control: the boxy 0.56.1 stern, git dd48ab6).
 //   stand-up: the hood stands at least 0.45 m over the tray floor just ahead of the rider's shins and the hull side is at
 //     least 0.3 m deep at the stern. Control: the first, blade-like stand-up (tests/jetski-standup-blade.glb).
 //   node tests/jetski-craft-models.mjs
@@ -106,6 +107,38 @@ const stern = sternOf(readFileSync(join(M, 'craft.glb')));
 const sternCtl = sternOf(execFileSync('git', ['-C', ROOT, 'show', `${STERN_CONTROL}:games/jetski/assets/models/craft.glb`], { maxBuffer: 1 << 28 }));
 check('sit-down: a closed, clean stern', sternOk(stern), sternRow(stern));
 check(`control: the torn stern of ${STERN_CONTROL} fails it`, !sternOk(sternCtl), sternRow(sternCtl));
+/* the sit-down's stern shaped like its bow, not a box: in plan its rail (the hull's outside between 0.15 and 0.5 m up)
+ * narrows to the transom and rounds off at its corners: 2 cm ahead of the transom at most 0.8 of the half beam 0.6 m
+ * aft of the hood, 10 cm ahead at most 0.9 (the rounded stern: 0.65 and 0.81). Control: the 0.56.1 hull (git
+ * dd48ab6), a square-cornered box full width to its flat transom (1.00 and 1.00) */
+const SHAPE_CONTROL = 'dd48ab6';
+function planOf(b) {
+  const jl = b.readUInt32LE(12), j = JSON.parse(b.slice(20, 20 + jl)), bin = b.slice(20 + jl + 8);
+  const n = j.nodes.find((x) => x.name === 'Hull'), t = n.translation || [0, 0, 0], tris = [];
+  for (const p of j.meshes[n.mesh].primitives) {
+    const acc = (i) => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], c = { SCALAR: 1, VEC3: 3 }[a.type];
+      const T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array }[a.componentType];
+      return new T(bin.buffer, bin.byteOffset + v.byteOffset + (a.byteOffset || 0), a.count * c); };
+    const pos = acc(p.attributes.POSITION), idx = acc(p.indices), V = (i) => [pos[i * 3] + t[0], pos[i * 3 + 1] + t[1], pos[i * 3 + 2] + t[2]];
+    for (let i = 0; i < idx.length; i += 3) tris.push([V(idx[i]), V(idx[i + 1]), V(idx[i + 2])]);
+  }
+  let transom = Infinity; for (const tr of tris) for (const p of tr) if (p[1] > 0.1) transom = Math.min(transom, p[2]);
+  /* the section at z: where the triangles' edges cross it */
+  const beam = (z) => { let w = 0;
+    for (const tr of tris) for (let k = 0; k < 3; k++) { const a = tr[k], c = tr[(k + 1) % 3];
+      if ((a[2] - z) * (c[2] - z) > 0 || a[2] === c[2]) continue;
+      const f = (z - a[2]) / (c[2] - a[2]), x = a[0] + (c[0] - a[0]) * f, y = a[1] + (c[1] - a[1]) * f;
+      if (y > 0.15 && y < 0.5) w = Math.max(w, Math.abs(x)); }
+    return w; };
+  const mid = beam(-0.6);
+  return { at2: beam(transom + 0.02) / mid, at10: beam(transom + 0.1) / mid, mid };
+}
+const planOk = (r) => r.at2 <= 0.8 && r.at10 <= 0.9;
+const planRow = (r) => `half beam at the rail 2 cm ahead of the transom ${r.at2.toFixed(2)}, 10 cm ahead ${r.at10.toFixed(2)} of its ${r.mid.toFixed(2)} m at z -0.6`;
+const plan = planOf(readFileSync(join(M, 'craft.glb')));
+const planCtl = planOf(execFileSync('git', ['-C', ROOT, 'show', `${SHAPE_CONTROL}:games/jetski/assets/models/craft.glb`], { maxBuffer: 1 << 28 }));
+check('sit-down: the stern narrows to a transom with rounded corners', planOk(plan), planRow(plan));
+check(`control: the boxy stern of ${SHAPE_CONTROL} fails it`, !planOk(planCtl), planRow(planCtl));
 const hullOk = (h) => h.hood >= 0.45 && h.side >= 0.3;
 const st = hullOf(join(M, 'standup.glb')), blade = hullOf(join(ROOT, 'tests/jetski-standup-blade.glb'));
 check('stand-up: a tall hood and a deep hull', hullOk(st), `hood ${st.hood.toFixed(2)} m over the tray floor, side ${st.side.toFixed(2)} m deep, pole ${(st.pole * 100).toFixed(1)} cm thick`);

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.56.2
+
+- jetski: the sit-down's stern drawn in the same lines as its bow. The stern 0.56.1 lofted was a box behind the hood:
+  flat upright sides, square corners, a plank of a rail and a square trough for footwells. `tools/make-craft.py` now
+  builds it from rounded sections (every corner a fillet), subdivided once and collapsed to its share of the
+  triangles: the bow's side carries on aft, flaring out from a rounded chine and tumbling home above the rail to the
+  gunwale; a strake with a dark underside runs from under the rail behind the hood down to the stern; the rail is a
+  thin round bumper, continuous with the bow's, that sweeps round the transom's rounded corners and across the back;
+  the hull narrows in plan to a transom about half its beam, raked a little; the footwells have a raised, rounded lip
+  and a sculpted floor (dark traction mats as before); the seat's pedestal rises behind it into a rear cowl whose top
+  is a dark pad, so the seat runs on over it; the deck is crowned. The kept bow's section eases into these over
+  0.32 m, carrying on the way its side runs and with the source's small notch at the chine smoothed out, and the
+  borders between the stern's colours stay smooth lines through the collapse. Same 3.1 m length, flat bottom at -0.2
+  with the ride plate, deck and dark materials (one primitive each), Bars node and rider fit; about 19,200 triangles,
+  and the same file each run. Launcher art made again.
+- tests: jetski-craft-models checks the sit-down's stern narrows in plan to a transom with rounded corners (its rail
+  2 cm ahead of the transom at most 0.8 of the half beam aft of the hood, 10 cm ahead at most 0.9: 0.65 and 0.81).
+  Control: the 0.56.1 hull (git dd48ab6), full width to its square transom (1.00 and 1.00).
+
 ## 0.56.1
 
 - jetski: the sit-down's stern rebuilt clean and solid. Behind the hood the generated hull came apart: its side opened
