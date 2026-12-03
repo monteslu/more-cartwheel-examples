@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.56.1
+
+- jetski: the sit-down's stern rebuilt clean and solid. Behind the hood the generated hull came apart: its side opened
+  into a slot under the rail, the black rail peeled away at the back in a loose strip, and the rear deck and transom
+  were torn shards. `tools/make-craft.py` now keeps the generated bow, hood console and seat and lofts the rest: the
+  last whole section of the hull carried aft (bottom, sides and rail unchanged), easing into a clean deck (gunwales,
+  footwells at the rider's boots, the seat's base) and ending in a flat, dark transom over a dark ride plate and the jet's
+  nozzle, with dark traction mats on the footwells and the rear deck (which also keeps the chase camera's view of the
+  stern from being one big sheet of the racer's colour, whose shading in the chop counted as red flashes on Red Reach). Same 3.1 m length, flat bottom at -0.2, deck and dark materials, Bars node and rider fit. Loose shards of the
+  source are left out everywhere, and a face is dark only where nearly all the texture under it is dark, so no light,
+  unpainted shard shows along the hood's dark bands; the hull's normals stay smooth up to 60 degrees, so the collapse's
+  small folds on the hood shade smooth. Launcher art made again with the new hull.
+- jetski: `sw cam_az` and `sw cam_up` swing the held side look (`sw cam_side`) toward the stern and raise it;
+  `tools/craft-shots.mjs` takes the craft's side, three-quarter rear and race-camera pictures at rest and at speed on
+  GL and WebGPU through romdev (about 25 requests a backend).
+- tests: jetski-craft-models checks the sit-down's stern: level rays along its back two thirds meet its own side, no
+  loose pieces, nothing torn off aft of the transom or hanging under the keel. Control: the 0.56.0 hull (git 0fb19d3),
+  open to 116 of 416 rays with 19 loose pieces.
+
 ## 0.56.0
 
 - jetski: a new sit-down craft. The hull is a generated model (TRELLIS.2 from a reference image; provenance in the

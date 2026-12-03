@@ -1,10 +1,12 @@
 // The craft models against the real ones, read from the model files themselves (no GPU): the shape a player sees.
 //   sit-down: the bow short and rounded in plan, not a pointed beak (the generated hull of tools/make-craft.py). Controls:
 //     the raked, pointed bow it replaced (tests/jetski-sit-beak.glb) and the first, scooped one (tests/jetski-sit-scoop.glb).
+//     Its stern closed and clean: the side whole under the rail, no loose strips (control: the torn 0.56.0 hull, git 0fb19d3).
 //   stand-up: the hood stands at least 0.45 m over the tray floor just ahead of the rider's shins and the hull side is at
 //     least 0.3 m deep at the stern. Control: the first, blade-like stand-up (tests/jetski-standup-blade.glb).
 //   node tests/jetski-craft-models.mjs
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), M = join(ROOT, 'games/jetski/assets/models');
@@ -47,6 +49,63 @@ const sit = noseOf(join(M, 'craft.glb')), beak = noseOf(join(ROOT, 'tests/jetski
 check('sit-down: a short rounded bow, no beak', noseOk(sit), noseRow(sit));
 check('control: the raked, pointed bow fails it', !noseOk(beak), noseRow(beak));
 check('control: the first, scooped bow fails it', !noseOk(scoop), noseRow(scoop));
+/* the sit-down's stern solid and clean (tools/make-craft.py lofts it): (1) its side closed: level rays from either side
+ * at the hull's height (y -0.12 to 0.3) all along its back two thirds (z -1.35 to -0.1) meet the hull's own side within
+ * 15 cm out from the centre line on their own side, not a slot through to the far wall or nothing; (2) nothing torn loose:
+ * no piece of the hull under 60 triangles over the keel (the ride plate and nozzle are pieces of their own under the
+ * transom), no triangle aft of the transom over the nozzle's top or wider than the ride plate, and none hanging
+ * under the keel. Control: the 0.56.0 hull (git 0fb19d3), whose side opened into a slot under the rail and whose rail
+ * and rear deck came apart in strips at the back */
+const STERN_CONTROL = '0fb19d3';
+function sternOf(b) {
+  const jl = b.readUInt32LE(12), j = JSON.parse(b.slice(20, 20 + jl)), bin = b.slice(20 + jl + 8);
+  const n = j.nodes.find((x) => x.name === 'Hull'), t = n.translation || [0, 0, 0], tris = [];
+  for (const p of j.meshes[n.mesh].primitives) {
+    const acc = (i) => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], c = { SCALAR: 1, VEC3: 3 }[a.type];
+      const T = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array }[a.componentType];
+      return new T(bin.buffer, bin.byteOffset + v.byteOffset + (a.byteOffset || 0), a.count * c); };
+    const pos = acc(p.attributes.POSITION), idx = acc(p.indices);
+    const V = (i) => [pos[i * 3] + t[0], pos[i * 3 + 1] + t[1], pos[i * 3 + 2] + t[2]];
+    for (let i = 0; i < idx.length; i += 3) tris.push([V(idx[i]), V(idx[i + 1]), V(idx[i + 2])]);
+  }
+  /* pieces, the corners welded by position (1 mm) */
+  const key = (v) => v.map((c) => Math.round(c * 1000)).join(','), id = new Map(), par = [];
+  const find = (a) => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; };
+  const vid = (v) => { const k = key(v); if (!id.has(k)) { id.set(k, par.length); par.push(par.length); } return id.get(k); };
+  for (const tr of tris) { const [a, b2, c] = tr.map(vid); par[find(a)] = find(b2); par[find(c)] = find(b2); }
+  const size = new Map(), ys = new Map(); for (const tr of tris) { const r = find(vid(tr[0])); size.set(r, (size.get(r) || 0) + 1); ys.set(r, (ys.get(r) || 0) + tr[0][1] + tr[1][1] + tr[2][1]); }
+  const small = [...size].filter(([r, s]) => s < 60 && ys.get(r) / (3 * s) > -0.05).map(([, s]) => s); /* (the ride plate and the nozzle, under the transom, are pieces of their own) */
+  /* the transom: the hull's aft end at the rail's height; aft of it only the ride plate and the nozzle */
+  let transom = Infinity; for (const tr of tris) for (const v of tr) if (v[1] > 0.1) transom = Math.min(transom, v[2]);
+  let stray = 0, under = 0;
+  for (const tr of tris) {
+    const c = [0, 1, 2].map((k) => (tr[0][k] + tr[1][k] + tr[2][k]) / 3);
+    if (c[2] < transom - 0.005 && (c[1] > 0.0 || Math.abs(c[0]) > 0.3)) stray++;
+    if (c[1] < -0.215) under++;
+  }
+  /* the side: level rays in from x = +-2 */
+  const hit = (o, d) => { let best = Infinity;
+    for (const [a, b2, c] of tris) { const e1 = [b2[0] - a[0], b2[1] - a[1], b2[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+      if (Math.abs(det) < 1e-12) continue; const s = [o[0] - a[0], o[1] - a[1], o[2] - a[2]], u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det; if (u < 0 || u > 1) continue;
+      const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det; if (w < 0 || u + w > 1) continue;
+      const tt = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det; if (tt > 0 && tt < best) best = tt; }
+    return best; };
+  let rays = 0, open = 0;
+  for (let z = -1.35; z <= -0.1 + 1e-9; z += 0.05) {
+    for (let y = -0.12; y <= 0.3 + 1e-9; y += 0.06) for (const sg of [1, -1]) {
+      rays++; const tt = hit([sg * 2, y, z], [-sg, 0, 0]);
+      if (!(sg * (sg * 2 - sg * tt) > 0.15)) open++;
+    }
+  }
+  return { small: small.length, smallTris: small.reduce((a, s) => a + s, 0), stray, under, rays, open };
+}
+const sternOk = (s) => s.small === 0 && s.stray === 0 && s.under === 0 && s.open === 0;
+const sternRow = (s) => `side open to ${s.open} of ${s.rays} rays, ${s.small} loose pieces (${s.smallTris} triangles), ${s.stray} triangles torn off aft of the transom, ${s.under} under the keel`;
+const stern = sternOf(readFileSync(join(M, 'craft.glb')));
+const sternCtl = sternOf(execFileSync('git', ['-C', ROOT, 'show', `${STERN_CONTROL}:games/jetski/assets/models/craft.glb`], { maxBuffer: 1 << 28 }));
+check('sit-down: a closed, clean stern', sternOk(stern), sternRow(stern));
+check(`control: the torn stern of ${STERN_CONTROL} fails it`, !sternOk(sternCtl), sternRow(sternCtl));
 const hullOk = (h) => h.hood >= 0.45 && h.side >= 0.3;
 const st = hullOf(join(M, 'standup.glb')), blade = hullOf(join(ROOT, 'tests/jetski-standup-blade.glb'));
 check('stand-up: a tall hood and a deep hull', hullOk(st), `hood ${st.hood.toFixed(2)} m over the tray floor, side ${st.side.toFixed(2)} m deep, pole ${(st.pole * 100).toFixed(1)} cm thick`);

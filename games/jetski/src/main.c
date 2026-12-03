@@ -261,6 +261,8 @@ static void cmd_switch(int argc, const char **argv, cw_reply *r) {
     else if (!strcmp(argv[1], "wl_part")) { extern int g_wl_part; g_wl_part = (int)v; }
     else if (!strcmp(argv[1], "skirt")) { extern int g_skirt; g_skirt = (int)v; }
     else if (!strcmp(argv[1], "cam_side")) { extern float g_cam_side; g_cam_side = (float)v; }
+    else if (!strcmp(argv[1], "cam_az")) { extern float g_cam_az; g_cam_az = v; }
+    else if (!strcmp(argv[1], "cam_up")) { extern float g_cam_up; g_cam_up = v; }
     else if (!strcmp(argv[1], "standings")) { extern int g_standings_on; g_standings_on = (int)v; }
     else if (!strcmp(argv[1], "cam_old")) { extern int g_cam_old; g_cam_old = (int)v; }
     else if (!strcmp(argv[1], "cam_hide")) { extern int g_cam_hide; g_cam_hide = (int)v; } /* 0: a rival the camera is inside drawn as before */

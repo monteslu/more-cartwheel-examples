@@ -46,6 +46,7 @@ int g_cam_old;          /* sw cam_old 1: the old chase camera */
 static bool cam_in[RACERS]; /* the chase camera inside this rival: not drawn (view_sync) */
 int g_cam_hide = 1;
 float g_cam_side;       /* sw cam_side <metres>: a held side look at the hull (the hull-wet gate) */
+float g_cam_az, g_cam_up = 0.5f; /* sw cam_az <degrees>, cam_up <metres>: that side look swung toward the stern and raised (tools/craft-shots.mjs) */
 float g_cam_eye[4];     /* the chase camera: metres behind the craft, over the water, at this speed; how far back it eased for a long flight */
 int g_cam_air = 1;      /* sw cam_air 0: no easing back in a long flight */
 static const float TEAMS[RACERS][6] = {
@@ -1317,8 +1318,11 @@ static void chase(int seat, float dt) {
   if (g_cam_side > 0 && seat == 0) {
     float s2, c2;
     cw_sincos(c->yaw, &s2, &c2);
-    float ex = c->x - c2 * g_cam_side + s2 * 0.3f, ez = c->z + s2 * g_cam_side + c2 * 0.3f;
-    G.cam[0] = ex, G.cam[1] = cw_water_height_at(G.water, ex, ez, G.wt) + 0.5f, G.cam[2] = ez;
+    float sa, ca;
+    cw_sincos(g_cam_az * 0.0174533f, &sa, &ca);
+    float dx = -c2 * ca - s2 * sa, dz = s2 * ca - c2 * sa; /* the side, swung g_cam_az toward the stern */
+    float ex = c->x + dx * g_cam_side + s2 * 0.3f, ez = c->z + dz * g_cam_side + c2 * 0.3f;
+    G.cam[0] = ex, G.cam[1] = cw_water_height_at(G.water, ex, ez, G.wt) + g_cam_up, G.cam[2] = ez;
     G.look[0] = c->x, G.look[1] = c->surf, G.look[2] = c->z;
     memcpy(G.cam_prev, G.cam, sizeof G.cam), memcpy(G.look_prev, G.look, sizeof G.look);
   }
