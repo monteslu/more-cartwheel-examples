@@ -48,7 +48,7 @@ int g_rev_bog = 1;
 /* the human's weave: times the yaw rate changed sign at over 0.08 rad/s (a sway, not noise), and the fastest it turned */
 int32_t g_yaw_flips;
 int g_deep = 1;
-/* The sit-down floats on its own model. Its waterline is y = 0 in craft.glb (keel -0.2, chines -0.09, footwells +0.13), but the
+/* The sit-down floats on its own model. Its waterline is y = 0 in craft.glb (its flat bottom at -0.2, tools/make-craft.py), but the
  * spring settles the craft origin 0.21 m under the surface plus the off-plane sink (the stand-up's frame, whose keel sits
  * at +0.16): the footwells ran 10 cm under the water at full speed and the rider's boots in it at rest. The spring now
  * floats the sit-down SIT_LIFT higher: on the plane the water runs along its chines, at rest it sits 6 cm over its waterline

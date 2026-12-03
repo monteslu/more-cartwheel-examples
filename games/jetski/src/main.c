@@ -263,6 +263,7 @@ static void cmd_switch(int argc, const char **argv, cw_reply *r) {
     else if (!strcmp(argv[1], "cam_side")) { extern float g_cam_side; g_cam_side = (float)v; }
     else if (!strcmp(argv[1], "standings")) { extern int g_standings_on; g_standings_on = (int)v; }
     else if (!strcmp(argv[1], "cam_old")) { extern int g_cam_old; g_cam_old = (int)v; }
+    else if (!strcmp(argv[1], "cam_hide")) { extern int g_cam_hide; g_cam_hide = (int)v; } /* 0: a rival the camera is inside drawn as before */
     else if (!strcmp(argv[1], "cam_air")) { extern int g_cam_air; g_cam_air = (int)v; }
     else if (!strcmp(argv[1], "music_lift")) { extern int g_music_lift; g_music_lift = (int)v; }
     else if (!strcmp(argv[1], "spray_thick")) { extern int g_spray_thick; g_spray_thick = (int)v; }

@@ -31,6 +31,11 @@ static t3_object *sit_part[RACERS][2], *stand_part[RACERS][2][9]; /* the stand-u
 static int stand_lod[RACERS] = { -1, -1, -1, -1, -1, -1 };
 #define STAND_FAR 45.0f /* past this from the camera a rival's stand-up is the far model (standup_lo.glb) */
 #define STAND_LIFT 0.1f /* the stand-up and its rider stand this much higher in the craft's frame: it rides up on its rear third */
+/* the sit-down's rider in the craft's frame (tools/make-craft.py): the hull's grips sit 0.16 m higher and 0.38 m further aft
+ * than where rider.c poses the hands (0.885 up, 0.27 forward), so the rider node moves by that and the body lands on the
+ * seat with its boots in the footwells */
+#define SIT_RIDER_Y 0.159f
+#define SIT_RIDER_Z -0.379f
 static void set_visible(t3_object *o, bool v) { o->visible = v; for (int k = 0; k < o->child_count; k++) set_visible(o->children[k], v); } /* a part's own meshes (several materials: several meshes) */
 static t3_material *band_mat[2], *lamp_mat[2], *ring_mat;
 static cw_node ring_n[RAMP_MAX];
@@ -38,6 +43,8 @@ static float buoy_phase[BUOY_MAX];
 static cw_node gate_n;
 
 int g_cam_old;          /* sw cam_old 1: the old chase camera */
+static bool cam_in[RACERS]; /* the chase camera inside this rival: not drawn (view_sync) */
+int g_cam_hide = 1;
 float g_cam_side;       /* sw cam_side <metres>: a held side look at the hull (the hull-wet gate) */
 float g_cam_eye[4];     /* the chase camera: metres behind the craft, over the water, at this speed; how far back it eased for a long flight */
 int g_cam_air = 1;      /* sw cam_air 0: no easing back in a long flight */
@@ -1465,12 +1472,29 @@ void view_sync(double alpha) {
     if (ring_mat) { float s = gl * gl * (3 - 2 * gl); ring_mat->emissive = (t3_color){ 1.2f - 0.9f * s, 0.85f + 0.5f * s, 0.2f + 0.2f * s }; } }
   /* a frame can come before the first tick after a reset, with no camera place at all: find it now */
   if (g_cam_cut && G.cam[0] == 0 && cw_node_valid(G.water)) view_tick(1.0f / 60.0f);
+  /* a rival the chase camera is inside is not drawn: overtaking from behind, a computer rider drives through the camera,
+   * and from inside its hull and rider the picture is their dark undersides filling the screen and leaving it, a flash
+   * (the flash sweep, Red Reach 5 s in, at the bottom left). Its box: the hull's beam and length and the rider's height,
+   * with a hand's width to spare. sw cam_hide 0: drawn as before */
+  { bool changed = false;
+    for (int i = 1; i < RACERS; i++) {
+      const craft *c = &G.c[i];
+      bool in = false;
+      if (g_cam_hide && !SPLIT) { /* (one view only: in a split the other view would see it go) */
+        float dx = G.cam[0] - c->x, dy = G.cam[1] - c->y, dz = G.cam[2] - c->z, s, co;
+        cw_sincos(c->yaw, &s, &co);
+        float along = dx * s + dz * co, across = dx * co - dz * s;
+        in = fabsf(across) < 0.8f && along > -1.75f && along < 1.75f && dy > -0.5f && dy < 2.0f;
+      }
+      if (in != cam_in[i]) cam_in[i] = in, changed = true;
+    }
+    if (changed) g_marks_stale = true; }
   /* who is on the water, and which buoys count */
   { static int shown = -1;
     int now = g_difficulty * 2 + (racer_on(1) ? 1 : 0) + g_buoy_style * 16 + g_buoy_hide * 32 + g_podium_on * 64 + g_craft_hide * 128;
     if (now != shown || g_marks_stale) {
       shown = now, g_marks_stale = false;
-      for (int i = 0; i < RACERS; i++) cw_node_set(craft_n[i], "visible", cw_val_bool(racer_on(i) && podium_shows(i) && !(i == 0 && g_craft_hide)));
+      for (int i = 0; i < RACERS; i++) cw_node_set(craft_n[i], "visible", cw_val_bool(racer_on(i) && podium_shows(i) && !(i == 0 && g_craft_hide) && !cam_in[i]));
       for (int b = 0; b < BUOY_MAX; b++) {
         cw_node_set(buoy_n[b], "visible", cw_val_bool(!g_buoy_hide && g_buoy_style && b < BUOY_N && buoy_on(b)));
         cw_node_set(buoy_old_n[b], "visible", cw_val_bool(!g_buoy_hide && !g_buoy_style && b < BUOY_N && buoy_on(b)));
@@ -1497,7 +1521,7 @@ void view_sync(double alpha) {
         stand_lod[i] = lod;
         for (int l = 0; l < 2; l++) for (int k = 0; k < 9; k++) if (stand_part[i][l][k]) set_visible(stand_part[i][l][k], l == lod && (k < 3 || k - 3 == i));
       } }
-    { t3_vec3 rp = { 0, stand ? STAND_LIFT : 0, 0 }; cw_node3d_set_position(rider_n[i], rp); }
+    { t3_vec3 rp = { 0, stand ? STAND_LIFT : SIT_RIDER_Y, stand ? 0 : SIT_RIDER_Z }; cw_node3d_set_position(rider_n[i], rp); }
     rider_pose(i, c, a);
     /* the pole where the rider's hands put it (rider.c), the bars turned on it */
     for (int l = 0; l < 2 && stand; l++) {

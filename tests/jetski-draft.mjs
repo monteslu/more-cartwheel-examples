@@ -1,6 +1,6 @@
 // The sit-down's draft, on the CPU with a software GL (open water, a small swell): where the water stands on the craft
 // model at rest and at full speed (p0.keel: the water's height over the craft's origin, eased over half a second; in
-// craft.glb the keel is at -0.2, the chines at -0.09, the footwells' floor at +0.13 and the gunwale at +0.2). On the
+// craft.glb the flat bottom is at -0.2 and the footwells' floor about +0.27, tools/make-craft.py; the first hull's at +0.13). On the
 // plane the hull runs on its bottom: the water between the keel and 15 cm under the footwells (-0.2 to -0.02), so the
 // rider's boots never touch it; at rest it settles deeper (the deep-water feel) but the footwells stay dry, the water
 // between -0.05 and +0.08. Control: sw sit_lift 0 (the old float, the footwells under the water at speed) must fail.

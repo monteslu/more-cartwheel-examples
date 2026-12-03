@@ -137,7 +137,8 @@ void rider_pose(int i, const craft *c, float alpha) {
     float sg = s ? -1.0f : 1.0f;
     int arm = s ? ARMR : ARML, fore = s ? FORER : FOREL, hand = s ? HANDR : HANDL;
     t3_vec3 sh = vadd(chest, qrot(qc, V(sg * 0.2f, 0.2f, 0)));
-    t3_vec3 grip = V(0 + sg * 0.285f * bc, 0.885f, 0.3f + sg * 0.285f * bs - 0.03f);
+    /* (the grips 0.354 m either side of the column, tools/make-craft.py; view.c moves the rider node onto the hull's bars) */
+    t3_vec3 grip = V(0 + sg * 0.354f * bc, 0.885f, 0.3f + sg * 0.354f * bs - 0.03f);
     /* let go of the bars, arms out on the water */
     if (off > 0) { t3_vec3 out = vadd(sh, V(sg * 0.5f, -0.04f, -0.05f)); grip = V(grip.x + (out.x - grip.x) * off, grip.y + (out.y - grip.y) * off, grip.z + (out.z - grip.z) * off); }
     /* a style move on a short hop: that hand off the bar, thrown up and out, and back on before the water */

@@ -1,8 +1,11 @@
-// The launcher art in games/jetski/art (cover.jpg, shot-1.jpg .. shot-5.jpg), captured from the built cart through romdev
-// and composited here, so it can be made again whenever the game's look changes.
+// The launcher art in games/jetski/art (cover.jpg, background.jpg, icon.png, shot-1.jpg .. shot-5.jpg), captured from the
+// built cart through romdev and composited here, so it can be made again whenever the game's look changes.
 //
 //   scripts/build.sh jetski_auto            (TARGETS=cart-wgpu is enough)
-//   node games/jetski/tools/make-art.mjs [--only=cover,shot-1,...] [--live=<seconds>] [--explore] [--out=<dir>]
+//   node games/jetski/tools/make-art.mjs [--only=cover,background,icon,shot-1,...] [--live=<seconds>] [--explore[=background|icon]] [--out=<dir>]
+//
+// The background (3840 x 2160) and the icon (512 x 512) are held pictures like the cover, the leader seen from its side
+// (BACKGROUND, ICON; --background= and --icon= take JSON over them, as --cover= does).
 //
 // The computer rider plays every race (the jetski_auto cart). The screenshots are the race as a player sees it, HUD
 // and all, 21.40 s into lap 1 of a fresh race on each water (1920 x 1080). The cover is the atoll with the HUD off
@@ -24,7 +27,7 @@ const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, '../.
 const ART = resolve(HERE, '../art');
 const arg = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 const OUT = resolve(arg('out') || ART), WORK = join(ROOT, 'build/art'), LIVE = +(arg('live') || 0);
-const ONLY = arg('only')?.split(','), EXPLORE = process.argv.includes('--explore');
+const ONLY = arg('only')?.split(','), EXPLORE = arg('explore') || (process.argv.includes('--explore') ? 'cover' : null);
 const CART = join(ROOT, 'build/cart-wgpu/carts/jetski_auto.wasc');
 const QUALITY = 92;
 if (!existsSync(CART)) throw new Error(`no ${CART}: build it first (TARGETS=cart-wgpu scripts/build.sh jetski_auto)`);
@@ -38,7 +41,7 @@ const TRIES = 8;
 const SHOTS = [
   { name: 'shot-1', course: 0, place: 1 }, // leading the race
   { name: 'shot-2', course: 2 }, // riders side by side, whoever leads
-  { name: 'shot-3', course: 3, place: 1 },
+  { name: 'shot-3', course: 3 }, // its label names no place (eight races in a row showed 2nd at 0:21.40, none 1st)
   { name: 'shot-4', course: 4, place: 2 }, // a rival ahead
   { name: 'shot-5', course: 1 },
 ];
@@ -51,6 +54,10 @@ const COVER = { course: 0, clock: 6, swell: 1, warp: 1081, gap: 3.5, side: 1.6, 
 // the logo's place on the 1200 x 1800 cover (as the first cover had it)
 const LOGO = { x: 4, y: 13, w: 1176, h: 301 };
 const COVER_W = 1200, COVER_H = 1800;
+// the background (the whole 3840 x 2160 frame) and the icon (the middle 512 x 512 of a 1820 x 1024 frame): the leader
+// from its side over the atoll's water, the island and the sea stacks behind, the rest of the pack spread out of the way
+const BACKGROUND = { course: 0, clock: 6, swell: 1, warp: 1081, gap: 16, side: 5, settle: 20, zoom: 1, aspect: 16 / 9, ahead: -2.5, right: -6, up: 1.3, lookBehind: 0.6, lookRight: 0, lookUp: 0.9, ...JSON.parse(arg('background') || '{}') };
+const ICON = { course: 0, clock: 6, swell: 1, warp: 1081, gap: 16, side: 5, settle: 20, zoom: 2, aspect: 1, ahead: -1, right: -7, up: 1.2, lookBehind: 0.5, lookRight: 0, lookUp: 0.6, ...JSON.parse(arg('icon') || '{}') };
 
 // ── romdev ──
 const URL_ = ROMDEV_URL + '/mcp', SESSION = process.env.JETSKI_SESSION || 'jetski-art';
@@ -162,6 +169,7 @@ let live = LIVE;
 
 if (!EXPLORE && SHOTS.some((s) => want(s.name))) {
   await load({ width: 1920, height: 1080 });
+  await command('sw radio_gap 1e10'); // the race radio quiet (longer than radio.c's never-spoken 1e9): its subtitles would cover the top of the picture
   for (const s of SHOTS.filter((v) => want(v.name))) {
     let f;
     for (let t = 1; ; t++) {
@@ -195,7 +203,7 @@ async function coverFrame(c, png, w, h) {
   await command('buoy_shot 1 0 1'); // the world held still, the course's buoys out of the picture
   await command(coverCamera(f.fields['p0.pos'], f.fields['p0.vel'], c));
   await call('frame', { op: 'step', frames: 3 });
-  const ch = Math.round(h / c.zoom), cw = Math.round(ch * 2 / 3); // a longer lens: the middle of a bigger frame
+  const ch = Math.round(h / c.zoom), cw = Math.round(ch * (c.aspect ?? 2 / 3)); // a longer lens: the middle of a bigger frame (the cover 2:3)
   await shot(png, { crop: { x: Math.round((w - cw) / 2), y: Math.round((h - ch) / 2), w: cw, h: ch } });
   await command('peek');
   await command('buoy_shot 1 1 0');
@@ -211,14 +219,15 @@ if (EXPLORE) {
   // candidates at 1080p (the same framing as the 4K cover): one race, the pack warped to each place in turn
   const dir = join(WORK, 'explore');
   mkdirSync(dir, { recursive: true });
-  await load({ width: 1920 * COVER.zoom, height: 1080 * COVER.zoom }, 'JETSKI_NO_HUD=1');
-  await coverRace(COVER, 0);
-  // --variants=<json array of overrides over COVER>: each in turn at each warp
+  const BASE = { cover: COVER, background: BACKGROUND, icon: ICON }[EXPLORE];
+  await load({ width: 1920 * BASE.zoom, height: 1080 * BASE.zoom }, 'JETSKI_NO_HUD=1');
+  await coverRace(BASE, 0);
+  // --variants=<json array of overrides over COVER (BACKGROUND, ICON)>: each in turn at each warp
   const variants = JSON.parse(arg('variants') || '[{}]');
-  for (const warp of (arg('warps') || String(COVER.warp)).split(',').map(Number)) for (const [vi, v] of variants.entries()) {
-    const png = join(dir, `cover-${warp}-${vi}.png`);
-    const f = await coverFrame({ ...COVER, warp, ...v }, png, 1920 * COVER.zoom, 1080 * COVER.zoom);
-    const small = resize(readImage(png), 360, 540);
+  for (const warp of (arg('warps') || String(BASE.warp)).split(',').map(Number)) for (const [vi, v] of variants.entries()) {
+    const png = join(dir, `${EXPLORE}-${warp}-${vi}.png`);
+    const c = { ...BASE, warp, ...v }, f = await coverFrame(c, png, 1920 * BASE.zoom, 1080 * BASE.zoom);
+    const small = resize(readImage(png), Math.round(540 * (c.aspect ?? 2 / 3)), 540);
     writePng(png, small.w, small.h, small.rgba);
     console.log(`${png}: p0 ${f['p0.pos'].map((v) => v.toFixed(1))} dist ${f['p0.dist'].toFixed(1)} ${f['p1.dist'].toFixed(1)} ${f['p2.dist'].toFixed(1)} air ${f['p0.air_time']}`);
   }
@@ -237,5 +246,26 @@ if (want('cover')) {
   const img = { w: raw.w, h: raw.h, rgba: raw.rgba };
   over(img, resize(readImage(join(ART, 'logo.png')), LOGO.w, LOGO.h), LOGO.x, LOGO.y);
   saveJpeg(join(OUT, 'cover.jpg'), img);
+}
+if (want('background')) {
+  const size = { width: 3840, height: 2160 };
+  await load(size, 'JETSKI_NO_HUD=1');
+  await coverRace(BACKGROUND, live);
+  const png = join(WORK, 'background-raw.png');
+  await coverFrame(BACKGROUND, png, size.width, size.height);
+  const raw = readImage(png);
+  if (raw.w !== 3840 || raw.h !== 2160) throw new Error(`the background is ${raw.w}x${raw.h}, not 3840x2160`);
+  saveJpeg(join(OUT, 'background.jpg'), raw);
+}
+if (want('icon')) {
+  const size = { width: 1820, height: 1024 }; // the middle 512 x 512 at a lens twice as long: nothing scaled
+  await load(size, 'JETSKI_NO_HUD=1');
+  await coverRace(ICON, live);
+  const png = join(WORK, 'icon-raw.png');
+  await coverFrame(ICON, png, size.width, size.height);
+  const raw = readImage(png);
+  if (raw.w !== 512 || raw.h !== 512) throw new Error(`the icon is ${raw.w}x${raw.h}, not 512x512`);
+  writePng(join(OUT, 'icon.png'), raw.w, raw.h, raw.rgba);
+  console.log(`${join(OUT, 'icon.png')}  512x512`);
 }
 process.exit(0);

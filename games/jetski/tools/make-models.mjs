@@ -1,4 +1,4 @@
-// The craft, the rider, buoys and palms, every vertex from our own code: assets/models/*.glb
+// The rider, the stand-up, buoys and palms, every vertex from our own code: assets/models/*.glb (the sit-down craft: tools/make-craft.py)
 //   node games/jetski/tools/make-models.mjs
 // The rider is skinned on a bind pose with identity bone rotations: src/rider.c poses every bone each frame.
 import { mkdirSync } from 'node:fs';
@@ -207,100 +207,7 @@ class Plain {
   tris() { let t = 0; for (const g of this.g.values()) t += g.idx.length / 3; return t; }
 }
 
-// ── the craft: forward is +z, the waterline about y = 0, length 3.1 m ──
-{
-  const P = new Plain();
-  const sec = (u) => {
-    const bow = smooth(0.58, 1.0, u), sb = smooth(0.0, 0.05, u);
-    const beam = lerp(0.58, 0.02, Math.pow(bow, 1.5)) * lerp(0.9, 1, sb);
-    /* the keel sweeps up under the bow in a convex curve (its slope growing to the stem), the sheer rises gently all the way,
-     * and the stem rakes forward: the top of the bow stands out ahead of its foot, a beak, never a scoop */
-    const t1 = clamp((u - 0.5) / 0.5), tg = clamp((u - 0.35) / 0.65);
-    return { z: lerp(-1.5, 1.6, u), beam, keel: -0.2 + 0.36 * Math.pow(t1, 2.2), chine: -0.09 + 0.32 * Math.pow(t1, 2.0), gun: 0.2 + 0.16 * Math.pow(tg, 1.7), rake: 0.2 * smooth(0.8, 1.0, u) };
-  };
-  const US = 36;
-  // the sides, top to chine, so each band is its own colour: side panel, a stripe, lower side, then the V of the bottom with a strake
-  const sidePt = (u, sg, f) => { const s = sec(u); return [sg * s.beam * lerp(1, 1.02, f), lerp(s.gun, s.chine, f), s.z + s.rake * (1 - f) * 0.5]; };
-  /* rows run bow-ward and columns down the side, so an unflipped grid faces +x: the port side (sg < 0) is flipped to face out,
-   * or its faces point into the hull, the renderer culls them and the far side shows through (tests/jetski-craft-faces.mjs) */
-  const band = (mat, f0, f1) => { for (const sg of [-1, 1]) { const rows = []; for (let k = 0; k <= US; k++) { const u = k / US, row = []; for (let j = 0; j <= 3; j++) row.push(sidePt(u, sg, lerp(f0, f1, j / 3))); rows.push(row); } P.grid(mat, rows, { flip: sg < 0 }); if (f0 < 0.4) P.grid(mat, rows, { flip: sg > 0 }); } };
-  /* (the bands down to the stripe both ways: over the stepped rear deck the gunwale stands up as a wall, seen from inside across the craft) */
-  band('panel', 0, 0.32); band('stripe', 0.32, 0.46); band('panel', 0.46, 0.72); band('hull', 0.72, 1);
-  // (seen from under it in a jump the bottom has to read as a hull: light planes, a red keel and dark strakes, no more colours than the deck has)
-  { const pts = (s) => [[-s.beam * 1.02, s.chine], [-s.beam * 0.72, (s.chine * 2 + s.keel) / 3 - 0.012], [-s.beam * 0.68, (s.chine * 2 + s.keel) / 3], [-s.beam * 0.3, (s.chine + s.keel * 2) / 3 - 0.012], [-s.beam * 0.26, (s.chine + s.keel * 2) / 3], [0, s.keel], [s.beam * 0.26, (s.chine + s.keel * 2) / 3], [s.beam * 0.3, (s.chine + s.keel * 2) / 3 - 0.012], [s.beam * 0.68, (s.chine * 2 + s.keel) / 3], [s.beam * 0.72, (s.chine * 2 + s.keel) / 3 - 0.012], [s.beam * 1.02, s.chine]];
-    /* (both faces: from beside the bow its planes vanished and only the dark strakes showed, like whiskers under the nose) */
-    const strip = (mat, a, b) => { const rows = []; for (let k = 0; k <= US; k++) { const s = sec(k / US), p = pts(s), row = []; for (let j = a; j <= b; j++) row.push([p[j][0], p[j][1], s.z]); rows.push(row); } P.grid(mat, rows, { flip: true }); P.grid(mat, rows, { flip: false }); };
-    strip('panel', 0, 1); strip('hull', 1, 2); strip('panel', 2, 3); strip('hull', 3, 4); strip('deck', 4, 6); strip('hull', 6, 7); strip('panel', 7, 8); strip('hull', 8, 9); strip('panel', 9, 10); }
-  // the deck: a raised spine with the seat on it, footwells either side, gunwale rails, a stepped rear platform, a tower and a nose
-  const deckPt = (u, t) => {
-    const s = sec(u), ax = Math.abs(t);
-    const crown = 0.1 + 0.05 * (1 - u);
-    /* the steering tower rises behind the bars; ahead of them the hood falls to the stem in one convex sweep (no dip) */
-    const tower = 0.34 * (u <= 0.62 ? Math.exp(-Math.pow((u - 0.62) / 0.1, 2)) : 1 - Math.pow((u - 0.62) / 0.38, 2)) * (1 - ax * ax);
-    const nose = 0;
-    const well = -0.15 * smooth(0.36, 0.46, ax) * (1 - smooth(0.82, 0.92, ax)) * smooth(0.13, 0.18, u) * (1 - smooth(0.5, 0.58, u));
-    const rear = -0.1 * (1 - smooth(0.13, 0.17, u));
-    return [t * s.beam, s.gun + crown * (1 - ax * ax) + tower + nose + well + rear, s.z + s.rake * 0.5];
-  };
-  const deckRegion = (mat, u0, u1, t0, t1, nu = 18, nt = 6) => { const rows = []; for (let k = 0; k <= nu; k++) { const u = lerp(u0, u1, k / nu), row = []; for (let j = 0; j <= nt; j++) row.push(deckPt(u, lerp(t0, t1, j / nt))); rows.push(row); } P.grid(mat, rows); };
-  deckRegion('deck', 0.0, 1.0, -0.4, 0.4, 36, 6);
-  for (const sg of [-1, 1]) {
-    const [a, b] = sg > 0 ? [0.4, 0.88] : [-0.88, -0.4], [c, d] = sg > 0 ? [0.88, 1] : [-1, -0.88];
-    deckRegion('mat', 0.15, 0.56, a, b, 14, 6);
-    deckRegion('deck', 0.56, 1, a, b, 18, 6);
-    deckRegion('deck2', 0.0, 0.15, a, b, 6, 6);
-    deckRegion('deck2', 0.0, 1, c, d, 36, 2);
-  }
-  // the stern's face: closed, dark, with two tail lamps, and the round steering nozzle standing out of it
-  const s0 = sec(0);
-  { const row0 = []; for (let j = 0; j <= 12; j++) { const t = j / 12 * 2 - 1; const p = deckPt(0, t); row0.push(p); } const row1 = row0.map(([x, y, z]) => { const ax = Math.abs(x / s0.beam); return [x, lerp(s0.chine, s0.keel, 1 - ax), z]; }); P.grid('transom', [row1, row0]); }
-  for (const sg of [-1, 1]) P.tube('lamp', [[sg * s0.beam * 0.72, s0.gun - 0.02, s0.z - 0.012], [sg * s0.beam * 0.72, s0.gun - 0.02, s0.z - 0.03]], 0.035, 10, { ratio: 0.5 });
-  // ride plate, under the jet
-  P.grid('hull', [[[-0.17, -0.19, -1.72], [0.17, -0.19, -1.72]], [[-0.17, -0.2, -1.42], [0.17, -0.2, -1.42]]], { flip: true });
-  P.grid('hull', [[[-0.17, -0.19, -1.72], [0.17, -0.19, -1.72]], [[-0.17, -0.2, -1.42], [0.17, -0.2, -1.42]]], { flip: false }); /* (both ways: it stands out past the stern) */
-  P.tube('metal', [[0, -0.04, -1.5], [0, -0.04, -1.56]], 0.135, 18);
-  P.tube('nozzle', [[0, -0.045, -1.54], [0, -0.05, -1.7]], (t) => lerp(0.115, 0.088, t), 18, { cap: false });
-  P.tube('dark', [[0, -0.05, -1.66], [0, -0.05, -1.701]], 0.07, 16);
-  P.tube('metal', [[0, -0.05, -1.695], [0, -0.05, -1.712]], (t) => lerp(0.094, 0.09, t), 18, { cap: false });
-  // the rear grab loop and the boarding step (a fold-down plate under the stern)
-  P.grid('metal', [[[-0.16, -0.02, -1.58], [0.16, -0.02, -1.58]], [[-0.16, -0.01, -1.5], [0.16, -0.01, -1.5]]], { flip: false });
-  P.grid('metal', [[[-0.16, -0.02, -1.58], [0.16, -0.02, -1.58]], [[-0.16, -0.01, -1.5], [0.16, -0.01, -1.5]]], { flip: true });
-  for (const sg of [-1, 1]) P.tube('metal', [[sg * 0.15, -0.015, -1.52], [sg * 0.15, 0.12, -1.49]], 0.01, 6);
-  P.tube('metal', [[-0.2, s0.gun + 0.04, -1.46], [-0.22, s0.gun + 0.12, -1.35], [-0.16, s0.gun + 0.17, -1.2], [0, s0.gun + 0.18, -1.14], [0.16, s0.gun + 0.17, -1.2], [0.22, s0.gun + 0.12, -1.35], [0.2, s0.gun + 0.04, -1.46]], 0.012, 8);
-  // the seat: one long saddle in two parts with a stepped back, stitched rolls and bright sides, on a raised plinth
-  const seatRow = (z, wid, top, lo) => { const row = []; for (let i = 0; i <= 12; i++) { const an = (i / 12) * Math.PI; row.push([Math.cos(an) * wid, lo + (top - lo) * Math.pow(Math.sin(an), 0.45), z]); } return row; };
-  const SZ = [[-0.96, 0.09, 0.37], [-0.92, 0.135, 0.44], [-0.84, 0.158, 0.47], [-0.5, 0.17, 0.48], [-0.32, 0.17, 0.485], [-0.3, 0.172, 0.53], [-0.26, 0.174, 0.555], [-0.05, 0.17, 0.57], [0.15, 0.135, 0.585], [0.24, 0.05, 0.6]];
-  P.grid('seat', SZ.map(([z, w, t]) => seatRow(z, w, t, 0.3)), { flip: true });
-  for (const sg of [-1, 1]) P.tube('stripe', SZ.slice(1, 8).map(([z, w, t]) => [sg * w * 0.96, t - 0.085, z]), 0.016, 6);
-  P.tube('strapdark', [[-0.15, 0.487, -0.56], [0, 0.494, -0.56], [0.15, 0.487, -0.56]], 0.009, 6);
-  // the steering tower: a cowl, a dark instrument pod, vents on its flanks
-  const cowl = [];
-  for (let k = 0; k <= 10; k++) { const t = k / 10, z = lerp(0.2, 0.72, t), row = []; for (let i = 0; i <= 12; i++) { const an = i / 12 * Math.PI; const w = 0.19 * (1 - 0.32 * t); row.push([Math.cos(an) * w, 0.52 + (0.27 * Math.pow(Math.sin(an), 0.7)) * (1 - 0.7 * t) - 0.02 * t, z]); } cowl.push(row); }
-  P.grid('deck2', cowl, { flip: true });
-  /* its open end toward the rider closed (both ways), or from behind the cowl is a shell with the water through it */
-  { const cap = [cowl[0], cowl[0].map(([, , z]) => [0, 0.52, z])]; P.grid('deck2', cap, { flip: true }); P.grid('deck2', cap, { flip: false }); }
-  P.grid('dark', [[[-0.1, 0.74, 0.27], [0.1, 0.74, 0.27]], [[-0.11, 0.79, 0.22], [0.11, 0.79, 0.22]]], { flip: true });
-  P.grid('dark', [[[-0.1, 0.74, 0.27], [0.1, 0.74, 0.27]], [[-0.11, 0.79, 0.22], [0.11, 0.79, 0.22]]], { flip: false }); /* (the instrument pod: a plate, both ways) */
-  for (const sg of [-1, 1]) for (let k = 0; k < 3; k++) { const z = 0.3 + k * 0.08; P.grid('dark', [[[sg * 0.168, 0.56, z], [sg * 0.15, 0.62, z]], [[sg * 0.164, 0.56, z + 0.05], [sg * 0.146, 0.62, z + 0.05]]], { flip: sg > 0 }); }
-  // mirrors on stalks either side of the cowl, and the glove box's lid outlined on the hood ahead of it
-  for (const sg of [-1, 1]) { P.tube('dark', [[sg * 0.15, 0.66, 0.52], [sg * 0.26, 0.74, 0.5]], 0.011, 6); P.tube('dark', [[sg * 0.27, 0.745, 0.505], [sg * 0.27, 0.745, 0.47]], 0.05, 12, { ratio: 0.62 }); P.tube('metal', [[sg * 0.27, 0.745, 0.468], [sg * 0.27, 0.745, 0.466]], 0.046, 12, { ratio: 0.6 }); }
-  { const lid = []; for (let k = 0; k <= 24; k++) { const a = k / 24 * Math.PI * 2, u = 0.8 + 0.055 * Math.sin(a), tt = 0.36 * Math.cos(a); const p = deckPt(u, tt); lid.push([p[0], p[1] + 0.004, p[2]]); } P.tube('stripe', lid, 0.006, 5, { cap: false }); }
-  const bars = new Plain();
-  bars.tube('metal', [[0, -0.28, 0.04], [0, 0, 0]], 0.03, 8);
-  bars.tube('metal', [[-0.31, 0.02, -0.03], [-0.15, 0.0, 0.0], [0, -0.01, 0.0], [0.15, 0.0, 0.0], [0.31, 0.02, -0.03]], 0.014, 8);
-  for (const sg of [-1, 1]) bars.tube('trim', [[sg * 0.23, 0.015, -0.015], [sg * 0.34, 0.025, -0.033]], 0.02, 8);
-  bars.tube('dark', [[-0.03, 0.01, -0.03], [0.03, 0.01, -0.03]], 0.03, 8);
-  const g = new Glb();
-  const darkM = g.material('dark', 0.6), hullM = g.material('hull', 0.9), metalM = g.material('metal', 0.3, 0.9);
-  const mi = { hull: hullM, trim: hullM, dark: hullM, strapdark: hullM, panel: g.material('panel', 0.3), deck: g.material('deck', 0.24), stripe: darkM, deck2: darkM, mat: darkM, transom: darkM, seat: darkM, lamp: g.material('lamp', 0.3, 0, [9, 0.5, 0.2]), metal: metalM, nozzle: metalM };
-  const col = { hull: [0.02, 0.022, 0.028, 1], panel: [0.78, 0.78, 0.76, 1], deck: [0.88, 0.1, 0.06, 1], stripe: [0.075, 0.08, 0.09, 1], lamp: [0.5, 0.03, 0.02, 1], metal: [0.5, 0.52, 0.54, 1] };
-  for (const [k, c] of Object.entries(col)) g.materials[mi[k]].pbrMetallicRoughness.baseColorFactor = c;
-  const hullN = g.node({ name: 'Hull', mesh: g.mesh('hull', merged(P.prims(mi))) });
-  const barN = g.node({ name: 'Bars', mesh: g.mesh('bars', merged(bars.prims(mi))), translation: [0, 0.86, 0.3] });
-  g.sceneNodes.push(hullN, barN);
-  g.write(join(OUT, 'craft.glb'));
-  console.log('craft', P.tris() + bars.tris(), 'tris');
-}
+// ── the sit-down craft: tools/make-craft.py makes assets/models/craft.glb from its generated source (art/craft-source.glb) ──
 
 // ── the stand-up: tools/standup-model.mjs ──
 buildStandup(OUT);

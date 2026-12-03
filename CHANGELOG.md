@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.56.0
+
+- jetski: a new sit-down craft. The hull is a generated model (TRELLIS.2 from a reference image; provenance in the
+  game's CREDITS) turned into the game's by `tools/make-craft.py`, a headless Blender script that makes the same file
+  from the same source every time: its bottom levelled (the generator drew it bent, the stern up), 3.1 m long with its
+  flat bottom where the old keel sat, the bars split off to steer, the stern's half-formed fittings left out, collapsed
+  to about 16,000 triangles (the old hull was about 7,900) with its creases kept, in two materials, one primitive each.
+  The bow is short and rounded. The light body takes each racer's colour through its texture, so the moulded detail
+  and the black rails stay; the seat, rails and trim stay dark. The rider sits on the new seat with hands on the new
+  bars (the rider node moves 0.16 m up and 0.38 m aft, the grips 0.35 m either side of the column), and the craft
+  floats as before. The program table gains the textured hull's states.
+- jetski: a rival the chase camera is inside is not drawn. Overtaking from behind, a computer rider can drive through
+  the camera, and its hull, seat and rider filled the bottom of the picture and left it: on Red Reach that came to 4
+  flashes a second with the new, larger hull (3 with the old), in the flash sweep's whole Red Reach race in three of
+  four runs (the computer riders' line varies a little, so no stretch of it fails every time and it has no must-fail
+  entry of its own). `sw cam_hide 0` draws it as before, and jetski's must-fail flash entries (the old behaviours)
+  set it, as they ran before.
+- tests: `jetski-podium` and `jetski-split` drive romdev in ranges: a podium is one request (its commands, reads and
+  shot at looks on a fixed schedule), each stretch of pad input one sequence that reads its fields at its end; about 30
+  and 45 requests a run where they made about 850 and 800, the same checks and controls, each printing `romdev calls`.
+- jetski: the launcher art made again from the cart with the new craft: the cover, the five screenshots, and now the
+  background and the icon too, by `tools/make-art.mjs` (new `background` and `icon` held shots, the race radio kept
+  quiet in the screenshots so its subtitles do not cover them; the title screen shows the stand-up and is unchanged).
+- tests: `jetski-craft-models` checks the sit-down's bow is short and rounded in plan (at least 0.15 m either side of
+  the centre line 0.1 m behind its tip), with the raked, pointed bow it replaced (`tests/jetski-sit-beak.glb`) and the
+  first, scooped one as controls.
+- tests: the flash sweep's `jetski-race-canyon-wake` control (the old wake, `sw spray_soft 0`) checks 117 to 121 s into Red Reach,
+  where the race with the new hull brings the old wake's flashes (6 a second at the bottom left); at 70 s it no longer did.
+
 ## 0.55.1
 
 - Every game reads the controller only and names no keys: each wasmcart host (the play site, wasmcart-native, the

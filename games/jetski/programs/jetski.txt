@@ -152,3 +152,36 @@ standard+senv+l2000+xwaterline
 # closure (tools/programs.mjs): 2 state(s), the surveyed materials in the environments surveyed for their class
 standard+shadow+skin+senv+l2000+s100+xplain_rim_waterline
 standard+skin+senv+l2000+xplain_rim_waterline
+# surveyed (tools/programs.mjs): 2 state(s) the runs drew
+standard+map+rep+shadow+senv+ds+l2000+s100+xwaterline
+physical+map+rep+shadow+senv+ds+cc+l2000+s100+xwaterline
+# closure (tools/programs.mjs): 6 state(s), the surveyed materials in the environments surveyed for their class
+physical+map+rep+senv+ds+cc+l2000+xplain_waterline
+physical+map+rep+senv+ds+cc+l2000+xwaterline
+physical+map+rep+shadow+senv+ds+cc+l2000+s100+xplain_waterline
+standard+map+rep+senv+ds+l2000+xplain_waterline
+standard+map+rep+senv+ds+l2000+xwaterline
+standard+map+rep+shadow+senv+ds+l2000+s100+xplain_waterline
+# the sit-down's textured deck under Low quality (rider.c drops its clear coat below Medium)
+physical+map+rep+senv+ds+l2000+xplain_waterline
+physical+map+rep+senv+ds+l2000+xwaterline
+physical+map+rep+shadow+senv+ds+l2000+s100+xplain_waterline
+physical+map+rep+shadow+senv+ds+l2000+s100+xwaterline
+# surveyed (romdev, the cart: title and races on three courses at two qualities): 5 state(s) the runs drew
+physical+map+rep+shadow+senv+ds+cc+l2000+s100
+standard+map+rep+shadow+senv+ds+l2000+s100
+standard+map+rep+senv+ds+l2000
+physical+map+rep+senv+ds+cc+l2000
+standard+map+rep+instbig+senv+ds+l2000
+physical+map+rep+shadow+senv+ds+l2000+s100
+physical+map+rep+senv+ds+l2000
+# closure (tools/programs.mjs): 9 state(s), the surveyed materials in the environments surveyed for their class
+physical+map+rep+senv+ds+cc+l2000+xplain
+physical+map+rep+senv+ds+l2000+xplain
+physical+map+rep+shadow+senv+ds+cc+l2000+s100+xplain
+physical+map+rep+shadow+senv+ds+l2000+s100+xplain
+standard+map+rep+instbig+senv+ds+l2000+xplain
+standard+map+rep+instbig+shadow+senv+ds+l2000+s100
+standard+map+rep+instbig+shadow+senv+ds+l2000+s100+xplain
+standard+map+rep+senv+ds+l2000+xplain
+standard+map+rep+shadow+senv+ds+l2000+s100+xplain

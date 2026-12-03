@@ -353,7 +353,7 @@
   {
     "name": "jetski-craft-models",
     "script": "tests/jetski-craft-models.mjs",
-    "note": "the craft models from their files: the sit-down's bow a raked beak (keel and sheer rising and convex, no dip in the foredeck, stem 20 to 30 deg), the stand-up's hood 0.45 m over its tray and its hull 0.3 m deep. Controls: the first sit-down bow and the first stand-up hull"
+    "note": "the craft models from their files: the sit-down's bow short and rounded in plan (half beam at least 0.15 m 0.1 m behind its tip, 0.25 m at 0.2 m), the stand-up's hood 0.45 m over its tray and its hull 0.3 m deep. Controls: the raked, pointed sit-down bow it replaced, the first, scooped one and the first stand-up hull"
   },
   {
     "name": "jetski-craft-faces",
