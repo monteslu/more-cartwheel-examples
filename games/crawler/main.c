@@ -290,6 +290,7 @@ static void init(void *u) {
   snd_call[CALL_CHARM] = synth(0.4f, 880, 1760, 0, 0.3f, 3);
   snd_call[CALL_ELIXIR] = synth(0.4f, 660, 1320, 0, 0.3f, 3);
   G.best_floor = ((save_data *)cw_shell_game_save())->best_floor;
+  { extern int g_remains_drawn; cw_debug_i32("fx.remains", &g_remains_drawn); } /* stains and burns drawn on the floor */
   { extern int g_ribbons_made, g_descents; cw_debug_i32("fx.ribbons", &g_ribbons_made); cw_debug_i32("view.descent", &g_descents); } /* motion ribbons started behind thrown axes and hammers */
   cw_debug_i32("game.state", &G.state);
   cw_debug_i32("game.floor", &G.floor);
@@ -518,6 +519,41 @@ static const char *fit_prompt(const char *markup, int player, float size, float 
 }
 static const char *const THEME_NAME[MZ_THEMES] = { "THE CRYPT", "THE SEWERS", "THE FOUNDRY", "THE GROTTO", "THE CATHEDRAL", "THE ABYSS" };
 
+/* a HUD panel: a dark plate with its outer bottom corner cut, a thin bronze frame and the player's colour down its
+ * inner edge (the panels are the game's frame: one shape for all of them) */
+static void hud_plate(float x, float y, float w, float h, float u, bool right, bool bottom, const float pc[3], float a) {
+  float c = 16 * u; /* the cut corner: the one toward the screen's middle along the edge the panel sits on */
+  cw_vec2 q[5];
+  float x0 = x, x1 = x + w, y0 = y, y1 = y + h;
+  if (!right && !bottom) q[0] = cw_v2(x0, y0), q[1] = cw_v2(x1, y0), q[2] = cw_v2(x1, y1 - c), q[3] = cw_v2(x1 - c, y1), q[4] = cw_v2(x0, y1);
+  else if (right && !bottom) q[0] = cw_v2(x0, y0), q[1] = cw_v2(x1, y0), q[2] = cw_v2(x1, y1), q[3] = cw_v2(x0 + c, y1), q[4] = cw_v2(x0, y1 - c);
+  else if (!right) q[0] = cw_v2(x0, y0), q[1] = cw_v2(x1 - c, y0), q[2] = cw_v2(x1, y0 + c), q[3] = cw_v2(x1, y1), q[4] = cw_v2(x0, y1);
+  else q[0] = cw_v2(x0, y0 + c), q[1] = cw_v2(x0 + c, y0), q[2] = cw_v2(x1, y0), q[3] = cw_v2(x1, y1), q[4] = cw_v2(x0, y1);
+  cw_r2d_polygon(q, 5, rgba(0.035f, 0.03f, 0.045f, 0.8f * a));
+  float sy0 = right && bottom ? y0 + c : y0, sy1 = right && !bottom ? y1 - c : y1; /* the strip clear of a cut on its side */
+  cw_r2d_rect(cw_rect_make(x0, sy0, 6 * u, sy1 - sy0), rgba(pc[0], pc[1], pc[2], a));
+  cw_r2d_polygon_lines(q, 5, 2 * u, rgba(0.78f, 0.63f, 0.38f, 0.75f * a));
+}
+
+/* health as a bar under its number: a segment for each 150 of the 1500 a hero starts with; what food brings past it
+ * glows gold; low health turns it red */
+static void hud_health_bar(float x, float y, float w, float u, int hp) {
+  const int segs = 10;
+  float gap = 3 * u, sw = (w - gap * (float)(segs - 1)) / (float)segs, sh = 7 * u;
+  float f = (float)hp / 1500.0f;
+  bool low = hp < 150;
+  for (int k = 0; k < segs; k++) {
+    float fill = CW_CLAMP(f * (float)segs - (float)k, 0.0f, 1.0f);
+    float sx = x + (float)k * (sw + gap);
+    cw_r2d_rect(cw_rect_make(sx, y, sw, sh), rgba(0.12f, 0.1f, 0.1f, 0.9f));
+    if (fill > 0) cw_r2d_rect(cw_rect_make(sx, y, sw * fill, sh), low ? rgba(1, 0.25f, 0.2f, 1) : rgba(0.45f, 0.9f, 0.45f, 1));
+  }
+  if (f > 1.0f) { /* past the start: a gold line over the bar, as long as the extra */
+    float ex = CW_MIN(f - 1.0f, 1.0f);
+    cw_r2d_rect(cw_rect_make(x, y - 3 * u, w * ex, 2 * u), rgba(1, 0.82f, 0.35f, 1));
+  }
+}
+
 static void hud_player(int i, float u, cw_vec2 cs) {
   player pv = G.S.p[i];
 #ifdef CRAWLER_AUTOPILOT
@@ -552,11 +588,10 @@ static void hud_player(int i, float u, cw_vec2 cs) {
     if (p->down) {
       cw_vec2 ps = cw_prompt_text_size(font, pm, i, bs);
       w = fmaxf(w, 16 * u + ps.x + 12 * u), h = fmaxf(h, row2 + 4 * u + ps.y + 8 * u);
-    } else w = fmaxf(w, px + 16 * iu + measure(pots, bs).width + 12 * u), h = fmaxf(h, row2 + hm.height + 4 * u);
+    } else w = fmaxf(w, px + 16 * iu + measure(pots, bs).width + 12 * u), h = fmaxf(h, row2 + hm.height + 18 * u);
   }
   float x = right ? cs.x - w - 12 * u : 12 * u, y = bottom ? cs.y - h - 12 * u : 12 * u;
-  cw_r2d_rect(cw_rect_make(x, y, w, h), rgba(0.03f, 0.03f, 0.05f, 0.7f));
-  cw_r2d_rect(cw_rect_make(x, y, 6 * u, h), rgba(pc[0], pc[1], pc[2], 1));
+  hud_plate(x, y, w, h, u, right, bottom, pc, 1);
   if (!p->active) {
     cw_prompt_text(font, pm, i, cw_v2(x + 16 * u, y + 30 * u), bs, rgba(1, 1, 1, 0.85f), CW_ALIGN_LEFT);
     return;
@@ -570,6 +605,7 @@ static void hud_player(int i, float u, cw_vec2 cs) {
   /* health: the big number, red when low */
   bool low = p->hp < 150;
   text(hp, x + 16 * u, y + row2, 40 * u, low && (G.S.tick / 15) % 2 ? rgba(1, 0.25f, 0.2f, 1) : rgba(1, 1, 1, 1), CW_ALIGN_LEFT);
+  hud_health_bar(x + 16 * u, y + h - 15 * u, w - 32 * u, u, p->hp);
   /* keys and potions as counts beside little shapes, on the health number's middle */
   float mid = y + row2 + hm.height * 0.55f, cy = mid - km.height * 0.5f;
   float kx = x + ix, iy = mid - 12 * iu;

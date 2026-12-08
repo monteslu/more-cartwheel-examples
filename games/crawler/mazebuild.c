@@ -161,13 +161,28 @@ static t3_texture *load_png(const char *path, float repeat) {
 
 /* the tilesets' floor look: its texture's tile size (m), tint and roughness; the rock's colour */
 static const struct { float tile, tint[3], rough, rock[3]; } TS[MZ_THEMES] = {
-  { 5.0f, { 1.0f, 0.97f, 0.92f }, 0.9f, { 0.06f, 0.055f, 0.05f } },
+  { 4.0f, { 1.0f, 0.97f, 0.92f }, 0.9f, { 0.06f, 0.055f, 0.05f } },
   { 4.0f, { 0.85f, 0.95f, 0.92f }, 0.6f, { 0.035f, 0.05f, 0.05f } },
-  { 5.0f, { 1.0f, 0.92f, 0.85f }, 0.8f, { 0.05f, 0.04f, 0.035f } },
-  { 6.0f, { 1.25f, 1.35f, 1.3f }, 0.85f, { 0.035f, 0.045f, 0.04f } },
-  { 5.0f, { 0.84f, 0.8f, 0.8f }, 0.5f, { 0.07f, 0.065f, 0.06f } }, /* (a darker floor under the checker: less pastel) */
-  { 5.0f, { 1.45f, 1.15f, 1.3f }, 0.7f, { 0.04f, 0.025f, 0.035f } }, /* (the lava's base kept below the warm kinds' edges) */
+  { 4.0f, { 1.0f, 0.92f, 0.85f }, 0.8f, { 0.05f, 0.04f, 0.035f } },
+  { 8.0f, { 1.25f, 1.35f, 1.3f }, 0.85f, { 0.035f, 0.045f, 0.04f } },
+  { 4.0f, { 0.84f, 0.8f, 0.8f }, 0.5f, { 0.07f, 0.065f, 0.06f } }, /* (a darker floor under the checker: less pastel) */
+  { 8.0f, { 1.45f, 1.15f, 1.3f }, 0.7f, { 0.04f, 0.025f, 0.035f } }, /* (the lava's base kept below the warm kinds' edges) */
 };
+
+static bool solid_tile(const maze *m, int x, int y);
+/* a floor point against a wall (its plane vertex lies on the edge or corner of a wall tile): the floor's own
+ * vertices are a metre apart, so this is a soft band a metre wide along every wall's foot, the maze's lines drawn
+ * on the floor as well as by the walls (the floor is calm, so the walls need their contact shadow to read at once) */
+static bool against_wall(const maze *m, float x, float z) {
+  float fx = x / MZ_TILE + (float)m->w * 0.5f, fz = z / MZ_TILE + (float)m->h * 0.5f;
+  for (int dy = 0; dy < 2; dy++)
+    for (int dx = 0; dx < 2; dx++) {
+      float px = fx - 0.25f + 0.5f * (float)dx, pz = fz - 0.25f + 0.5f * (float)dy; /* the tiles the point touches */
+      if (solid_tile(m, (int)floorf(px), (int)floorf(pz))) return true;
+    }
+  return false;
+}
+#define WALL_BAND 0.72f /* the floor's value along a wall's foot */
 
 static void build_floor(mb_built *b, const maze *m) {
   float W = (float)m->w * MZ_TILE, H = (float)m->h * MZ_TILE;
@@ -183,8 +198,10 @@ static void build_floor(mb_built *b, const maze *m) {
   const float *acc = ACC[b->theme];
   for (int i = 0; i < pa->count; i++) { /* slow mottling in the tileset's tint, and its accent in patches */
     float x = pp[i * 3], z = pp[i * 3 + 2];
-    float k = 0.85f + 0.3f * (vnoise(x / 7, z / 7, 11 + (uint32_t)m->floor) - 0.5f) + 0.15f * (vnoise(x / 2.3f, z / 2.3f, 12) - 0.5f);
-    float a = CW_CLAMP((vnoise(x / 4.5f, z / 4.5f, 31 + (uint32_t)m->floor) - 0.5f) * 3.0f, 0.0f, 1.0f);
+    /* (quiet: the floor is the stage, never busier than what stands on it; wide, soft and a few per cent) */
+    float k = 0.95f + 0.1f * (vnoise(x / 9, z / 9, 11 + (uint32_t)m->floor) - 0.5f);
+    float a = 0.35f * CW_CLAMP((vnoise(x / 8, z / 8, 31 + (uint32_t)m->floor) - 0.5f) * 2.0f, 0.0f, 1.0f);
+    if (against_wall(m, x, z)) k *= WALL_BAND;
     for (int c = 0; c < 3; c++) col[i * 3 + c] = k * tint[c] * (1.0f + a * (acc[c] - 1.0f));
   }
   t3_geometry_set_attribute(pg, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, col, pa->count, 3));
@@ -391,6 +408,9 @@ static void build_props(mb_built *b, const maze *m) {
   }
 }
 
+#define TORCH_BAKE_H 2.6f
+#define TORCH_BAKE_E 0.85f
+#define TORCH_BAKE_R 1.4f
 static cw_node build_lights(mb_built *b, const maze *m) {
   cw_node group = cw_node_new("Node3D", "BakeLights");
   cw_node_add_child(b->node, group);
@@ -398,17 +418,21 @@ static cw_node build_lights(mb_built *b, const maze *m) {
     const mz_light *l = &m->light[i];
     cw_node n = cw_node_new("OmniLight3D", "Omni");
     cw_node_add_child(group, n);
-    float x = mz_wx(m, l->x), z = mz_wz(m, l->y);
+    float x = mz_wx(m, l->x), z = mz_wz(m, l->y), h = l->h, e = l->energy, r = l->range;
     for (int k = 0; k < m->nprop; k++) /* a torch's light sits at its flame, out from the wall */
       if (m->prop[k].kind == 1 && m->prop[k].x == l->x && m->prop[k].y == l->y) {
         static const float SX[4] = { 0, 1, 0, -1 }, SZ[4] = { -1, 0, 1, 0 };
         x += SX[m->prop[k].side & 3] * 0.6f, z += SZ[m->prop[k].side & 3] * 0.6f;
+        /* the torches light the floor in broad soft washes, not hot spots (DESIGN.md, the look: the floor is the
+         * stage): the bake takes their light from higher up, so the pool under the flame spreads and its peak falls,
+         * with the energy raised to keep the light a few metres out about as it was */
+        h = TORCH_BAKE_H, e *= TORCH_BAKE_E, r *= TORCH_BAKE_R;
         break;
       }
-    cw_node3d_set_position(n, (t3_vec3){ x, l->h, z });
+    cw_node3d_set_position(n, (t3_vec3){ x, h, z });
     cw_node_set(n, "color", cw_val_color(l->r, l->g, l->b, 1));
-    cw_node_set(n, "energy", cw_val_float(l->energy));
-    cw_node_set(n, "range", cw_val_float(l->range));
+    cw_node_set(n, "energy", cw_val_float(e));
+    cw_node_set(n, "range", cw_val_float(r));
     cw_node_set(n, "decay", cw_val_float(2));
     cw_node_set(n, "bake_direct", cw_val_bool(true));
     cw_node_set(n, "realtime", cw_val_bool(false));
@@ -479,7 +503,7 @@ bool mazebuild_lightmap(cw_tree *t, mb_built *b, const char *bake_path, const ch
   }
   /* a mid-key floor under the characters (DESIGN.md, the look): each tileset's floor brought to about the same value, so the
    * darker stone of the deep tilesets does not sink the screen */
-  static const float FLOOR_GAIN[MZ_THEMES] = { 1.35f, 1.65f, 2.6f, 1.45f, 2.0f, 2.6f };
+  static const float FLOOR_GAIN[MZ_THEMES] = { 1.35f, 1.4f, 2.2f, 1.45f, 2.0f, 2.6f };
   cw_lightmap_apply_shaded(t, b->node, b->lm, FLOOR_GAIN[CW_CLAMP(b->theme, 0, MZ_THEMES - 1)], CW_LIGHTMAP_BAKED);
   /* the scenery stands still: its light from the bake set once per instance (a little out from a wall's middle) */
   for (int v = 0; v < MB_VARIANTS; v++) {

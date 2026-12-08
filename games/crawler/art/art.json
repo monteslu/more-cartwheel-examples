@@ -7,11 +7,11 @@
   "screenshots": [
     {
       "path": "shot-1.jpg",
-      "label": "Two heroes cross a moss-grown crypt as pale shades drift in from the spawners"
+      "label": "Two heroes cross a limestone crypt, the floor scorched where a blast went off"
     },
     {
       "path": "shot-2.jpg",
-      "label": "Three heroes hold a flooded sewer chamber against bone ghouls and teal skitters"
+      "label": "Three heroes hold a sewer chamber, stains and burns marking where the last wave fell"
     },
     {
       "path": "shot-3.jpg",
@@ -19,7 +19,7 @@
     },
     {
       "path": "shot-4.jpg",
-      "label": "Two heroes deep in the abyss, ringed by ogres, hounds and cold shades"
+      "label": "Two heroes deep in the abyss, ringed by a horde edged in fire and violet"
     }
   ]
 }

@@ -63,6 +63,22 @@ time, monsters take more, food gives it back. Four classes with their own streng
   light (flickering torches, pulsing spawners); sound.
 - Lower quality presets thin particles and secondary lights; they are never darker.
 
+## The look: a calm stage, a fight that leaves its mark
+
+- The floor is the stage, never busier than what stands on it: big stones or plates of nearly one value (a few per
+  cent from stone to stone), thin crisp joints and soft, wide wear; no fine speckle and no blotches of colour
+  (tools/gen-floor-textures.mjs, the floor's vertex tint kept to a few per cent). The torches light it in broad soft
+  washes, not hot spots: the bake takes their light from 2.6 m up (mazebuild.c, TORCH_BAKE_*).
+- The maze reads at a glance: a soft dark band a metre wide runs along the foot of every wall on the floor (its
+  vertex colour), so the walls' lines are drawn on the floor as well as by the walls.
+- What happens stays: every monster that dies leaves a stain where it fell, a dark shade of its kind's colour (shades
+  and dreads pale ash); every blast, lobbed bomb, broken wall and fallen spawner a burn (fx.c, the remains: two sets
+  of floor splats, up to 1024 stains and 256 burns, the oldest fading as they fill). A cleared corridor shows where
+  the fight went. A new floor, or the floor again after the team falls, starts clean.
+- The panels are the game's frame: a dark plate with its corner cut toward the screen's middle, a thin bronze edge,
+  the player's colour down its side, and health as a bar of ten segments under its number (a segment each 150 of the
+  1500 a hero starts with; food past it shows as a gold line over the bar).
+
 ## Controls (the same as the classic arcade maze game)
 
 | Action | What it does |

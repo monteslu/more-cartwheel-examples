@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.57.0
+
+- crawler: a new look on the same game and the same overhead screen. The floor is now a calm stage under the fight:
+  each tileset's floor is new (`tools/gen-floor-textures.mjs`): big stones or plates of nearly one value with thin crisp
+  joints and soft wide wear (limestone flags in the crypt, grey-green blocks in the sewers, riveted iron plates in the
+  foundry, slate slabs in the grotto, a quiet marble checker in the cathedral, dark basalt with faintly warm cracks in
+  the abyss), each at its tileset's old mean colour; the floor's vertex tint keeps to a few per cent (no more colour
+  blotches); the torches are baked from 2.6 m up, so they light it in broad washes instead of hot spots (all 120
+  floors baked again). A soft dark band a metre wide runs along the foot of every wall, so the maze reads at a glance on
+  the quieter floor.
+- crawler: the fight leaves its mark. Every monster that dies leaves a stain where it fell, a dark shade of its kind's
+  colour (shades and dreads pale ash), and every blast, lobbed bomb, broken wall and fallen spawner a burn
+  (`tools/gen-remains.mjs`, two sets of floor splats); they stay for the rest of the floor, up to 1024 stains and 256
+  burns with the oldest fading out, and a new floor or a retry starts clean. Debug field `fx.remains`;
+  `CRAWLER_NO_REMAINS` turns them off for an A/B.
+- crawler: the player panels are framed: a dark plate with its corner cut toward the screen's middle, a thin bronze
+  edge, the player's colour down its side, and health as a bar of ten segments under its number (food past the
+  starting 1500 shows as a gold line over it). The text keeps its sizes.
+- crawler: launcher art made again (the four screenshots, the background and the title screen) from native WebGPU
+  renders of the new look; the cover keeps its close view of the heroes.
+
 ## 0.56.2
 
 - jetski: the sit-down's stern drawn in the same lines as its bow. The stern 0.56.1 lofted was a box behind the hood:

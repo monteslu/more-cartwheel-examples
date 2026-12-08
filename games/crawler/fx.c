@@ -23,6 +23,8 @@
 #include "cartwheel/input.h"
 #include "cartwheel/math.h"
 #include "cartwheel/particles.h"
+#include "cartwheel/splats.h"
+#include "cartwheel/vfs.h"
 #include "game.h"
 
 #define BIGS 6
@@ -59,6 +61,77 @@ static struct {
 } FX;
 
 int g_fx_level = 2;
+
+/* ── the remains: what a fight leaves on the floor ──────────────────────
+ * Every monster that dies leaves a stain where it fell, in a dark shade of its kind's colour; every blast leaves a burn.
+ * They stay for the rest of the floor (a retry or a new floor clears them), so a cleared corridor shows where the
+ * fight went. Drawn as two sets of SHADOW splats (one draw each, cartwheel/splats.h) with a texture of their own;
+ * the floor below is multiplied, so they darken and tint it and never glow. The oldest fade out as the set fills. */
+#define REMAINS 1024
+#define REMAINS_FADE 128
+typedef struct { float x, z, yaw, size, r, g, b, k; int born; } remain; /* r g b: the share of each channel taken, k: how much */
+static struct {
+  cw_splats *stain, *burn;
+  remain st[REMAINS], bu[REMAINS / 4];
+  int nst, nbu; /* how many were ever added (the ring writes at n % size) */
+  int floor, floor_ticks, tick;
+} RM;
+int g_remains_drawn; /* debug field fx.remains: stains and burns drawn this frame */
+
+static t3_texture *remains_tex(const char *path) {
+  size_t len = 0;
+  void *png = cw_vfs_read(path, &len);
+  t3_texture *tx = png ? t3_texture_load_memory(png, len) : NULL;
+  free(png);
+  if (!tx) { cw_error("crawler: the remains texture %s did not load", path); return NULL; }
+  tx->generate_mipmaps = true;
+  tx->min_filter = T3_LINEAR_MIPMAP_LINEAR;
+  tx->mag_filter = T3_LINEAR;
+  return tx;
+}
+static void remains_init(cw_node root) {
+  memset(&RM, 0, sizeof RM);
+  RM.stain = cw_splats_new(root, "Stains", CW_SPLATS_SHADOW, REMAINS);
+  RM.burn = cw_splats_new(root, "Burns", CW_SPLATS_SHADOW, REMAINS / 4);
+  t3_texture *a = remains_tex("fx/remains.png"), *b = remains_tex("fx/burnt.png");
+  if (a) cw_splats_set_texture(RM.stain, a), t3_release(a);
+  if (b) cw_splats_set_texture(RM.burn, b), t3_release(b);
+  RM.floor = -1;
+}
+/* a stain: the light it takes per channel (multiplied: the floor keeps 1 - k), from the kind's colour, kept dark and
+ * low in saturation (a bruise of the colour, not paint) */
+static void stain_at(float x, float z, float size, const float kc[3], float dark, uint32_t seed) {
+  remain *r = &RM.st[RM.nst++ % REMAINS];
+  float h = (float)((seed * 2654435761u) >> 8 & 0xffff) / 65536.0f;
+  r->x = x + (h - 0.5f) * 0.3f, r->z = z + (h * 7 - floorf(h * 7) - 0.5f) * 0.3f, r->yaw = h * 6.2832f;
+  r->size = size * (0.85f + 0.3f * h);
+  float t[3], m = 0;
+  for (int c = 0; c < 3; c++) t[c] = 1.0f - 0.45f * kc[c], m = CW_MAX(m, t[c]);
+  r->r = t[0] / m, r->g = t[1] / m, r->b = t[2] / m, r->k = dark;
+  r->born = RM.tick;
+}
+static void burn_at(float x, float z, float size, uint32_t seed) {
+  remain *r = &RM.bu[RM.nbu++ % (REMAINS / 4)];
+  float h = (float)((seed * 2246822519u) >> 8 & 0xffff) / 65536.0f;
+  r->x = x, r->z = z, r->yaw = h * 6.2832f, r->size = size * (0.9f + 0.2f * h);
+  r->r = 0.92f, r->g = 0.97f, r->b = 1.0f, r->k = 0.7f; /* soot: a little warm */
+  r->born = RM.tick;
+}
+static void remains_draw(const remain *a, int n, int cap, cw_splats *set) {
+  int live = CW_MIN(n, cap);
+  cw_splats_begin(set);
+  for (int i = 0; i < live; i++) {
+    int idx = n > cap ? (n + i) % cap : i; /* oldest first */
+    const remain *r = &a[idx];
+    float in = CW_MIN(1.0f, (float)(RM.tick - r->born) / 12.0f); /* spreads over a fifth of a second */
+    in = in * (2 - in);
+    float out = n > cap - REMAINS_FADE ? CW_MIN(1.0f, (float)(i + 1) / (float)REMAINS_FADE) : 1.0f; /* the oldest fade as the set fills */
+    float k = in * out;
+    cw_splats_add(set, (t3_vec3){ r->x, 0.01f, r->z }, r->size * (0.6f + 0.4f * in), r->size * (0.6f + 0.4f * in), r->yaw, 0, (t3_color){ r->r, r->g, r->b }, r->k * k);
+  }
+  cw_splats_end(set);
+  g_remains_drawn += live;
+}
 
 static cw_node pnode(cw_node parent, const char *name, const char *const *kv, int seed) {
   cw_node n = cw_node_new("GPUParticles3D", name);
@@ -339,6 +412,7 @@ void fx_init(cw_node root) {
   FX.motes_theme = -1;
   for (int i = 0; i < SHOT_LIGHTS; i++) FX.shot_light[i] = omni("ShotLight", 7.5f);
   for (int i = 0; i < LIGHTS; i++) FX.light[i] = omni("Flash", 10);
+  remains_init(FX.root);
   FX.ready = true;
 }
 
@@ -448,6 +522,9 @@ void fx_events(sim *s) {
       break;
     }
     case EV_KILL:
+      /* a body's stain (every kill, past the effects' cap: it costs one splat); shades and dreads leave pale ash */
+      if (e->a == EK_SHADE || e->a == EK_DREAD) stain_at(x, z, 1.1f, (const float[3]){ 0.2f, 0.2f, 0.2f }, 0.22f, RM.nst + 77);
+      else stain_at(x, z, e->a == EK_OGRE ? 2.6f : 1.7f, KCOL[e->a], 0.42f, RM.nst + 13);
       if (FX.frame_kills++ > (lvl >= 2 ? 24 : lvl >= 1 ? 14 : 8)) break;
       if (e->a == EK_SHADE || e->a == EK_DREAD) burst(FX.wisp, x, 0.8f, z, 0, 1, 0);
       else burst(FX.gore, x, 0.5f, z, 0, 1, 0);
@@ -455,6 +532,7 @@ void fx_events(sim *s) {
       break;
     case EV_BOOM:
       blast(x, z, e->z, e->a);
+      burn_at(x, z, e->a ? 6.0f : CW_MAX(2.2f, e->z * 1.8f), RM.nbu + 5);
       rumble_near(s, x, z, e->a ? 24.0f : 10.0f, e->a ? 1.0f : 0.4f, e->a ? 260 : 120);
       break;
     case EV_HURT:
@@ -475,6 +553,7 @@ void fx_events(sim *s) {
     case EV_SPAWNER_HIT: burst(FX.hit, x, 1.0f, z, 0, 1, 0); break;
     case EV_SPAWNER_DIE:
       blast(x, z, 3.0f, true);
+      burn_at(x, z, 4.4f, RM.nbu + 9), stain_at(x, z, 3.2f, KCOL[e->a], 0.5f, RM.nst + 3);
       for (int j = 0; j < 2; j++) burst(FX.sparkle, x, 1.0f, z, 0, 1, 0);
       flash(x, 2, z, 120, KCOL[e->a][0], KCOL[e->a][1], KCOL[e->a][2]);
       if (e->b < MAXP) rumble(e->b, 0.7f, 0.4f, 200);
@@ -489,14 +568,14 @@ void fx_events(sim *s) {
       if (e->a < MAXP) rumble(e->a, 0.2f, 0.5f, 120);
       break;
     case EV_DOOR: burst(FX.dust, x, 0.4f, z, 0, 1, 0), burst(FX.sparkle, x, 1.2f, z, 0, 1, 0), flash(x, 2, z, 50, 1, 0.8f, 0.4f); break;
-    case EV_WALL_BREAK: blast(x, z, 1.6f, false), burst(FX.dust, x, 0.5f, z, 0, 1, 0); break;
+    case EV_WALL_BREAK: burn_at(x, z, 2.6f, RM.nbu + 1), blast(x, z, 1.6f, false), burst(FX.dust, x, 0.5f, z, 0, 1, 0); break;
     case EV_TRAP: ring(x, z, 6.0f), flash(x, 2, z, 50, 1, 0.5f, 0.3f); break;
     case EV_AMBUSH: ring(x, z, 9.0f), flash(x, 2.5f, z, 120, 1, 0.3f, 0.2f), rumble_near(s, x, z, 12, 0.6f, 250); break;
     case EV_TELEPORT: burst(FX.spiral, x, 0.1f, z, 0, 1, 0), burst(FX.spiral, e->z, 0.1f, e->w, 0, 1, 0), flash(e->z, 2, e->w, 50, 0.4f, 0.8f, 1); break;
     case EV_EXIT: burst(FX.spiral, x, 0.1f, z, 0, 1, 0), flash(x, 2, z, 90, 1, 0.85f, 0.5f); break;
-    case EV_FOOD_BREAK: burst(FX.gore, x, 0.4f, z, 0, 1, 0); break;
+    case EV_FOOD_BREAK: burst(FX.gore, x, 0.4f, z, 0, 1, 0), stain_at(x, z, 0.9f, (const float[3]){ 1.0f, 0.6f, 0.3f }, 0.45f, RM.nst + 31); break;
     case EV_POTION_BREAK: ring(x, z, 5), burst(FX.wisp, x, 0.6f, z, 0, 1, 0), flash(x, 1.5f, z, 60, 0.4f, 0.6f, 1); break;
-    case EV_LOB_LAND: blast(x, z, 1.2f, false); break;
+    case EV_LOB_LAND: blast(x, z, 1.2f, false), burn_at(x, z, 1.8f, RM.nbu + 2); break;
     case EV_CLOUD: burst(FX.gore, x, 0.5f, z, 0, 1, 0); break;
     case EV_DRAIN: burst(FX.wisp, e->z, 1.0f, e->w, x - e->z, 0.5f, z - e->w); if (e->a < MAXP) rumble(e->a, 0.3f, 0.3f, 250); break;
     case EV_SHATTER: burst(FX.frost, x, 0.9f, z, 0, 1, 0); break;
@@ -517,6 +596,15 @@ void fx_tick(const sim *s, float time) {
   if (!FX.ready) return;
   FX.tick++;
   (void)time;
+  RM.tick++;
+  if (s->floor != RM.floor || s->floor_ticks < RM.floor_ticks) RM.nst = RM.nbu = 0, RM.floor = s->floor; /* a new floor or a retry */
+  RM.floor_ticks = s->floor_ticks;
+  g_remains_drawn = 0;
+  static int no_remains = -1; /* CRAWLER_NO_REMAINS (development): none drawn, for the A/B */
+  if (no_remains < 0) no_remains = getenv("CRAWLER_NO_REMAINS") != NULL;
+  if (no_remains) RM.nst = RM.nbu = 0;
+  remains_draw(RM.st, RM.nst, REMAINS, RM.stain);
+  remains_draw(RM.bu, RM.nbu, REMAINS / 4, RM.burn);
   int nl = 0, lvl = g_fx_level;
   { /* the air over the screen, in the tileset's colour: crypt dust, sewer spores, foundry embers, grotto glow-spores,
      * cathedral motes in the light, abyss ash */

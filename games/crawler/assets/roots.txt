@@ -86,9 +86,11 @@ grade/crypt.cube
 grade/foundry.cube
 grade/grotto.cube
 grade/sewer.cube
+fx/burnt.png
 fx/fire.png
 fx/fire_mv.png
 fx/haze.png
+fx/remains.png
 fx/scorch.png
 fx/smoke.png
 fx/smoke_mv.png
