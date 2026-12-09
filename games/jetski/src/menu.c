@@ -7,16 +7,19 @@
 #include "cartwheel/debug.h"
 #include "cartwheel/input.h"
 #include "cartwheel/prompt.h"
+#include "cartwheel/quality.h"
 #include "cartwheel/quality_menu.h"
 #include "cartwheel/render2d.h"
 #include "cartwheel/shell.h"
 #include "game.h"
 
 enum { P_NONE, P_MAIN, P_CONTROLS, P_AUDIO, P_GRAPHICS, P_PAUSE, P_RESULTS, P_FORECAST, P_PODIUM };
-typedef struct save_data { int32_t magic, level, difficulty, music, sfx, mode; float best[LEVELS]; int32_t craft, unlocked, weather; int32_t stunt_best[LEVELS]; int32_t rider, assist, radio, players; } save_data;
+typedef struct save_data { int32_t magic, level, difficulty, music, sfx, mode; float best[LEVELS]; int32_t craft, unlocked, weather; int32_t stunt_best[LEVELS]; int32_t rider, assist, radio, players; int32_t gfx_checked; } save_data;
 _Static_assert(sizeof(save_data) <= 128, "the save region in cw_shell_desc");
 #define SAVE_MAGIC 0x4a534b32
 static int page = P_MAIN, row, last_state = -1;
+static uint64_t graphics_opened = UINT64_MAX; /* the frame the Graphics page opened in */
+int g_gfx_open_press; /* sw gfx_open_press 1: the old page, driven in the frame that opened it (a gate's control) */
 /* the championship: every course in turn, points by place. A rider thrown out scores nothing */
 static const int POINTS[RACERS] = { 10, 6, 4, 3, 2, 1 };
 static int cup_points[RACERS], cup_race, new_best;
@@ -45,6 +48,7 @@ static void store(void) {
   memcpy(s->best, best, sizeof best);
   s->unlocked = unlocked, s->weather = weather_sel;
   memcpy(s->stunt_best, stunt_best, sizeof stunt_best);
+  s->gfx_checked = 1;
   cw_shell_save_commit();
 }
 static void apply_audio(void) {
@@ -76,6 +80,17 @@ void menu_init(void) {
     memcpy(best, s->best, sizeof best);
     unlocked = s->unlocked, weather_sel = s->weather >= -1 && s->weather < WX_N ? s->weather : -1;
     memcpy(stunt_best, s->stunt_best, sizeof stunt_best);
+    /* jetski 0.58.2 and older could save Ultra the player never picked: on a slow machine (two ticks a frame) the press
+     * that opened the Graphics page also moved High to Ultra (menu_tick below no longer drives the page in the frame
+     * that opened it). A save from then that holds Ultra goes to Auto, the default, once, keeping its Resolution. */
+    if (!s->gfx_checked) {
+      uint32_t w = cw_quality_saved();
+      if ((w & 7) == 7 && (w >> 3 & 7) == CW_QUALITY_ULTRA) {
+        cw_quality_restore(7u | 5u << 3 | (w & (7u << 6 | 1u << 30))); /* a v2 Auto word at the top rung */
+        cw_info("jetski: a saved Ultra from before the Graphics page fix: now %s", cw_quality_label());
+      }
+      store();
+    }
   }
   apply_audio();
 }
@@ -214,8 +229,14 @@ void menu_tick(float dt) {
     return;
   }
   if (page == P_GRAPHICS) {
+    /* not in the frame that opened it: the page reads the frame's raw presses, and a slow frame runs a second tick
+     * whose update took the press that opened it as accept (High became Ultra on weak machines) */
+    if (cw_frame_index() == graphics_opened && !g_gfx_open_press) return;
     cw_quality_menu_update();
-    if (!cw_quality_menu_is_open()) back_up(10, 0);
+    if (!cw_quality_menu_is_open()) {
+      back_up(10, 0);
+      if (cw_quality_menu_changed()) store(); /* the graphics choice in the shell's save, for the next run */
+    }
     return;
   }
   bool up = cw_action_just_pressed(0, a_up), down = cw_action_just_pressed(0, a_down), left = cw_action_just_pressed(0, a_left), right = cw_action_just_pressed(0, a_right);
@@ -248,7 +269,7 @@ void menu_tick(float dt) {
       if (row == 0) begin();
       else if (row == 8) open_page(P_CONTROLS);
       else if (row == 9) open_page(P_AUDIO);
-      else if (row == 10) { page = P_GRAPHICS; cw_quality_menu_open(); }
+      else if (row == 10) { page = P_GRAPHICS; cw_quality_menu_open(); graphics_opened = cw_frame_index(); }
     }
     break;
   case P_CONTROLS:

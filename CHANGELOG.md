@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.59.0
+
+- jetski: the graphics start on Auto: from High, the level this machine carries (a slow machine is down to its level
+  within a couple of seconds of the attract race), unless the player picked a quality, which is kept. The green light's
+  log line says the level and that Auto chose it ("graphics Medium (Auto)").
+- jetski: opening the Graphics page no longer changes the quality. On a machine under 60 frames a second the game runs
+  two ticks a frame, and the second tick's page took the press that opened it as accept, moving High to Ultra and saving
+  it, so a weak machine drew Ultra from then on. The page now waits for the next frame. A save from before this
+  that holds Ultra goes to Auto once (it cannot tell a pick from the slip), keeping its Resolution; a pick made after it
+  is kept. A quality picked on the Graphics page is saved when the page closes. Gate `jetski-graphics-open` (control:
+  `sw gfx_open_press 1` moves High to Ultra).
+
 ## 0.58.2
 
 - crawler: shots leave the weapon, not the feet. With the figures leaning north, a shot drawn straight above its spot

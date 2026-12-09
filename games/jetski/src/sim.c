@@ -1212,7 +1212,7 @@ void sim_tick(float dt) {
       /* held through the count past the gauge's red: the pump cavitates and the craft bogs for a moment. Let go and press again to clear it */
       else if (g_rev_bog && h->in.throttle > 0.5f && ra < -REV_OVER && !seat_driven()) { h->bog_t = BOG_TIME; if (!p) G.bog = 1; ev_push(EV_BOG, 0, h->x, h->z); } }
     g_ev_seat = 0;
-    cw_log(CW_LOG_INFO, "jetski: course %s, green light, graphics %s", DEF->name, cw_quality_name(cw_quality_get()));
+    cw_log(CW_LOG_INFO, "jetski: course %s, green light, graphics %s%s", DEF->name, cw_quality_name(cw_quality_get()), cw_quality_is_auto() ? " (Auto)" : "");
   }
   for (int i = 0; i < RACERS; i++) {
     craft *c = &G.c[i];

@@ -10,6 +10,7 @@
 #include "cartwheel/input.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/platform.h"
+#include "cartwheel/quality.h"
 #include "cartwheel/project.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/render2d.h"
@@ -256,6 +257,7 @@ static void cmd_switch(int argc, const char **argv, cw_reply *r) {
     else if (!strcmp(argv[1], "turbo_on")) g_turbo_on = (int)v;
     else if (!strcmp(argv[1], "rev_bog")) g_rev_bog = (int)v;
     else if (!strcmp(argv[1], "steer_curve")) g_steer_curve = (int)v;
+    else if (!strcmp(argv[1], "gfx_open_press")) { extern int g_gfx_open_press; g_gfx_open_press = (int)v; } /* 1: the Graphics page reads the press that opened it (tests/jetski-graphics-open.mjs control) */
     else if (!strcmp(argv[1], "deep")) { extern int g_deep; g_deep = (int)v; }
     else if (!strcmp(argv[1], "sit_lift")) { extern int g_sit_lift; g_sit_lift = (int)v; }
     else if (!strcmp(argv[1], "wl_part")) { extern int g_wl_part; g_wl_part = (int)v; }
@@ -481,6 +483,9 @@ static void init(void *user) {
   audio_init();
   radio_init();
   menu_init();
+  /* the graphics start on Auto: the level this machine carries, from High down (the player's saved choice, which the
+   * shell restored, wins); render measures it */
+  cw_quality_auto(true, 0);
 #ifdef JETSKI_AUTOPILOT
   menu_off();
   { const char *lv = getenv("JETSKI_LEVEL"); if (lv) menu_course(atoi(lv)); } /* the gates' run on another course */
@@ -867,6 +872,12 @@ static void prompts_as_pad(bool in_play) {
 
 static void render(void *user, double alpha) {
   (void)user;
+  { /* Auto's measure: every frame but a loading phase's (the attract race behind the menus is the same scene as a race) */
+    int done = 0, total = 0;
+    cw_load_stage st;
+    cw_loading_get(&done, &total, &st);
+    cw_quality_auto_measure(!(total > 0 && done < total));
+  }
   prompts_as_pad(cw_shell_screen_now() == CW_SHELL_PLAY || cw_shell_screen_now() == CW_SHELL_PAGE);
   frame_log();
   double t1 = cw_time();
