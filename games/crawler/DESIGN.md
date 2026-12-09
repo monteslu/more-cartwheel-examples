@@ -11,11 +11,11 @@ time, monsters take more, food gives it back. Four classes with their own streng
   players, tilted 15 degrees from straight down toward the south, through a long lens (a 14 degree field of view from
   about 98 m: close to orthographic, so walls do not lean or splay toward the edges). Walls show a thin strip of their
   south face.
-- Everything that stands up (heroes, monsters, upright pickups, spawners) leans 40 degrees back toward the camera from
-  its feet, in its own instance matrix: the classic three-quarter cheat. The lean is 25 degrees past the tilt, so a
-  character stands up on screen and shows its front and its height (a spore is a rounded body, not a disc; a hero shows
-  chest, shield and legs) while the maze keeps its overhead read. The maze, the rings and the shadows on the floor never
-  lean; hits are on the floor plane; a 1.2 m wall at 15 degrees hides at most 0.3 m of floor behind it.
+- Everything that stands up (heroes, monsters, upright pickups, spawners) leans 40 degrees north, away from the camera,
+  from its feet, in its own instance matrix: the classic three-quarter cheat. Each figure stands up the screen head
+  first and shows its front and height (a hero shows chest, shield and legs; a spore is a rounded body, not a disc)
+  while the maze keeps its overhead read. The maze, the rings and the shadows on the floor never lean; hits are on the
+  floor plane; a 1.2 m wall at 15 degrees hides at most 0.3 m of floor behind it.
 - Heroes, shots and pickups are drawn pulled a few metres toward the camera along their own line of sight (the same
   place on screen, a hair larger), so no monster and no wall is ever drawn over them; their rings and shadows stay on
   the floor.
@@ -23,9 +23,9 @@ time, monsters take more, food gives it back. Four classes with their own streng
   (the lean cancels the tilt either way), the walls show more south face and hide up to 0.44 m of floor behind them,
   and the screen holds about the same rows (12.7 tiles of floor against 12.4, less the taller wall faces). The tilt
   stays 15.
-- Leans of 15 (matching the tilt, so a character is seen as from straight above), 25, 35 and 45 were compared on the
-  same frames: 25 reads like 15; from 35 up the heroes and monsters stand; at 45 the crowd is a little taller and every
-  monster still reads on its own. The lean is 40.
+- Leans were compared on the same frames. Toward the camera, 15 (matching the tilt) shows a character as from straight
+  above, and more than that tips its head down the screen. Away from it, 20, 30 and 40 north all stand the figures up
+  head first; at 40 the figures stand tallest and every monster in a crowd still reads on its own. The lean is 40 north.
 - One fixed zoom: 12 tiles of 2 m top to bottom and 21.3 across at 16:9 (the reference showed 13 x 14 tiles on the
   Genesis and 16 x 11 on the NES). The zoom never changes.
 - The view scrolls smoothly with the group: it follows the middle of the living players, catching up over about

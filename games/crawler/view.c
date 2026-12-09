@@ -110,10 +110,11 @@ static t3_material *mat_emissive(float r, float g, float b, float k) {
   return m;
 }
 /* the view's angle (DESIGN.md): the camera tilts g_tilt degrees from straight down toward the south, and everything that
- * stands up (characters, monsters, upright pickups, spawners) leans g_lean degrees back toward the camera from its
- * feet: the classic three-quarter cheat. The lean is past the tilt, so they stand up on screen and show their fronts.
- * The maze, the floor's rings and shadows never lean. Both are debug fields (dev.tilt, dev.lean) for comparison runs. */
-float g_tilt = 15.0f, g_lean = 40.0f;
+ * stands up (characters, monsters, upright pickups, spawners) leans g_lean degrees from its feet about the east-west
+ * axis, positive toward the camera (south). It leans -40, away from the camera to the north: the classic three-quarter
+ * cheat, so it stands up the screen head first and shows its front. The maze, the floor's rings and shadows never lean.
+ * Both are debug fields (dev.tilt, dev.lean) for comparison runs. */
+float g_tilt = 15.0f, g_lean = -40.0f;
 bool g_old_descent; /* CRAWLER_OLD_DESCENT: the cut to black with the heroes standing still (the descent's A/B) */
 int g_descents; /* frames a hero was drawn going down the stair (debug view.descent) */
 bool g_hide_rings; /* key-art captures (the autopilot builds): no team rings */
