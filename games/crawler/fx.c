@@ -164,7 +164,12 @@ static cw_node bnode(const char *name, const char *const *kv, int seed, int slot
   cw_node3d_set_position(n, (t3_vec3){ 0, 0, 0 });
   return n;
 }
-static void burst(cw_node n, float x, float y, float z, float dx, float dy, float dz) { cw_particles_burst(n, (t3_vec3){ x, y, z }, (t3_vec3){ dx, dy, dz }); }
+/* a burst y metres up starts where the leaning figures draw that height (view_leaned): a hit, a swing or a muzzle
+ * spark shows at the weapon and the body, not at the feet; its upward push leans the same way */
+static void burst(cw_node n, float x, float y, float z, float dx, float dy, float dz) {
+  t3_vec3 p = view_leaned(x, y, z), up = view_leaned(0, dy, 0);
+  cw_particles_burst(n, p, (t3_vec3){ dx, up.y, dz + up.z });
+}
 
 /* ── the parts ──────────────────────────────────────────────────────── */
 
@@ -629,7 +634,7 @@ void fx_tick(const sim *s, float time) {
       continue;
     }
     FX.ribbon_age[i] = b->age;
-    cw_node3d_set_position(FX.ribbon[i], (t3_vec3){ b->x, 1.0f, b->y });
+    cw_node3d_set_position(FX.ribbon[i], view_leaned(b->x, 1.0f, b->y));
   }
   for (int j = 0; j < MAXB && g_ribbons; j++) {
     const bullet *b = &s->b[j];
@@ -640,7 +645,7 @@ void fx_tick(const sim *s, float time) {
     for (int i = 0; i < RIBBONS; i++) {
       if (FX.ribbon_b[i] >= 0 || FX.ribbon_fade[i] > 0) continue;
       FX.ribbon_b[i] = j, FX.ribbon_age[i] = b->age;
-      cw_node3d_set_position(FX.ribbon[i], (t3_vec3){ b->x, 1.0f, b->y });
+      cw_node3d_set_position(FX.ribbon[i], view_leaned(b->x, 1.0f, b->y));
       cw_node3d_snapshot(FX.ribbon[i]);
       cw_node_set(FX.ribbon[i], "visible", cw_val_bool(true));
       cw_node_set(FX.ribbon[i], "emitting", cw_val_bool(true));

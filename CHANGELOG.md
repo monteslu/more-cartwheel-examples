@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.58.2
+
+- crawler: shots leave the weapon, not the feet. With the figures leaning north, a shot drawn straight above its spot
+  on the floor sat at the leaning hero's knees; shots, the thrown axes' and hammers' ribbons, hit and swing bursts and
+  the ember charm now take the same lean (`view_leaned`), so they start at the weapon's height from every facing. Their
+  shadows and lights stay on the floor below them.
+
 ## 0.58.1
 
 - crawler: everything that stands (heroes, monsters, upright pickups, spawners) leans 40 degrees north, away from the

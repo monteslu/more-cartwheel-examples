@@ -191,6 +191,9 @@ view_stats view_get_stats(void);
 t3_color view_light_at(float x, float z); /* the bake's light on a thing standing there (a colour multiplier) */
 extern float g_cam_dist;
 extern float g_tilt, g_lean; /* the view's tilt and the standing things' lean, degrees (view.c) */
+/* a point h metres up something standing at (x, z), carried with its lean: where its hands, its chest or its weapon
+ * draws. Shots, their bursts and the embers start here, so they leave the weapon and not the feet. */
+t3_vec3 view_leaned(float x, float h, float z);
 extern float g_rim_k; /* the brightness of the crowd's kind-coloured edges (view.c) */
 extern bool g_hide_rings; /* key-art captures: no team rings (view.c) */
 /* fx.c */

@@ -123,6 +123,10 @@ static t3_quat lean_q(float yaw) {
   t3_quat qx = { cw_sin(l * 0.5f), 0, 0, cw_cos(l * 0.5f) }, qy = { 0, cw_sin(yaw * 0.5f), 0, cw_cos(yaw * 0.5f) };
   return t3_quat_multiply(qx, qy);
 }
+t3_vec3 view_leaned(float x, float h, float z) {
+  float l = g_lean * 3.14159265f / 180.0f;
+  return (t3_vec3){ x, h * cw_cos(l), z + h * cw_sin(l) };
+}
 /* a point moved d metres along its line of sight toward the camera: it draws in the same place on screen (a hair
  * larger) but in front of everything less than d above the floor around it. Heroes, shots and pickups come this way, so
  * no crowd and no wall hides them; their shadows and rings stay on the floor. */
@@ -937,10 +941,10 @@ static void sync_shots(const sim *s, float time) {
       t3_quat qy = { 0, cw_sin(yaw * 0.5f), 0, cw_cos(yaw * 0.5f) };
       float a = (float)b->age * 0.55f;
       t3_quat qx = { cw_sin(a * 0.5f), 0, 0, cw_cos(a * 0.5f) };
-      t3_vec3 q = pull(b->x, y, b->y, PULL_SHOT);
+      t3_vec3 e = view_leaned(b->x, y, b->y), q = pull(e.x, e.y, e.z, PULL_SHOT);
       put_q(im, n[b->kind], q.x, q.y, q.z, t3_quat_multiply(qy, qx), 1.0f);
     } else {
-      t3_vec3 q = pull(b->x, y, b->y, PULL_SHOT);
+      t3_vec3 e = view_leaned(b->x, y, b->y), q = pull(e.x, e.y, e.z, PULL_SHOT);
       put(im, n[b->kind], q.x, q.y, q.z, yaw, b->kind == SK_FIRE ? 1.0f + 0.15f * cw_sin(time * 30.0f + (float)j) : 1.0f);
     }
     t3_instanced_mesh_set_color_at(im, n[b->kind], (t3_color){ 1, 1, 1 });
@@ -956,7 +960,8 @@ static void sync_shots(const sim *s, float time) {
     if (!p->active || p->down || p->charm[CH_EMBERS] <= 0) continue;
     for (int k = 0; k < 2; k++) {
       float a = p->ember_a + (float)k * 3.1416f;
-      put(V.embers, ne++, p->x + cw_cos(a) * 1.8f, 1.0f, p->y + cw_sin(a) * 1.8f, 0, 1.0f + 0.2f * cw_sin(time * 20 + (float)k));
+      t3_vec3 e = view_leaned(p->x + cw_cos(a) * 1.8f, 1.0f, p->y + cw_sin(a) * 1.8f);
+      put(V.embers, ne++, e.x, e.y, e.z, 0, 1.0f + 0.2f * cw_sin(time * 20 + (float)k));
     }
   }
   done(V.embers, ne);
