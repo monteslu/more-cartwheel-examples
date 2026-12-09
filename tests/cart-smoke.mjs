@@ -78,7 +78,8 @@ for (const game of games.length ? games : ALL) {
   let frames = FRAMES, { problems, pic, out } = run(cart, shot, frames);
   // a game still on its loading screen at FRAMES (since engine v0.49 the shader warm-up shows as a bar over several
   // frames, and a software GPU is slow): when the picture is the only problem, one longer run; a blank game stays blank
-  if (problems.length === 1 && pic && pic.n < 1000) {
+  // (a game whose start is spread over many warm-up steps may not have reached its first 3D frame at all by then)
+  if (pic && pic.n < 1000 && problems.every((p) => /^picture has only|^did not start its WebGPU pipeline/.test(p))) {
     frames = FRAMES * 5;
     ({ problems, pic, out } = run(cart, shot, frames));
     if (!problems.length) console.log(`${game}: still loading at ${FRAMES} frames, so ran ${frames}`);

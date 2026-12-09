@@ -6,7 +6,6 @@
 #include <time.h>
 
 #include "cartwheel/csg.h"
-#include "cartwheel/jobs.h"
 #include "cartwheel/profile.h"
 #include "game.h"
 #include "crowd.h"
@@ -946,15 +945,13 @@ static void arena_release_mesh(t3_mesh *mesh) {
 }
 
 /* The build in stages (arena_build_step), so a load draws its screen between them: the level's pieces, the coplanar
- * separation and the navmesh (both on a background job, polled), one material's texture set a band of rows a call, one
- * mesh, the extras, the pickups. The same work in the same order as before; arena_build runs every stage in one call */
+ * separation a phase a call, one material's texture set a band of rows a call, one mesh, the extras, the pickups, the
+ * navmesh. The same work in the same order as before; arena_build runs every stage in one call */
 static struct {
   int stage, k;
-  bool bg;      /* the background job runs the separation and the navmesh (a stepped load); inline otherwise */
-  cw_job *job;
   cw_nav_geom geom;
   cw_nav_config nc;
-  int sep_on;
+  int sep_on, pass, moved, left;
   double sep_ms;
 } AB;
 
@@ -991,18 +988,23 @@ static void ab_head(int id, cw_node world_root) {
   AB.sep_on = tune("separate", 1) > 0.5f;
 }
 
-static void ab_separate(void *ctx) {
-  (void)ctx;
-  { /* faces laid flush on others (decks, trims, wall boxes sharing a face) 5 mm proud: no surface fights another for the depth test */
+/* faces laid flush on others (decks, trims, wall boxes sharing a face) 5 mm proud: no surface fights another for the depth
+ * test. ARENA_T_separate=0 (autopilot): left as built, the flash sweep's control. Up to three passes (slivers a pass
+ * missed), a phase of one a call; true when done */
+static bool ab_separate_step(void) {
+  CW_PROFILE_SCOPE("arena.separate");
+  if (AB.pass < 3 && (AB.pass == 0 || AB.left) && AB.sep_on) {
     clock_t t0 = clock();
-    int left = 0, moved = 0;
-    /* ARENA_T_separate=0 (autopilot): left as built, the flash sweep's control */
-    for (int pass = 0; pass < 3 && (pass == 0 || left) && AB.sep_on; pass++) moved += mb_separate_coplanar(MB, K_KINDS, 0.005f, &left); /* (slivers a pass missed) */
-    AB.sep_ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC;
-    A.coplanar_moved = moved, A.coplanar_left = left;
+    int moved = 0;
+    bool done = mb_separate_coplanar_step(MB, K_KINDS, 0.005f, &AB.left, &moved);
+    AB.sep_ms += (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC;
+    if (done) AB.moved += moved, AB.pass++;
+    return false;
   }
+  A.coplanar_moved = AB.moved, A.coplanar_left = AB.left;
+  return true;
 }
-static void ab_separate_log(void) { /* (on the main thread) */
+static void ab_separate_log(void) {
   int id = A.id, moved = A.coplanar_moved, left = A.coplanar_left;
   cw_info("arena %s: %d vertices moved off shared planes in %.1f ms, %d pairs left", ARENA_INFO[id].name, moved, AB.sep_ms, left);
   if (left) cw_warn("arena %s: %d faces still share a plane after separating", ARENA_INFO[id].name, left);
@@ -1172,8 +1174,8 @@ static void ab_items(void) {
   }
 }
 
-static void ab_nav(void *ctx) {
-  (void)ctx;
+static void ab_nav(void) {
+  CW_PROFILE_SCOPE("arena.nav");
   A.nav = cw_navmesh_build(&AB.nc, &AB.geom);
 }
 
@@ -1226,23 +1228,17 @@ static void ab_nav_done(void) {
           st.build_ms, A.nav_links_connected, A.nav_links);
 }
 
-/* a stage (or a slice of one) a call; true when the arena is built. bg: the separation and the navmesh on a background job */
-bool arena_build_step(int id, cw_node world_root, bool bg) {
-  enum { S_HEAD, S_SEP, S_SEP_WAIT, S_TEX, S_MESH, S_EXTRAS, S_ITEMS, S_NAV, S_NAV_WAIT };
+/* a stage (or a slice of one) a call; true when the arena is built */
+bool arena_build_step(int id, cw_node world_root) {
+  enum { S_HEAD, S_SEP, S_TEX, S_MESH, S_EXTRAS, S_ITEMS, S_NAV_GEOM, S_NAV };
   switch (AB.stage) {
     case S_HEAD:
-      AB.bg = bg;
       ab_head(id, world_root);
+      AB.pass = AB.moved = AB.left = 0, AB.sep_ms = 0;
       AB.stage = S_SEP;
       return false;
     case S_SEP:
-      if (AB.bg) AB.job = cw_job_background(ab_separate, NULL);
-      else ab_separate(NULL);
-      AB.stage = S_SEP_WAIT;
-      return false;
-    case S_SEP_WAIT:
-      if (AB.job && !cw_job_done(AB.job)) return false;
-      AB.job = NULL;
+      if (!ab_separate_step()) return false;
       ab_separate_log();
       AB.k = 0;
       AB.stage = S_TEX;
@@ -1262,17 +1258,14 @@ bool arena_build_step(int id, cw_node world_root, bool bg) {
       return false;
     case S_ITEMS:
       ab_items();
+      AB.stage = S_NAV_GEOM;
+      return false;
+    case S_NAV_GEOM:
+      ab_nav_geom();
       AB.stage = S_NAV;
       return false;
     case S_NAV:
-      ab_nav_geom();
-      if (AB.bg) AB.job = cw_job_background(ab_nav, NULL);
-      else ab_nav(NULL);
-      AB.stage = S_NAV_WAIT;
-      return false;
-    case S_NAV_WAIT:
-      if (AB.job && !cw_job_done(AB.job)) return false;
-      AB.job = NULL;
+      ab_nav();
       ab_nav_done();
       AB.stage = S_HEAD;
       return true;
@@ -1282,7 +1275,7 @@ bool arena_build_step(int id, cw_node world_root, bool bg) {
 
 /* the build in one call */
 void arena_build(int id, cw_node world_root) {
-  while (!arena_build_step(id, world_root, false)) {}
+  while (!arena_build_step(id, world_root)) {}
 }
 
 void arena_gi_quality(void) {
@@ -2016,4 +2009,3 @@ static void skyline(int id) {
   arena_release_mesh(mesh);
 }
 
-bool arena_build_waiting(void) { return AB.job && !cw_job_done(AB.job); }

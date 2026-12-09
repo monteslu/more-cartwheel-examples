@@ -835,77 +835,119 @@ static int cop_rank_cmp(const void *pa, const void *pb, void *ctx) {
 static const cop_tri *cop_sort_T;
 static int cop_rank_cmp_q(const void *pa, const void *pb) { return cop_rank_cmp(pa, pb, (void *)cop_sort_T); }
 
-int mb_separate_coplanar(mesh_build *bs, int nb, float eps, int *left) {
+/* One pass in phases (mb_separate_coplanar_step, a phase a call, so a load draws its screen between them): the faces
+ * collected, the overlapping pairs found, the layers, the moves, the same search over the moved faces. The same work in
+ * the same order as one call */
+static struct {
+  int phase, n, np, moved;
   cop_tri *T;
-  int n = cop_collect(bs, nb, &T);
-  float(*box)[4] = malloc(sizeof *box * (size_t)(n ? n : 1));
-  int *layer = calloc((size_t)(n ? n : 1), sizeof *layer), *ord = malloc(sizeof *ord * (size_t)(n ? n : 1)),
-      *rank = malloc(sizeof *rank * (size_t)(n ? n : 1));
-  if (!box || !layer || !ord || !rank) abort();
+  float (*box)[4];
+  int *layer, *ord, *rank;
   cop_pair *P;
-  int np = cop_find_pairs(T, n, box, &P);
-  /* layers, bigger faces first: a face one past the highest layer of the bigger faces it overlaps */
-  for (int i = 0; i < n; i++) ord[i] = i;
-  cop_sort_T = T;
-  qsort(ord, (size_t)n, sizeof *ord, cop_rank_cmp_q);
-  for (int i = 0; i < n; i++) rank[ord[i]] = i;
-  /* pairs by the smaller face's rank: every bigger face's layer is known when the smaller one is reached */
-  for (int i = 0; i < np; i++) P[i].small = rank[P[i].small], P[i].big = rank[P[i].big];
-  qsort(P, (size_t)np, sizeof *P, cop_pair_cmp);
-  for (int i = 0; i < np; i++) {
-    int s = ord[P[i].small], b = ord[P[i].big];
-    if (layer[b] + 1 > layer[s]) layer[s] = layer[b] + 1;
-  }
-  /* move each layered face out along its own normal; a vertex it shares with a face of another layer is copied first */
-  int moved = 0;
-  float *at[64] = { 0 };
-  for (int k = 0; k < nb && k < 64; k++)
-    if (bs[k].nv) {
-      at[k] = malloc(sizeof(float) * (size_t)bs[k].nv);
-      if (!at[k]) abort();
-      for (int v = 0; v < bs[k].nv; v++) at[k][v] = -1;
+} SP;
+bool mb_separate_coplanar_step(mesh_build *bs, int nb, float eps, int *left, int *moved_out) {
+  switch (SP.phase) {
+    case 0: { /* the faces */
+      SP.n = cop_collect(bs, nb, &SP.T);
+      int n = SP.n;
+      SP.box = malloc(sizeof *SP.box * (size_t)(n ? n : 1));
+      SP.layer = calloc((size_t)(n ? n : 1), sizeof *SP.layer), SP.ord = malloc(sizeof *SP.ord * (size_t)(n ? n : 1)),
+      SP.rank = malloc(sizeof *SP.rank * (size_t)(n ? n : 1));
+      if (!SP.box || !SP.layer || !SP.ord || !SP.rank) abort();
+      SP.phase = 1;
+      return false;
     }
-  for (int i = 0; i < n; i++) { /* the faces that stay claim their vertices at 0 */
-    if (layer[i] || T[i].b >= 64) continue;
-    for (int v = 0; v < 3; v++) at[T[i].b][bs[T[i].b].idx[T[i].t * 3 + v]] = 0;
-  }
-  for (int r = 0; r < n; r++) {
-    int i = ord[r];
-    if (!layer[i] || T[i].b >= 64) continue;
-    mesh_build *b = &bs[T[i].b];
-    float push = (float)layer[i] * eps;
-    for (int v = 0; v < 3; v++) {
-      uint32_t *ix = &b->idx[T[i].t * 3 + v];
-      float have = at[T[i].b][*ix];
-      if (have == push) continue;
-      if (have >= 0) { /* shared with a face at another depth: a copy of its own */
-        const float *Pp = b->pos + 3 * *ix, *Nn = b->nor + 3 * *ix, *U = b->uv + 2 * *ix, *Cc = b->col + 3 * *ix;
-        float p3[3] = { Pp[0], Pp[1], Pp[2] }, n3[3] = { Nn[0], Nn[1], Nn[2] }, u2[2] = { U[0], U[1] }, c3[3] = { Cc[0], Cc[1], Cc[2] };
-        int nv = mb_vert(b, (t3_vec3){ p3[0] - T[i].n[0] * have, p3[1] - T[i].n[1] * have, p3[2] - T[i].n[2] * have },
-                         (t3_vec3){ n3[0], n3[1], n3[2] }, u2[0], u2[1]);
-        float *C2 = b->col + 3 * nv;
-        C2[0] = c3[0], C2[1] = c3[1], C2[2] = c3[2];
-        at[T[i].b] = realloc(at[T[i].b], sizeof(float) * (size_t)b->cap_v);
-        if (!at[T[i].b]) abort();
-        at[T[i].b][nv] = 0;
-        ix = &b->idx[T[i].t * 3 + v]; /* (mb_vert may move the arrays, not idx) */
-        *ix = (uint32_t)nv;
+    case 1: /* the pairs */
+      SP.np = cop_find_pairs(SP.T, SP.n, SP.box, &SP.P);
+      SP.phase = 2;
+      return false;
+    case 2: { /* layers, bigger faces first: a face one past the highest layer of the bigger faces it overlaps */
+      cop_tri *T = SP.T;
+      int n = SP.n, np = SP.np, *layer = SP.layer, *ord = SP.ord, *rank = SP.rank;
+      cop_pair *P = SP.P;
+      for (int i = 0; i < n; i++) ord[i] = i;
+      cop_sort_T = T;
+      qsort(ord, (size_t)n, sizeof *ord, cop_rank_cmp_q);
+      for (int i = 0; i < n; i++) rank[ord[i]] = i;
+      /* pairs by the smaller face's rank: every bigger face's layer is known when the smaller one is reached */
+      for (int i = 0; i < np; i++) P[i].small = rank[P[i].small], P[i].big = rank[P[i].big];
+      qsort(P, (size_t)np, sizeof *P, cop_pair_cmp);
+      for (int i = 0; i < np; i++) {
+        int sm = ord[P[i].small], b = ord[P[i].big];
+        if (layer[b] + 1 > layer[sm]) layer[sm] = layer[b] + 1;
       }
-      float *Pv = b->pos + 3 * *ix;
-      Pv[0] += T[i].n[0] * push, Pv[1] += T[i].n[1] * push, Pv[2] += T[i].n[2] * push;
-      at[T[i].b][*ix] = push;
-      moved++;
+      SP.phase = 3;
+      return false;
     }
+    case 3: { /* move each layered face out along its own normal; a vertex it shares with a face of another layer is copied first */
+      cop_tri *T = SP.T;
+      int n = SP.n, *layer = SP.layer, *ord = SP.ord;
+      int moved = 0;
+      float *at[64] = { 0 };
+      for (int k = 0; k < nb && k < 64; k++)
+        if (bs[k].nv) {
+          at[k] = malloc(sizeof(float) * (size_t)bs[k].nv);
+          if (!at[k]) abort();
+          for (int v = 0; v < bs[k].nv; v++) at[k][v] = -1;
+        }
+      for (int i = 0; i < n; i++) { /* the faces that stay claim their vertices at 0 */
+        if (layer[i] || T[i].b >= 64) continue;
+        for (int v = 0; v < 3; v++) at[T[i].b][bs[T[i].b].idx[T[i].t * 3 + v]] = 0;
+      }
+      for (int r = 0; r < n; r++) {
+        int i = ord[r];
+        if (!layer[i] || T[i].b >= 64) continue;
+        mesh_build *b = &bs[T[i].b];
+        float push = (float)layer[i] * eps;
+        for (int v = 0; v < 3; v++) {
+          uint32_t *ix = &b->idx[T[i].t * 3 + v];
+          float have = at[T[i].b][*ix];
+          if (have == push) continue;
+          if (have >= 0) { /* shared with a face at another depth: a copy of its own */
+            const float *Pp = b->pos + 3 * *ix, *Nn = b->nor + 3 * *ix, *U = b->uv + 2 * *ix, *Cc = b->col + 3 * *ix;
+            float p3[3] = { Pp[0], Pp[1], Pp[2] }, n3[3] = { Nn[0], Nn[1], Nn[2] }, u2[2] = { U[0], U[1] }, c3[3] = { Cc[0], Cc[1], Cc[2] };
+            int nv = mb_vert(b, (t3_vec3){ p3[0] - T[i].n[0] * have, p3[1] - T[i].n[1] * have, p3[2] - T[i].n[2] * have },
+                             (t3_vec3){ n3[0], n3[1], n3[2] }, u2[0], u2[1]);
+            float *C2 = b->col + 3 * nv;
+            C2[0] = c3[0], C2[1] = c3[1], C2[2] = c3[2];
+            at[T[i].b] = realloc(at[T[i].b], sizeof(float) * (size_t)b->cap_v);
+            if (!at[T[i].b]) abort();
+            at[T[i].b][nv] = 0;
+            ix = &b->idx[T[i].t * 3 + v]; /* (mb_vert may move the arrays, not idx) */
+            *ix = (uint32_t)nv;
+          }
+          float *Pv = b->pos + 3 * *ix;
+          Pv[0] += T[i].n[0] * push, Pv[1] += T[i].n[1] * push, Pv[2] += T[i].n[2] * push;
+          at[T[i].b][*ix] = push;
+          moved++;
+        }
+      }
+      for (int k = 0; k < nb && k < 64; k++) free(at[k]);
+      free(SP.P), free(SP.layer), free(SP.ord), free(SP.rank), free(SP.box), free(SP.T);
+      SP.moved = moved;
+      SP.phase = left ? 4 : 6;
+      return false;
+    }
+    case 4: /* the same search over the moved faces: the faces */
+      SP.n = cop_collect(bs, nb, &SP.T);
+      SP.box = malloc(sizeof *SP.box * (size_t)(SP.n ? SP.n : 1));
+      if (!SP.box) abort();
+      SP.phase = 5;
+      return false;
+    case 5: /* and the pairs */
+      *left = cop_find_pairs(SP.T, SP.n, SP.box, &SP.P);
+      free(SP.P), free(SP.box), free(SP.T);
+      SP.phase = 6;
+      return false;
   }
-  for (int k = 0; k < nb && k < 64; k++) free(at[k]);
-  free(P), free(layer), free(ord), free(rank), free(box), free(T);
-  if (left) { /* the same search over the moved faces */
-    n = cop_collect(bs, nb, &T);
-    box = malloc(sizeof *box * (size_t)(n ? n : 1));
-    if (!box) abort();
-    *left = cop_find_pairs(T, n, box, &P);
-    free(P), free(box), free(T);
-  }
+  *moved_out = SP.moved;
+  memset(&SP, 0, sizeof SP);
+  return true;
+}
+
+int mb_separate_coplanar(mesh_build *bs, int nb, float eps, int *left) {
+  int moved = 0;
+  while (!mb_separate_coplanar_step(bs, nb, eps, left, &moved)) {}
   return moved;
 }
 

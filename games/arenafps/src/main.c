@@ -4939,7 +4939,7 @@ static void init(void *user) {
 }
 
 /* the start's load: the guns' texture sets a band of rows a call, the guns, then the arena (arena_build_step: its pieces,
- * the separation and the navmesh on a background job, a texture set a band at a time, a mesh a call), then the rest of
+ * the coplanar separation a phase a call, a texture set a band at a time, a mesh a call, the navmesh), then the rest of
  * init. The same work in the same order as one init; each call runs stages for about 25 ms */
 static void init_rest(void);
 static bool warmup(void *user) {
@@ -4959,8 +4959,7 @@ static bool warmup(void *user) {
       case W_VM: make_viewmodels(); stage = W_WORLD_BEGIN; break;
       case W_WORLD_BEGIN: build_world_begin(); stage = W_ARENA; break;
       case W_ARENA:
-        if (arena_build_step(G.arena_id, G.world, true)) stage = W_WORLD_END;
-        else if (arena_build_waiting()) goto out; /* the separation or the navmesh is still on its job: the frame back */
+        if (arena_build_step(G.arena_id, G.world)) stage = W_WORLD_END;
         break;
       case W_WORLD_END: build_world_end(G.arena_id); stage = W_REST; break; /* the join screen shows the arena, not an empty room */
       case W_REST: init_rest(); stage = W_DONE; break;
@@ -4968,7 +4967,6 @@ static bool warmup(void *user) {
     units++;
     clock_gettime(CLOCK_MONOTONIC, &t1);
   } while (stage != W_DONE && (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6 < 25.0);
-out:
   cw_loading_set(stage == W_DONE ? total : CW_MIN(units, total - 1), total, stage <= W_VM ? CW_LOAD_TEXTURES : CW_LOAD_MESHES);
   return stage == W_DONE;
 }

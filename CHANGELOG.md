@@ -1,20 +1,16 @@
 # Changelog
 
-## 0.59.2
-
-- fighter: its four fighters' model loads start one a frame in the start's warm-up (starting all four at once read every file
-  in one 0.4 s frame); the same loads finished in the same order, frame 1200 the same to the bit as 0.59.1's.
-
-## 0.59.1
+## 0.59.3
 
 - Every game but crawler and brawler starts without a frame that freezes the loading screen: the work its start did in one
   frame (up to 2.7 s on the release carts through romdev) is cut into warm-up steps of a few tens of milliseconds, the
   engine drawing its loading screen and moving the bar between them. The same work in the same order, so every picture
   after the load is the same to the bit (frame 1200 of a deterministic run against the 0.59.0 carts, GL and WebGPU).
-  - arenafps: the guns' and the arena's generated textures a band of rows a step, the arena's pieces, a mesh a step,
-    the coplanar separation and the navmesh on a background job (polled). Its start went from one 2.1 to 2.7 s frame to
-    steps of about 30 ms.
-  - fighter: the title's stage, its crowd a member a step, the four fighters' models loaded in the background.
+  - arenafps: the guns' and the arena's generated textures a band of rows a step, the arena's pieces, the coplanar
+    separation a phase a step, a mesh a step, the navmesh. Its start went from one 2.1 to 2.7 s frame to steps of 30 to
+    140 ms.
+  - fighter: the title's stage, its crowd a member a step, the four fighters' models loaded in the background (their
+    loads started one a frame).
   - skyfighter: the landscape a band of rows or a material layer a step, the world in four parts, the fonts a step each.
   - jetski: the course's land a layer or scatter layer a step, every part's models and textures loaded in the background
     first, the sounds in two steps.
@@ -25,6 +21,7 @@
   - coopplatformer: the title's attract run is built in the warm-up (its first render built it in one 0.4 to 1 s frame),
     its generated materials one a step.
   - tuxracer: its start in six steps (the world's nodes, Tux, his ghost and the skies, the HUD, the sounds, the rest).
+- tests/cart-smoke.mjs: a cart whose first 60 frames are all its loading screen (no 3D frame yet) gets the longer run too.
 - Profiler scopes on the steps (arena.*, warm.*, view.*, map.*, world.*, scene.*), for the next look at a load.
 
 ## 0.59.0

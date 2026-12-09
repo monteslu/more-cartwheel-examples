@@ -92,6 +92,7 @@ float arena_tune(const char *name, float def);
 void arena_tune_set(const char *name, float v); /* (debug command sw tune) */
 /* pull overlapping same-plane faces of builders bs[0..nb) apart by eps (the smaller one moves out): no depth fight between them */
 int mb_separate_coplanar(mesh_build *bs, int nb, float eps, int *left);
+bool mb_separate_coplanar_step(mesh_build *bs, int nb, float eps, int *left, int *moved); /* the same, a phase a call; true when done */
 void mb_add_geo(mesh_build *b, const t3_geometry *g, t3_vec3 pos, float yaw, t3_vec3 scale, const float rgb[3], float uv_scale);
 /* a baked CSG mesh (uvs in metres, one repeat per uv_m), tinted, its big faces split so the macro tint varies over them */
 struct cw_csg_mesh;
@@ -170,8 +171,7 @@ typedef struct arena {
 extern arena A;
 
 void arena_build(int id, cw_node world_root);
-bool arena_build_step(int id, cw_node world_root, bool bg); /* a stage of it a call (a stepped load); true when built */
-bool arena_build_waiting(void); /* a stepped build waits on its background job */
+bool arena_build_step(int id, cw_node world_root); /* a stage of it a call (a stepped load); true when built */
 bool tex_warm(int kind); /* a band of rows of a texture set a call; true when it is made */
 void arena_free(void);
 void arena_gi_quality(void); /* the effects preset's level look: the bounce light grid (Medium and up), the ceiling lamps' reach */
