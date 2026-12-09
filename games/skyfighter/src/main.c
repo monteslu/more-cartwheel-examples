@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdatomic.h>
+#include <time.h>
 #include "miniaudio.h"
 
 #include "cartwheel/debug.h"
@@ -268,12 +269,19 @@ static float footprint_ground(float x,float z,float w,float d,float angle,float 
   if(highest)*highest=hi;return lo;
 }
 static float ground_under(float x,float z,float w,float d){return footprint_ground(x,z,w,d,0,NULL);}
-static void paint_landscape(bool materials) {
+/* The landscape in steps (paint_landscape_step), so a load draws its screen between them: the heights and the ground
+ * cover a band of rows a call, then the terrain takes them, then the six material layers one a call, then the far colour.
+ * The same work in the same order as one paint_landscape */
+static struct { int step, j; float *h; uint32_t *ctl; float means[6][3], linear_lut[256]; } PL;
+enum { PL_ROWS = 96 }; /* rows of the height grid a call */
+static bool paint_landscape_step(bool materials) {
   const cw_terrain_def *d=cw_terrain_get_def(G.terrain);
   int nx=d->size_x+1,nz=d->size_z+1;
-  float *h=malloc((size_t)nx*nz*sizeof(float));
-  uint32_t *ctl=malloc((size_t)nx*nz*sizeof(uint32_t));
-  for(int j=0;j<nz;j++)for(int i=0;i<nx;i++) {
+  if(PL.step==0) { /* the heights and the ground cover, a band of rows */
+  if(!PL.h){PL.h=malloc((size_t)nx*nz*sizeof(float));PL.ctl=malloc((size_t)nx*nz*sizeof(uint32_t));PL.j=0;}
+  float *h=PL.h;uint32_t *ctl=PL.ctl;
+  int j1=PL.j+PL_ROWS<nz?PL.j+PL_ROWS:nz;
+  for(int j=PL.j;j<j1;j++)for(int i=0;i<nx;i++) {
     float x=d->origin.x+i*d->vertex_spacing,z=d->origin.z+j*d->vertex_spacing;
     float y=landscape_height(x,z);
     h[j*nx+i]=y;
@@ -306,13 +314,25 @@ static void paint_landscape(bool materials) {
     if(G.map_style==5||G.map_style==6){base=4;over=1;blend=smooth01((slope-.35f)/.8f)*.3f;}
     ctl[j*nx+i]=cw_terrain_control(base,over,(int)(blend*255),0,0,false);
   }
-  cw_terrain_set_heights_m(G.terrain,0,0,nx,nz,h);
-  cw_terrain_set_control(G.terrain,0,0,nx,nz,ctl);
-  free(h);free(ctl);
-  if(!materials)return;
+  PL.j=j1;
+  if(PL.j<nz)return false;
+  PL.step=1;
+  return false;
+  }
+  if(PL.step==1) { /* the terrain takes them */
+  cw_terrain_set_heights_m(G.terrain,0,0,nx,nz,PL.h);
+  cw_terrain_set_control(G.terrain,0,0,nx,nz,PL.ctl);
+  free(PL.h);free(PL.ctl);PL.h=NULL;PL.ctl=NULL;
+  if(!materials){PL.step=0;return true;}
+  memset(PL.means,0,sizeof PL.means);for(int i=0;i<256;i++)PL.linear_lut[i]=powf(i/255.0f,2.2f)/(1024*1024);
+  PL.step=2;
+  return false;
+  }
   /* six layers: the five scans, and the grass scan graded a second time as dry meadow (layer 5, the farmland's patches) */
-  const char *names[]={"sand","rock","coast","grass","snow","grass"};float means[6][3]={{0}},linear_lut[256];for(int i=0;i<256;i++)linear_lut[i]=powf(i/255.0f,2.2f)/(1024*1024);
-  for(int i=0;i<6;i++) {
+  const char *names[]={"sand","rock","coast","grass","snow","grass"};float (*means)[3]=PL.means,*linear_lut=PL.linear_lut;
+  if(PL.step<8) { /* a layer a call */
+  int i=PL.step-2;
+  {
     char path[96];size_t alen,nlen;
     snprintf(path,sizeof path,"terrain/%s-albedo.rgba",names[i]);
     uint8_t *a=cw_asset_load(path,&alen);
@@ -332,8 +352,16 @@ static void paint_landscape(bool materials) {
     cw_terrain_set_layer_pixels(G.terrain,i,a,n,1024,1024,i==1?0.018f:(i==3?0.045f:(i==4?0.2f:(i==5?0.06f:0.50f))));
     free(a);free(n);
   }
+  PL.step++;
+  return false;
+  }
   int layer=G.map_style==1?3:G.map_style==3?0:G.map_style==4?1:4;
   G.landscape_far_color=0;for(int c=0;c<3;c++){float v=means[layer][c];if(G.map_style==1)v=v*.6f+means[5][c]*.4f;G.landscape_far_color=(G.landscape_far_color<<8)|(uint32_t)clampf(powf(v,1/2.2f)*255,0,255);}
+  PL.step=0;
+  return true;
+}
+static void paint_landscape(bool materials) {
+  while(!paint_landscape_step(materials)){}
 }
 
 static t3_object *box(t3_object *parent, float x, float y, float z, float w, float h, float d,
@@ -662,7 +690,8 @@ static void notify(const char *message,float seconds) {
   snprintf(G.notice,sizeof G.notice,"%s",message);G.notice_timer=seconds;
 }
 static bool fuel_depot(int i){return (i>=8&&i<28&&i%6==2)||(i>=44&&i<48)||(i>=88&&i<92);}
-static void make_world(void) {
+/* make_world in parts (the start's warm-up runs the landscape a step a call between them) */
+static void make_world_a(void) {
   G.tree=cw_scene_app_tree();
   cw_node root=cw_tree_root(G.tree);
   G.scene=cw_render3d_scene(G.tree);
@@ -680,13 +709,16 @@ static void make_world(void) {
   G.noise.frequency=0.00065f;G.noise.fractal=CW_NOISE_FRACTAL_FBM;G.noise.octaves=3;
   size_t dem_bytes;G.alpine_heights=cw_asset_load("terrain/alpine-height.f32",&dem_bytes);
   if(!G.alpine_heights||dem_bytes!=513*513*sizeof(float))CW_FATAL("Alpine elevation failed to load");
-  paint_landscape(true);
+}
+static void make_world_b(void) {
   make_clouds();
   cw_world3d_def physics=cw_world3d_default_def();physics.gravity=(t3_vec3){0,-9.81f,0};physics.substeps=6;
   G.wreck_world=cw_world3d_create(&physics);
   cw_shape3d_def ground=cw_shape3d_default_def();ground.material.friction=0.7f;ground.material.restitution=0.15f;
   cw_terrain_attach_physics(G.terrain,G.wreck_world,&ground);
   cw_quality_set(CW_QUALITY_MEDIUM,false);
+}
+static void make_world_c(void) {
   G.wall_asset=cw_res_load("res://textures/concrete-wall.jpg",CW_RES_TEXTURE);
   G.roof_asset=cw_res_load("res://textures/factory-wall.jpg",CW_RES_TEXTURE);
   t3_material *wall=t3_mesh_standard_material_new(0xb7aaa0);
@@ -753,6 +785,8 @@ static void make_world(void) {
     structure *b=&G.buildings[i];b->bounds=(t3_box3){{1e9f,1e9f,1e9f},{-1e9f,-1e9f,-1e9f}};
     t3_object_update_world_matrix(b->node,true,true);t3_object_traverse(b->node,building_collider,b);
   }
+}
+static void make_world_d(void) {
   G.jet_asset = cw_res_load("res://models/f15-eagle.glb", CW_RES_GLTF);
   G.hostile_paint = cw_res_load("res://textures/f15-hostile.jpg", CW_RES_TEXTURE);
   if (!cw_res_texture(G.hostile_paint)) CW_FATAL("Bandit paint failed to load");
@@ -888,7 +922,13 @@ static void make_world(void) {
   t3_object_set_rotation(G.shockwave,-PI/2,0,0);G.shockwave->visible=false;
   t3_object_add((t3_object *)G.scene,G.shockwave);
   campaign_make();
-
+}
+static void make_world(void) {
+  make_world_a();
+  paint_landscape(true);
+  make_world_b();
+  make_world_c();
+  make_world_d();
 }
 
 /* Standard heading, pitch and bank are independent; stunt mode uses body axes. */
@@ -1376,7 +1416,43 @@ static void cmd_bind(int argc, const char **argv, cw_reply *r) {
 static void init(void *user) {
   (void)user;
   G.rng = 0x5eeda11u;
-  make_world();feel_make();cw_debug_i32("forest.grid",&forest_grid);
+  /* the world and the rest of init: warmup */
+}
+
+/* the start's load, a part a call (about 25 ms of them a frame): make_world's parts (the landscape a band of rows or a
+ * material layer a call), then the rest of init in four parts. The same work in the same order as one init */
+static void init_rest(void);
+static void init_rest_b(void);
+static void init_rest_c(void);
+static void init_rest_d(void);
+static bool warmup(void *user) {
+  (void)user;
+  enum { W_A, W_PAINT, W_B, W_C, W_D, W_REST, W_REST_B, W_REST_C, W_REST_D, W_DONE };
+  static int stage, units;
+  const int total = 48;
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  do {
+    switch (stage) {
+      case W_A: make_world_a(); stage = W_PAINT; break;
+      case W_PAINT: if (paint_landscape_step(true)) stage = W_B; break;
+      case W_B: make_world_b(); stage = W_C; break;
+      case W_C: make_world_c(); stage = W_D; break;
+      case W_D: make_world_d(); stage = W_REST; break;
+      case W_REST: init_rest(); stage = W_REST_B; break;
+      case W_REST_B: init_rest_b(); stage = W_REST_C; break;
+      case W_REST_C: init_rest_c(); stage = W_REST_D; break;
+      case W_REST_D: init_rest_d(); stage = W_DONE; break;
+    }
+    units++;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+  } while (stage != W_DONE && (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6 < 25.0);
+  cw_loading_set(stage == W_DONE ? total : (units < total - 1 ? units : total - 1), total, CW_LOAD_MESHES);
+  return stage == W_DONE;
+}
+
+static void init_rest(void) {
+  feel_make();cw_debug_i32("forest.grid",&forest_grid);
   G.left = cw_action_add("bank_left", 0.06f);
   G.right = cw_action_add("bank_right", 0.06f);
   G.up = cw_action_add("climb", 0.06f);
@@ -1409,7 +1485,15 @@ static void init(void *user) {
   cw_action_bind_text(G.back, "pad:east");
   G.title_font = cw_font_load("fonts/RussoOne-Regular.ttf", NULL);
   G.ui_font = cw_font_load("fonts/Oswald-VF.ttf", NULL);
-  cw_font_preload_range(G.title_font,32,126);cw_font_preload_range(G.ui_font,32,126);menu_load();
+}
+static void init_rest_b(void) { /* (the fonts' glyphs: a step each) */
+  cw_font_preload_range(G.title_font,32,126);
+}
+static void init_rest_c(void) {
+  cw_font_preload_range(G.ui_font,32,126);
+}
+static void init_rest_d(void) {
+  menu_load();
   cw_debug_i32("mission.state", &G.state);
   cw_debug_command("bind", "bind <action> <bindings>: replace an action's bindings", cmd_bind);
   cw_debug_command("preview", "preview win|mothership|lost|off: draw a results screen over the frame (render only)", cmd_preview);
@@ -2132,6 +2216,6 @@ cw_app_desc cw_main(int argc, char **argv) {
   (void)argc; (void)argv;
   static cw_app_desc base={ .title = "Sky Fighter", .width = W, .height = H,
     .save = &SAVE, .save_size = sizeof SAVE, .touch_pointer=true,
-    .init = init, .fixed_update = fixed_update, .render = render, .debug = true };
+    .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render, .debug = true };
   return cw_scene_app("world.cwscene",&base);
 }

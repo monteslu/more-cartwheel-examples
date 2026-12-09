@@ -244,6 +244,7 @@ void world_things_sync(const game *g, float time); /* move them to where the rul
 int world_things_check(const level *L, int *checked); /* things with no floor under them (or no ceiling over a press) */
 void world_build_physics(game *g);
 void world_destroy_physics(game *g);
+bool world_materials_part(int i); /* the generated materials, one a call (i from 0); true when all are made */
 void world_scene_build(game *g, cw_node root);
 void world_scene_free(void);
 void world_update_water_mesh(float time, float cam_x);

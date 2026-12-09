@@ -47,8 +47,12 @@ static cw_voice shot(int k, float vol, float pitch) {
   return v;
 }
 
-void audio_init(void) {
+/* audio_init in two parts (the start's warm-up runs one a call): the effects, then the music and the voices */
+void audio_init_sounds(void) {
   for (int i = 0; i < S_MUSIC0; i++) load(i, FILES[i], false);
+}
+void audio_init(void) {
+  if (CW_HANDLE_IS_NULL(snd[0])) audio_init_sounds();
   for (int l = 0; l < LEVELS; l++) load(S_MUSIC0 + l, MUSIC[l][1], true);
   cw_bus s = cw_shell_sfx_bus();
   v_engine = cw_audio_play(snd[S_ENGINE], &(cw_play_desc){ .loop = true, .volume = 0, .bus = s });

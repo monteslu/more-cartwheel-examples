@@ -5,8 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 
 #include "cartwheel/audio.h"
+#include "cartwheel/resource.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/quality.h"
 #include "cartwheel/quality_menu.h"
 #include "game.h"
@@ -177,8 +180,8 @@ static void make_debug_boxes(void) {
   G.dbg_root = root;
 }
 
-static void load_stage(void) {
-  if (loaded_stage == G.sel_stage && cw_node_valid(G.stage_node)) return;
+/* load_stage in three parts (the start's warm-up runs the crowd a member a call between them) */
+static void load_stage_head(void) {
   unload_stage();
   loaded_stage = G.sel_stage;
   char path[64];
@@ -187,11 +190,20 @@ static void load_stage(void) {
   if (CW_HANDLE_IS_NULL(G.stage_node)) { cw_error("fighter: %s failed to load", path); return; }
   cw_node_add_child(cw_tree_root(cw_scene_app_tree()), G.stage_node);
   G.camera = cw_node_get(G.stage_node, "Camera");
-  stage_load(G.sel_stage, G.stage_node);
+  stage_load_head(G.sel_stage, G.stage_node);
+}
+static void load_stage_end(void) {
   fx_init(G.stage_node);
   fx_bind_lights(G.stage_node);
   make_debug_boxes();
   if (!CW_HANDLE_IS_NULL(G.music[G.sel_stage])) G.music_voice = cw_audio_play(G.music[G.sel_stage], &(cw_play_desc){ .bus = G.music_bus, .loop = true, .volume = 0.55f });
+}
+static void load_stage(void) {
+  if (loaded_stage == G.sel_stage && cw_node_valid(G.stage_node)) return;
+  load_stage_head();
+  if (CW_HANDLE_IS_NULL(G.stage_node)) return;
+  for (int i = 0; !stage_load_crowd(G.sel_stage, i); i++) {}
+  load_stage_end();
 }
 
 /* the stage (kept when it is the same one) and the two fighters of G.sim */
@@ -1209,9 +1221,10 @@ static void render(void *u, double alpha) {
 
 /* ── setup ──────────────────────────────────────────────────────────── */
 
+static bool init_warming, init_backdrop; /* init runs, its title backdrop is the warm-up's to make */
 static void screen_changed(cw_shell_screen from, cw_shell_screen to, void *u) {
   (void)from; (void)u;
-  if (to == CW_SHELL_TITLE) { G.state = GS_SELECT; backdrop(); }
+  if (to == CW_SHELL_TITLE) { G.state = GS_SELECT; if (init_warming) init_backdrop = true; else backdrop(); } /* (in init: the warm-up makes it) */
 }
 /* a pad took a seat on the select panel: the computer's side is theirs now */
 static void players_changed(int players, void *u) {
@@ -1322,13 +1335,90 @@ static void init(void *u) {
   const char *err = NULL;
   if (ft_roster_load(&G.roster, txt, &err) < 0) cw_error("fighter: moves.txt: %s", err);
   free(txt);
+  init_warming = true;
   cw_shell_init(&(cw_shell_desc){ .title = "Fighter", .subtitle = "one on one", .max_players = 2, .game_save_size = sizeof(save_t), .game_save_version = 1, .start = start,
                                   .sound = shell_sound, .screen_changed = screen_changed, .players_changed = players_changed, .font = G.font_bold, .accent = rgba(1, 0.5f, 0.3f, 1) });
   G.ui_pause = cw_action_find("pause"); /* the shell's own, defined by cw_shell_init */
   SAVE = cw_shell_game_save();
+  /* the backdrop and the rest: warmup */
+}
+
+/* the start's load, a part a call (about 25 ms of them a frame): the title's backdrop (cw_shell_init asked for it): its
+ * stage (the glb), the crowd a member a call, the fighters' four glTF loads in the background (finished in request order,
+ * the same objects as models_preload's loads); then init's own backdrop() and the rest of init. The same work in the same
+ * order as one init */
+static void init_rest(void);
+static bool warmup(void *u) {
+  (void)u;
+  enum { W_STAGE, W_CROWD, W_STAGE_END, W_MODELS, W_FIGHTERS, W_REST, W_DONE };
+  static int stage = W_STAGE, crowd_i, units;
+  static uint64_t last_frame = UINT64_MAX;
+  const int total = 4 + CROWD_MAX + 8;
+  bool again = cw_frame_index() == last_frame; /* called again in the same frame: a test's whole warm-up in one frame */
+  last_frame = cw_frame_index();
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  if (stage == W_STAGE && !init_backdrop) stage = W_REST;
+  do {
+    switch (stage) {
+      case W_STAGE: { /* backdrop(): the title and join screens sit over a stage with two fighters in their guard */
+        CW_PROFILE_SCOPE("warm.stage");
+        G.sim.training = true;
+        ft_game_start(&G.sim, &G.roster, 0, 2);
+        G.sel_stage = 0;
+        if (loaded_stage == G.sel_stage && cw_node_valid(G.stage_node)) { stage = W_MODELS; break; }
+        load_stage_head();
+        stage = CW_HANDLE_IS_NULL(G.stage_node) ? W_MODELS : W_CROWD;
+        break;
+      }
+      case W_CROWD: {
+        CW_PROFILE_SCOPE("warm.crowd");
+        if (stage_load_crowd(G.sel_stage, crowd_i++)) stage = W_STAGE_END;
+        break;
+      }
+      case W_STAGE_END:
+        load_stage_end();
+        stage = W_MODELS;
+        break;
+      case W_MODELS: /* load_match: fx_reset, then show_fighters (its models_preload finds the fighters loaded) */
+        fx_reset();
+        models_request();
+        stage = W_FIGHTERS;
+        break;
+      case W_FIGHTERS: {
+        CW_PROFILE_SCOPE("warm.fighters");
+        if (!models_ready()) {
+          if (!again) goto out; /* finished at the start of a later frame (cw_res_frame) */
+          cw_res_wait_all();
+        }
+        show_fighters();
+        memset(&G.fs, 0, sizeof G.fs);
+        G.ev_seen = G.sim.ev_seq;
+        G.shown_hp[0] = G.shown_hp[1] = G.lag_hp[0] = G.lag_hp[1] = 1.0f;
+        G.state = GS_SELECT;
+        stage = W_REST;
+        break;
+      }
+      case W_REST: {
+        CW_PROFILE_SCOPE("warm.rest");
+        init_warming = false;
 #if !defined(FIGHTER_AUTOPILOT) && !defined(FIGHTER_SCRIPTED)
-  backdrop();
+        backdrop();
 #endif
+        init_rest();
+        stage = W_DONE;
+        break;
+      }
+    }
+    units++;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+  } while (stage != W_DONE && (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6 < 25.0);
+out:
+  cw_loading_set(stage == W_DONE ? total : (units < total - 1 ? units : total - 1), total, CW_LOAD_MESHES);
+  return stage == W_DONE;
+}
+
+static void init_rest(void) {
   G.sfx_bus = cw_shell_sfx_bus();
   G.music_bus = cw_shell_music_bus();
   for (int i = 0; i < SFX_N; i++) G.sfx[i] = cw_sound_load(SFX_FILE[i], NULL);
@@ -1371,7 +1461,7 @@ static void shutdown(void *u) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc; (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc base = { .title = "Fighter", .width = 1280, .height = 720, .debug = true, .init = init, .fixed_update = fixed, .update = update, .render = render,
+  static cw_app_desc base = { .title = "Fighter", .width = 1280, .height = 720, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed, .update = update, .render = render,
                               .shutdown = shutdown, .max_substeps = 3 };
   base.save = cw_shell_save_region();
   base.save_size = cw_shell_save_region_size();

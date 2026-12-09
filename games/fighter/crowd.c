@@ -33,23 +33,24 @@ static void euler(const float r[3], t3_quat *q) {
   *q = t3_quat_multiply(t3_quat_multiply((t3_quat){ 0, sy, 0, cy }, (t3_quat){ sx, 0, 0, cx }), (t3_quat){ 0, 0, sz, cz });
 }
 
-void crowd_load(crowd *c, int stage, cw_node parent) {
-  memset(c, 0, sizeof *c);
-  for (int i = 0; i < CROWD_MAX; i++) {
+/* the crowd one member a call (crowd_add, a glb parse each), so a load can draw its screen between them */
+void crowd_begin(crowd *c) { memset(c, 0, sizeof *c); }
+void crowd_add(crowd *c, int stage, cw_node parent, int i) {
+  {
     const spot *s = &SPOTS[stage % 3][i];
     char path[40];
     snprintf(path, sizeof path, "models/crowd%d.glb", s->model);
     size_t len = 0;
     void *glb = cw_asset_load(path, &len);
-    if (!glb) { cw_warn("fighter: %s missing from the assets", path); continue; }
+    if (!glb) { cw_warn("fighter: %s missing from the assets", path); return; }
     crowd_member *m = &c->m[c->n];
     m->g = t3_gltf_parse(glb, len, NULL, NULL);
     free(glb);
-    if (!m->g) continue;
+    if (!m->g) return;
     bool ok = true;
     for (int b = 0; b < CB && ok; b++) ok = (m->b[b] = t3_object_get_by_name(m->g->scene, CBONE[b])) != NULL;
     for (int h = 0; h < 2; h++) for (int k = 0; k < 3; k++) m->fing[h][k] = t3_object_get_by_name(m->g->scene, CFING[h][k]);
-    if (!ok) { t3_release(m->g); m->g = NULL; continue; }
+    if (!ok) { t3_release(m->g); m->g = NULL; return; }
     m->hips = m->b[C_HIPS]->position;
     char nm[16];
     snprintf(nm, sizeof nm, "Crowd%d", i);
@@ -65,6 +66,10 @@ void crowd_load(crowd *c, int stage, cw_node parent) {
     m->kind = (i * 7 + stage * 3) % 4;
     c->n++;
   }
+}
+void crowd_load(crowd *c, int stage, cw_node parent) {
+  crowd_begin(c);
+  for (int i = 0; i < CROWD_MAX; i++) crowd_add(c, stage, parent, i);
   c->seen = 0;
 }
 

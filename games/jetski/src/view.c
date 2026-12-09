@@ -1,5 +1,7 @@
 /* What is drawn: the land, the buoys, the craft and riders, the camera. */
 #include <math.h>
+#include "cartwheel/profile.h"
+#include "cartwheel/resource.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -429,11 +431,13 @@ void view_land_tint(void) {
   lm->version++;
 }
 static bool g_marks_stale = true;
-static void land_init(cw_node root) {
+/* the land in parts (land_init_part): the terrain and its cover, then a material layer a call, then a scatter layer a call */
+static int land_init_part(cw_node root, int part) { /* the next part, or -1 when the land is made */
+  const course_def *d = DEF;
+  if (part == 0) {
 
 
   cw_node n = cw_node_new("Terrain3D", "Land");
-  const course_def *d = DEF;
   cw_node_set(n, "size_x", cw_val_int(d->quads));
   cw_node_set(n, "size_z", cw_val_int(d->quads));
   cw_node_set(n, "vertex_spacing", cw_val_float(d->spacing));
@@ -452,7 +456,10 @@ static void land_init(cw_node root) {
   if (!ctl || bytes != (size_t)(d->quads + 1) * (d->quads + 1) * 4) CW_FATAL("course control missing");
   cw_terrain_set_control(G.land, 0, 0, d->quads + 1, d->quads + 1, ctl);
   free(ctl);
-  for (int i = 0; i < d->layer_n; i++) {
+  return 1;
+  }
+  if (part - 1 < d->layer_n) {
+    int i = part - 1;
     char p[64];
     size_t la, ln;
     snprintf(p, sizeof p, "%s-albedo.rgba", d->layer[i]);
@@ -463,11 +470,17 @@ static void land_init(cw_node root) {
     cw_terrain_set_layer_pixels(G.land, i, a, nn, 1024, 1024, d->layer_uv[i]);
     free(a);
     free(nn);
+    return part + 1;
   }
-  for (int i = 0; i < d->scatter_n; i++) {
-    const course_scatter *s = &d->scatter[i];
+  if (part - 1 - d->layer_n < d->scatter_n) {
+    const course_scatter *s = &d->scatter[part - 1 - d->layer_n];
     scatter_add(s->model, s->far_model, s->map, s->density, s->smin, s->smax, s->range, s->seed, s->sink, s->tilt, sway_kind(s->model));
+    return part + 1 - 1 - d->layer_n < d->scatter_n ? part + 1 : -1;
   }
+  return -1;
+}
+static void land_init(cw_node root) {
+  for (int part = 0; part >= 0;) part = land_init_part(root, part);
 }
 
 /* the ramps: every part of the model instanced over the course's ramps. They stand still, so this runs when a course loads */
@@ -828,23 +841,117 @@ static cw_node model_node(cw_node parent, const char *name, t3_object *o) {
   return n;
 }
 
+/* view_init in steps (view_init_step, the start's warm-up): the land a part a call, then each part's files loaded in the
+ * background before it (the same loads, finished in request order: the same objects in the same order), then the part */
+static cw_res vi_res[24];
+static int vi_nres;
+static void vi_fetch(const char *path, cw_res_type type) { if (path && vi_nres < 24) vi_res[vi_nres++] = cw_res_load_async(path, type, NULL, NULL); }
+static bool vi_fetched(bool again) { /* the loads are in (a test's one-frame warm-up finishes them now) */
+  for (int i = 0; i < vi_nres; i++)
+    if (cw_res_get_state(vi_res[i]) == CW_RES_STATE_LOADING) {
+      if (!again) return false;
+      cw_res_wait_all();
+      break;
+    }
+  return true;
+}
+static void vi_release(void) { /* (the part's own loads hold them now) */
+  for (int i = 0; i < vi_nres; i++) cw_res_release(vi_res[i]);
+  vi_nres = 0;
+}
+static cw_node vi_root;
+static void view_init_racers(void);
+static void view_init_buoys(void);
+static void view_init_end(void);
+static const char *const VI_RACER_FILES[] = { "res://models/craft.glb", "res://models/rider.glb", "res://models/standup.glb", "res://models/standup_lo.glb",
+                                              "res://models/buoy.glb", "res://models/mark_left.glb", "res://models/mark_right.glb" };
+int view_init_step(bool again) { /* 1 done, 0 a part made, -1 waiting on its files */
+  enum { V_HEAD, V_LAND, V_CLOUDS, V_MID, V_RACERS, V_BUOYS, V_RAMPS, V_END, V_DONE };
+  static int stage, part, fetching;
+  cw_node root = vi_root;
+  if (fetching) { /* this step's files */
+    if (!vi_fetched(again)) return -1;
+    fetching = 0;
+  }
+  switch (stage) {
+    case V_HEAD: {
+      CW_PROFILE_SCOPE("view.head");
+      cw_tree *t = cw_scene_app_tree();
+      root = vi_root = cw_node_get(cw_tree_root(t), "Root");
+      G.water = cw_node_get(root, "Water");
+      G.camera = cw_node_get(root, "Camera");
+      G.sun = cw_node_get(root, "Sun");
+      G.sky = cw_node_get(root, "Sky");
+      part = 0;
+      stage = V_LAND;
+      return 0;
+    }
+    case V_LAND: {
+      CW_PROFILE_SCOPE("view.land");
+      const course_def *d = DEF;
+      int sc = part - 1 - d->layer_n; /* a scatter layer's models first */
+      if (sc >= 0 && sc < d->scatter_n && !vi_nres) {
+        vi_fetch(d->scatter[sc].model, CW_RES_GLTF), vi_fetch(d->scatter[sc].far_model, CW_RES_GLTF);
+        fetching = 1;
+        return 0;
+      }
+      part = land_init_part(root, part);
+      vi_release();
+      if (part < 0) {
+        for (int i = 0; i < LEVELS; i++) vi_fetch(COURSES[i]->sky, CW_RES_TEXTURE); /* clouds_init's */
+        vi_fetch("res://effects/sun.png", CW_RES_TEXTURE);
+        fetching = 1;
+        stage = V_CLOUDS;
+      }
+      return 0;
+    }
+    case V_CLOUDS: {
+      CW_PROFILE_SCOPE("view.clouds");
+      clouds_init();
+      vi_release();
+      stage = V_MID;
+      return 0;
+    }
+    case V_MID: {
+      CW_PROFILE_SCOPE("view.mid");
+      mask_apply();
+      props_apply(root);
+      for (int i = 0; i < (int)(sizeof VI_RACER_FILES / sizeof *VI_RACER_FILES); i++) vi_fetch(VI_RACER_FILES[i], CW_RES_GLTF);
+      fetching = 1;
+      stage = V_RACERS;
+      return 0;
+    }
+    case V_RACERS: view_init_racers(); vi_release(); stage = V_BUOYS; return 0;
+    case V_BUOYS:
+      view_init_buoys();
+      vi_fetch("res://models/ramp.glb", CW_RES_GLTF), vi_fetch("res://models/ramp_marks.glb", CW_RES_GLTF); /* ramps_init's */
+      vi_fetch("res://textures/ramp-deck-wood.png", CW_RES_TEXTURE), vi_fetch("res://textures/ramp-deck-bold.png", CW_RES_TEXTURE);
+      vi_fetch("res://textures/ramp-deck-wood-bold.png", CW_RES_TEXTURE);
+      fetching = 1;
+      stage = V_RAMPS;
+      return 0;
+    case V_RAMPS: {
+      CW_PROFILE_SCOPE("view.ramps");
+      ramps_init(root);
+      vi_release();
+      vi_fetch("res://models/gate.glb", CW_RES_GLTF);
+      fetching = 1;
+      stage = V_END;
+      return 0;
+    }
+    case V_END: view_init_end(); vi_release(); stage = V_DONE; return 1;
+  }
+  return 1;
+}
 void view_init(void) {
-  cw_tree *t = cw_scene_app_tree();
-  cw_node root = cw_node_get(cw_tree_root(t), "Root");
-  G.water = cw_node_get(root, "Water");
-  G.camera = cw_node_get(root, "Camera");
-  G.sun = cw_node_get(root, "Sun");
-  G.sky = cw_node_get(root, "Sky");
-  land_init(root);
-  clouds_init();
-  mask_apply();
-  props_apply(root);
-
+  while (view_init_step(true) != 1) {}
+}
+static void view_init_racers(void) {
+  CW_PROFILE_SCOPE("view.racers");
+  cw_node root = vi_root;
   cw_res craft_res = cw_res_load("res://models/craft.glb", CW_RES_GLTF);
   cw_res rider_res = cw_res_load("res://models/rider.glb", CW_RES_GLTF);
   cw_res stand_res[2] = { cw_res_load("res://models/standup.glb", CW_RES_GLTF), cw_res_load("res://models/standup_lo.glb", CW_RES_GLTF) };
-  cw_res buoy_res = cw_res_load("res://models/buoy.glb", CW_RES_GLTF);
-  cw_res mark_left_res = cw_res_load("res://models/mark_left.glb", CW_RES_GLTF), mark_right_res = cw_res_load("res://models/mark_right.glb", CW_RES_GLTF);
   for (int i = 0; i < RACERS; i++) {
     char name[24];
     snprintf(name, sizeof name, "Craft%d", i);
@@ -888,6 +995,12 @@ void view_init(void) {
     t3_release(co);
   }
   /* the buoys: one colour per side */
+}
+static void view_init_buoys(void) {
+  CW_PROFILE_SCOPE("view.buoys");
+  cw_node root = vi_root;
+  cw_res buoy_res = cw_res_load("res://models/buoy.glb", CW_RES_GLTF);
+  cw_res mark_left_res = cw_res_load("res://models/mark_left.glb", CW_RES_GLTF), mark_right_res = cw_res_load("res://models/mark_right.glb", CW_RES_GLTF);
   for (int b = 0; b < BUOY_MAX; b++) {
     char name[24];
     snprintf(name, sizeof name, "Buoy%d", b);
@@ -923,7 +1036,10 @@ void view_init(void) {
       cw_node_set(ring_n[k], "visible", cw_val_bool(false));
     }
   }
-  ramps_init(root);
+}
+static void view_init_end(void) {
+  CW_PROFILE_SCOPE("view.end");
+  cw_node root = vi_root;
   /* the lighthouse stands on the islet's top, the gate floats on the line */
   {
     marks_apply(root);

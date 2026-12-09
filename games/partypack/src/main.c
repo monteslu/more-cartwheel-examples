@@ -1864,8 +1864,7 @@ static void init(void *user) {
   pp_rumble_off = SV->rumble_off != 0;
   SV->unlocked = (1u << MG_N) - 1; /* every mini-game is open from the start; party points unlock hats */
   hats_sync();
-  sfx_init();
-  load_scene(NULL); /* the 3D hub behind the title and join screens */
+  /* the sounds and the hub behind the title and join screens: warmup */
 #ifdef PP_AUTOPILOT
   cw_debug_command("game", "game <id>: every round left on that game", cmd_game);
 #endif
@@ -1908,15 +1907,39 @@ static void init(void *user) {
   cw_debug_field("beat.presses", beat_presses_dbg, CW_DBG_I32, 3);
   cw_debug_field("probe.load_ms", &G.load_ms, CW_DBG_F32, 1);
   cw_debug_field("probe.start_ms", &G.start_ms, CW_DBG_F32, 1);
+}
+
+/* the start's load, a part a call: the sounds in two parts, the hub scene, the hub's board (load_scene(NULL): the 3D hub
+ * behind the title and join screens). The same work in the same order as one init */
+static bool warmup(void *user) {
+  (void)user;
+  static int stage;
+  switch (stage++) {
+    case 0: sfx_init_first(); break;
+    case 1: sfx_init_music(); break;
+    case 2:
+      G_hub_live = true;
 #ifdef PP_AUTOPILOT
-  cw_shell_start(1); /* straight into a tournament of four CPUs */
+      if (pp_batch_active()) { stage = 4; break; } /* a balance run has 2D games only: no scene to load */
 #endif
+      cw_scene_app_change_scene("scenes/hub.cwscene", false);
+      break;
+    case 3: hub_build(G.humans); break;
+    default:
+#ifdef PP_AUTOPILOT
+      cw_shell_start(1); /* straight into a tournament of four CPUs */
+#endif
+      cw_loading_set(5, 5, CW_LOAD_MESHES);
+      return true;
+  }
+  cw_loading_set(stage, 5, CW_LOAD_MESHES);
+  return false;
 }
 
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc app = { .width = 1280, .height = 720, .debug = true, .init = init, .fixed_update = fixed_update, .render = render };
+  static cw_app_desc app = { .width = 1280, .height = 720, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render };
   cw_project_apply_app(&app);
   app.save = cw_shell_save_region();
   app.save_size = cw_shell_save_region_size();

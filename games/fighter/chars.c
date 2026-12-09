@@ -75,6 +75,19 @@ static void shadows_on(t3_object *o) {
 /* one glTF resource per fighter, parsed and uploaded once (models_preload, at start-up); every model is an instance
  * (cw_gltf_instantiate) sharing its geometry and textures, so picking a fighter never parses or uploads anything */
 static cw_res RES[4];
+void models_request(void) {
+  for (int d = 0; d < 4; d++) {
+    if (!CW_HANDLE_IS_NULL(RES[d])) continue;
+    char path[64];
+    snprintf(path, sizeof path, "models/%s.glb", SPECS[d].name);
+    RES[d] = cw_res_load_async(path, CW_RES_GLTF, NULL, NULL); /* finished in request order (the same objects as a load) */
+  }
+}
+bool models_ready(void) {
+  for (int d = 0; d < 4; d++)
+    if (!CW_HANDLE_IS_NULL(RES[d]) && cw_res_get_state(RES[d]) == CW_RES_STATE_LOADING) return false;
+  return true;
+}
 bool models_preload(void) {
   for (int d = 0; d < 4; d++) {
     if (cw_res_is_ready(RES[d])) continue;

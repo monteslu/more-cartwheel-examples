@@ -308,7 +308,7 @@ static void cmd_keyart(int argc, const char **argv, cw_reply *r) {
  * compiles what the match draws */
 static bool warmup(void *u) {
   (void)u;
-  if (!build_world_step()) return false;
+  if (!G.built) { build_world_step(); return false; } /* the world, then the simulation in a call of its own */
   if (!G.in_match) {
     sim_init(&G.S, 1, 4242, 1);
     horde_floors_load(&G.S, LEVELS);

@@ -67,7 +67,8 @@ static const char *const MOTES[] = { "amount", "60", "lifetime", "6", "emission_
   "spread", "60", "speed_min", "0.05", "speed_max", "0.25", "gravity", "vec3(0.05, 0.02, 0)", "size", "0.02", "color_ramp", "\"0 1 0.8 0.5 0, 0.5 1 0.8 0.5 0.6, 1 1 0.8 0.5 0\"",
   "energy", "2", "blend", "ADD", "turbulence", "0.4", "turbulence_scale", "0.8", "local_coords", "false", NULL };
 
-void stage_load(int stage, cw_node parent) {
+/* the stage without its crowd (stage_load_crowd: a member a call) */
+void stage_load_head(int stage, cw_node parent) {
   stage_free();
   memset(&S, 0, sizeof S);
   S.stage = stage;
@@ -133,7 +134,17 @@ void stage_load(int stage, cw_node parent) {
   } else {
     S.fx[S.nfx++] = particles("Motes", MOTES, 321, (t3_vec3){ 0, 2.2, -2 });
   }
-  crowd_load(&S.crowd, stage, S.node);
+  crowd_begin(&S.crowd);
+}
+bool stage_load_crowd(int stage, int i) { /* true when the crowd is in */
+  if (i < CROWD_MAX) crowd_add(&S.crowd, stage, S.node, i);
+  if (i + 1 < CROWD_MAX) return false;
+  S.crowd.seen = 0;
+  return true;
+}
+void stage_load(int stage, cw_node parent) {
+  stage_load_head(stage, parent);
+  for (int i = 0; !stage_load_crowd(stage, i); i++) {}
 }
 
 void stage_free(void) {

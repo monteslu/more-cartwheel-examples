@@ -3,6 +3,7 @@
  * instanced meshes (one draw each) rewritten every frame; the ground is a
  * generated texture. */
 #include <math.h>
+#include "cartwheel/profile.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -252,6 +253,7 @@ static t3_material *glow(float r, float g, float b, float k) {
 enum { TX_GROUND, TX_CRATE, TX_WALL, TX_PILLAR, TX_HIDE, TX_ARMOR, TX_KINDS };
 typedef struct pbr { t3_texture *map, *normal, *rough; uint8_t *px[3]; int n; } pbr;
 static pbr PB[TX_KINDS];
+bool pbr_warm(int kind, bool finish);
 
 static float vnoise(float fx, float fy, int p, uint32_t seed) {
   int x0 = (int)floorf(fx), y0 = (int)floorf(fy);
@@ -281,12 +283,27 @@ static t3_texture *tex_finish(const uint8_t *px, bool srgb, int n) {
   t->color_space = srgb ? T3_SRGB_COLOR_SPACE : T3_NO_COLOR_SPACE;
   return t;
 }
+/* a texture set in the making (pbr_warm): its height, colour and roughness a band of rows a call, then its maps a band a call */
+static struct { int kind, y, phase; float *h, *alb, *ro; uint8_t *a8, *n8, *r8; } PW = { -1 };
+enum { PW_ROWS = 128 };
 static const pbr *pbr_get(int kind) {
+  while (!pbr_warm(kind, true)) {}
+  return &PB[kind];
+}
+bool pbr_warm(int kind, bool finish) { /* finish: the textures made too (else true once the pixels are) */
   pbr *r = &PB[kind];
-  if (r->map) return r;
+  if (r->map) return true;
+  if (PW.kind == kind && PW.phase == 2 && !finish) return true;
   const int N = kind == TX_GROUND ? 1024 : 256; /* the yard floor is one big sheet with painted features, the rest tile small */
-  float *h = malloc(sizeof(float) * N * N), *alb = malloc(sizeof(float) * N * N * 3), *ro = malloc(sizeof(float) * N * N);
-  for (int y = 0; y < N; y++)
+  if (PW.kind != kind) {
+    PW.kind = kind, PW.y = 0, PW.phase = 0;
+    PW.h = malloc(sizeof(float) * N * N), PW.alb = malloc(sizeof(float) * N * N * 3), PW.ro = malloc(sizeof(float) * N * N);
+  }
+  CW_PROFILE_SCOPE("view.texture");
+  float *h = PW.h, *alb = PW.alb, *ro = PW.ro;
+  int y1 = PW.y + PW_ROWS < N ? PW.y + PW_ROWS : N;
+  if (PW.phase == 0) {
+  for (int y = PW.y; y < y1; y++)
     for (int x = 0; x < N; x++) {
       float u = (float)x / N, v = (float)y / N, ht, c0, c1, c2, rough;
       float n = fbm(u, v, 4, 5, 10u + (uint32_t)kind * 31u), g = h01((uint32_t)x + 5000u * (uint32_t)kind, (uint32_t)y);
@@ -367,8 +384,15 @@ static const pbr *pbr_get(int kind) {
       alb[(y * N + x) * 3] = c0, alb[(y * N + x) * 3 + 1] = c1, alb[(y * N + x) * 3 + 2] = c2;
       ro[y * N + x] = rough;
     }
-  uint8_t *a8 = malloc(N * N * 4), *n8 = malloc(N * N * 4), *r8 = malloc(N * N * 4);
-  for (int y = 0; y < N; y++)
+  PW.y = y1;
+  if (PW.y < N) return false;
+  PW.phase = 1, PW.y = 0;
+  PW.a8 = malloc(N * N * 4), PW.n8 = malloc(N * N * 4), PW.r8 = malloc(N * N * 4);
+  return false;
+  }
+  uint8_t *a8 = PW.a8, *n8 = PW.n8, *r8 = PW.r8;
+  if (PW.phase == 1)
+  for (int y = PW.y; y < y1; y++)
     for (int x = 0; x < N; x++) {
       float dx = (h[y * N + (x + 1) % N] - h[y * N + (x + N - 1) % N]) * 4.0f, dy = (h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x]) * 4.0f;
       float l = sqrtf(dx * dx + dy * dy + 1.0f);
@@ -391,13 +415,20 @@ static const pbr *pbr_get(int kind) {
       r8[i] = r8[i + 1] = r8[i + 2] = (uint8_t)(CW_CLAMP(ro[y * N + x], 0, 1) * 255.0f);
       r8[i + 3] = 255;
     }
+  if (PW.phase == 1) {
+    PW.y = y1;
+    if (PW.y < N) return false;
+    PW.phase = 2;
+  }
+  if (!finish) return true;
   r->map = tex_finish(a8, true, N);
   r->normal = tex_finish(n8, false, N);
   r->rough = tex_finish(r8, false, N);
   r->n = N;
   r->px[0] = a8, r->px[1] = n8, r->px[2] = r8; /* kept: repeated copies are made from them */
   free(h), free(alb), free(ro);
-  return r;
+  PW.kind = -1;
+  return true;
 }
 enum { RC = 24 };
 static struct { int kind; float repeat; t3_texture *t[3]; } rc[RC]; /* the repeated copies made (view_free drops them) */
@@ -946,6 +977,10 @@ bool view_init_step(cw_node root, int *done, int *total) {
   static int step;
   static bool have;
   *total = S_DONE;
+  if (step == S_GROUND && !pbr_warm(TX_GROUND, false)) { /* the floor's texture set, a band of rows a call */
+    *done = 0;
+    return false;
+  }
   int s = step++;
   *done = step;
   if (s == S_GROUND) {

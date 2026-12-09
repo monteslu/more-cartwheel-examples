@@ -123,7 +123,12 @@ static cw_sound make_music(float bpm, const int *notes, int count, float root, i
 extern cw_bus pp_music_bus(void);
 extern cw_bus pp_sfx_bus(void);
 
+/* the sounds in two parts (the start's warm-up makes them in two calls): the effects, then the crowd, notes and music */
 void sfx_init(void) {
+  sfx_init_first();
+  sfx_init_music();
+}
+void sfx_init_first(void) {
   S[SFX_BLIP] = make(0.05f, 700, 700, 0.25f, 0, 0);
   S[SFX_SELECT] = make(0.14f, 520, 1040, 0.3f, 0, 0);
   S[SFX_BACK] = make(0.14f, 520, 260, 0.3f, 0, 0);
@@ -139,6 +144,8 @@ void sfx_init(void) {
   S[SFX_BOUNCE] = make(0.1f, 200, 500, 0.3f, 0, 0);
   S[SFX_BUZZ] = make(0.25f, 140, 120, 0.35f, 2, 0);
   S[SFX_POP] = make(0.08f, 900, 300, 0.35f, 0, 0.2f);
+}
+void sfx_init_music(void) {
   S[SFX_OOH] = make_crowd(1.3f);
   static const float notes[8] = { 261.63f, 293.66f, 329.63f, 392.0f, 440.0f, 523.25f, 587.33f, 659.25f };
   for (int i = 0; i < 8; i++) S[SFX_NOTE0 + i] = make(0.35f, notes[i], notes[i], 0.35f, 0, 0);

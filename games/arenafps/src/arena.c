@@ -6,6 +6,8 @@
 #include <time.h>
 
 #include "cartwheel/csg.h"
+#include "cartwheel/jobs.h"
+#include "cartwheel/profile.h"
 #include "game.h"
 #include "crowd.h"
 #include "cartwheel/quality.h"
@@ -943,7 +945,21 @@ static void arena_release_mesh(t3_mesh *mesh) {
   t3_release(mesh);
 }
 
-void arena_build(int id, cw_node world_root) {
+/* The build in stages (arena_build_step), so a load draws its screen between them: the level's pieces, the coplanar
+ * separation and the navmesh (both on a background job, polled), one material's texture set a band of rows a call, one
+ * mesh, the extras, the pickups. The same work in the same order as before; arena_build runs every stage in one call */
+static struct {
+  int stage, k;
+  bool bg;      /* the background job runs the separation and the navmesh (a stepped load); inline otherwise */
+  cw_job *job;
+  cw_nav_geom geom;
+  cw_nav_config nc;
+  int sep_on;
+  double sep_ms;
+} AB;
+
+static void ab_head(int id, cw_node world_root) {
+  CW_PROFILE_SCOPE("arena.head");
   nstand = 0;
   bg_have = false;
   memset(&A, 0, sizeof A);
@@ -972,19 +988,34 @@ void arena_build(int id, cw_node world_root) {
     default: break; /* the Battle map: no shell, its ground, field wall and berm are level pieces */
   }
   if (tune("skyline", 1) > 0.5f && id < ARENA_BATTLE) { if (id == 0) skyline_foundry(); else skyline(id); } /* ARENA_T_skyline=0 (autopilot): the void, for before and after */
+  AB.sep_on = tune("separate", 1) > 0.5f;
+}
+
+static void ab_separate(void *ctx) {
+  (void)ctx;
   { /* faces laid flush on others (decks, trims, wall boxes sharing a face) 5 mm proud: no surface fights another for the depth test */
     clock_t t0 = clock();
     int left = 0, moved = 0;
     /* ARENA_T_separate=0 (autopilot): left as built, the flash sweep's control */
-    for (int pass = 0; pass < 3 && (pass == 0 || left) && tune("separate", 1) > 0.5f; pass++) moved += mb_separate_coplanar(MB, K_KINDS, 0.005f, &left); /* (slivers a pass missed) */
-    cw_info("arena %s: %d vertices moved off shared planes in %.1f ms, %d pairs left", ARENA_INFO[id].name, moved, (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC, left);
+    for (int pass = 0; pass < 3 && (pass == 0 || left) && AB.sep_on; pass++) moved += mb_separate_coplanar(MB, K_KINDS, 0.005f, &left); /* (slivers a pass missed) */
+    AB.sep_ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC;
     A.coplanar_moved = moved, A.coplanar_left = left;
-    if (left) cw_warn("arena %s: %d faces still share a plane after separating", ARENA_INFO[id].name, left);
   }
+}
+static void ab_separate_log(void) { /* (on the main thread) */
+  int id = A.id, moved = A.coplanar_moved, left = A.coplanar_left;
+  cw_info("arena %s: %d vertices moved off shared planes in %.1f ms, %d pairs left", ARENA_INFO[id].name, moved, AB.sep_ms, left);
+  if (left) cw_warn("arena %s: %d faces still share a plane after separating", ARENA_INFO[id].name, left);
+}
+
+/* one material's mesh (its texture set made already, or made here) */
+static void ab_mesh(int k) {
+  CW_PROFILE_SCOPE("arena.mesh");
+  int id = A.id;
   {
-    for (int k = 0; k < K_KINDS; k++) {
+    {
       mesh_build *b = &MB[k];
-      if (!b->nv) continue;
+      if (!b->nv) return;
       t3_geometry *geo = mb_finish(b);
       t3_material *m = t3_mesh_physical_material_new(0xffffff);
       m->vertex_colors = true;
@@ -1012,6 +1043,11 @@ void arena_build(int id, cw_node world_root) {
       arena_release_mesh(mesh);
     }
   }
+}
+
+static void ab_extras(void) {
+  CW_PROFILE_SCOPE("arena.extras");
+  int id = A.id;
   /* a reflection probe over the whole arena: shiny surfaces reflect the walls instead of open sky, and (ambient) the fill light
    * comes from what the arena really looks like, darker under the walls, coloured by them, instead of a flat sky dome */
   if (tune("probe", 1) > 0.5f) {
@@ -1094,6 +1130,10 @@ void arena_build(int id, cw_node world_root) {
     t3_release(m);
     arena_release_mesh(mesh);
   }
+}
+
+static void ab_items(void) {
+  CW_PROFILE_SCOPE("arena.items");
   /* pickups: a spinning gem and a small coloured light each */
   for (int i = 0; i < A.nitems; i++) {
     item *it = &A.items[i];
@@ -1130,6 +1170,16 @@ void arena_build(int id, cw_node world_root) {
     cw_node3d_set_position(it->light, v3(it->pos.x, it->floor_y + 1.5f, it->pos.z));
     cw_node_add_child(A.root, it->light);
   }
+}
+
+static void ab_nav(void *ctx) {
+  (void)ctx;
+  A.nav = cw_navmesh_build(&AB.nc, &AB.geom);
+}
+
+/* the navmesh's input: every static shape and the links (the build itself is ab_nav) */
+static void ab_nav_geom(void) {
+  CW_PROFILE_SCOPE("arena.nav_geom");
   /* the navmesh over every static shape */
   cw_nav_geom g = { 0 };
   cw_nav_geom_add_world3d(&g, A.world, NULL, CW_NAV_AREA_WALK);
@@ -1158,8 +1208,12 @@ void arena_build(int id, cw_node world_root) {
   nc.agent_max_climb = 0.5f;
   nc.agent_max_slope = 40;
   nc.tile_size = 64;
-  A.nav = cw_navmesh_build(&nc, &g);
-  cw_nav_geom_free(&g);
+  AB.geom = g, AB.nc = nc;
+}
+
+static void ab_nav_done(void) {
+  int id = A.id;
+  cw_nav_geom_free(&AB.geom);
   cw_navmesh_stats st = cw_navmesh_get_stats(A.nav);
   A.nav_build_ms = st.build_ms;
   A.nav_polys = st.polys;
@@ -1170,6 +1224,65 @@ void arena_build(int id, cw_node world_root) {
   cw_navmesh_set_query_extents(A.nav, v3(2, 4, 2));
   cw_info("arena %s: %d triangles-polys, navmesh %.1f ms, %d of %d links connected", ARENA_INFO[id].name, st.polys,
           st.build_ms, A.nav_links_connected, A.nav_links);
+}
+
+/* a stage (or a slice of one) a call; true when the arena is built. bg: the separation and the navmesh on a background job */
+bool arena_build_step(int id, cw_node world_root, bool bg) {
+  enum { S_HEAD, S_SEP, S_SEP_WAIT, S_TEX, S_MESH, S_EXTRAS, S_ITEMS, S_NAV, S_NAV_WAIT };
+  switch (AB.stage) {
+    case S_HEAD:
+      AB.bg = bg;
+      ab_head(id, world_root);
+      AB.stage = S_SEP;
+      return false;
+    case S_SEP:
+      if (AB.bg) AB.job = cw_job_background(ab_separate, NULL);
+      else ab_separate(NULL);
+      AB.stage = S_SEP_WAIT;
+      return false;
+    case S_SEP_WAIT:
+      if (AB.job && !cw_job_done(AB.job)) return false;
+      AB.job = NULL;
+      ab_separate_log();
+      AB.k = 0;
+      AB.stage = S_TEX;
+      return false;
+    case S_TEX: /* the next material's texture set, a band of rows a call (the mesh takes it made) */
+      while (AB.k < K_KINDS && !MB[AB.k].nv) AB.k++;
+      if (AB.k >= K_KINDS) { AB.stage = S_EXTRAS; return false; }
+      if (tex_warm(KM[AB.k].tex)) AB.stage = S_MESH;
+      return false;
+    case S_MESH:
+      ab_mesh(AB.k++);
+      AB.stage = S_TEX;
+      return false;
+    case S_EXTRAS:
+      ab_extras();
+      AB.stage = S_ITEMS;
+      return false;
+    case S_ITEMS:
+      ab_items();
+      AB.stage = S_NAV;
+      return false;
+    case S_NAV:
+      ab_nav_geom();
+      if (AB.bg) AB.job = cw_job_background(ab_nav, NULL);
+      else ab_nav(NULL);
+      AB.stage = S_NAV_WAIT;
+      return false;
+    case S_NAV_WAIT:
+      if (AB.job && !cw_job_done(AB.job)) return false;
+      AB.job = NULL;
+      ab_nav_done();
+      AB.stage = S_HEAD;
+      return true;
+  }
+  return true;
+}
+
+/* the build in one call */
+void arena_build(int id, cw_node world_root) {
+  while (!arena_build_step(id, world_root, false)) {}
 }
 
 void arena_gi_quality(void) {
@@ -1902,3 +2015,5 @@ static void skyline(int id) {
   t3_release(mt);
   arena_release_mesh(mesh);
 }
+
+bool arena_build_waiting(void) { return AB.job && !cw_job_done(AB.job); }

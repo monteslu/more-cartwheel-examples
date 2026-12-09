@@ -1,5 +1,6 @@
 /* jetski: wave racing on a volcanic atoll. See README.md. */
 #include <math.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -478,9 +479,44 @@ static void init(void *user) {
   a_back = cw_action_find("lean_back"), a_fwd = cw_action_find("lean_fwd");
   a_throttle = cw_action_find("throttle"), a_trick = cw_action_find("trick"), a_turbo = cw_action_find("turbo"), a_kick = cw_action_find("kick");
   cw_shell_init(&(cw_shell_desc){ .title = "jetski", .max_players = 1, .start = start, .game_save_size = 128, .game_save_version = 1 });
-  view_init();
-  hud_init();
-  audio_init();
+  /* the rest: warmup */
+}
+
+/* the start's load, a part a call (about 25 ms of them a frame): view_init's parts (view_init_step), the sounds, the
+ * rest of init. The same work in the same order as one init */
+static void init_rest(void);
+static bool warmup(void *user) {
+  (void)user;
+  enum { W_VIEW, W_HUD, W_SOUNDS, W_AUDIO, W_REST, W_DONE };
+  static int stage, units;
+  static uint64_t last_frame = UINT64_MAX;
+  const int total = 64;
+  bool again = cw_frame_index() == last_frame; /* called again in the same frame: a test's whole warm-up in one frame */
+  last_frame = cw_frame_index();
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  do {
+    switch (stage) {
+      case W_VIEW: {
+        int r = view_init_step(again);
+        if (r == 1) stage = W_HUD;
+        else if (r < 0) goto out; /* its files load in the background: the frame back */
+        break;
+      }
+      case W_HUD: hud_init(); stage = W_SOUNDS; break;
+      case W_SOUNDS: audio_init_sounds(); stage = W_AUDIO; break;
+      case W_AUDIO: audio_init(); stage = W_REST; break;
+      case W_REST: init_rest(); stage = W_DONE; break;
+    }
+    units++;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+  } while (stage != W_DONE && (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6 < 25.0);
+out:
+  cw_loading_set(stage == W_DONE ? total : (units < total - 1 ? units : total - 1), total, CW_LOAD_MESHES);
+  return stage == W_DONE;
+}
+
+static void init_rest(void) {
   radio_init();
   menu_init();
   /* the graphics start on Auto: the level this machine carries, from High down (the player's saved choice, which the
@@ -891,7 +927,7 @@ static void render(void *user, double alpha) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc app = { .width = 1920, .height = 1080, .debug = true, .reversed_depth = true, .init = init, .fixed_update = fixed_update, .render = render };
+  static cw_app_desc app = { .width = 1920, .height = 1080, .debug = true, .reversed_depth = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render };
   cw_project_apply_app(&app);
   if (getenv("JETSKI_SMALL")) app.width = 192, app.height = 108; /* sim checks on a software GL */
   app.save = cw_shell_save_region();

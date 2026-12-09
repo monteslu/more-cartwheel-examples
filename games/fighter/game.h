@@ -41,6 +41,8 @@ void char_shade(t3_object *scene);
 /* chars.c: skinned fighters (assets/models, made by tools/make-characters.mjs), posed from the simulation */
 typedef struct fighter_model fighter_model;
 bool models_preload(void); /* parse and upload the four fighters once (start-up) */
+void models_request(void); /* models_preload's loads started in the background (the warm-up), polled with */
+bool models_ready(void);   /* models_ready; models_preload then finds them made */
 fighter_model *model_new(int def, cw_node parent);  /* an instance of the preloaded model: no parse, no upload */
 void model_reset(fighter_model *m);
 void model_park(fighter_model *m); /* visible, out of sight under the floor (warming its draw state) */
@@ -65,11 +67,15 @@ typedef struct crowd { int n; crowd_member m[CROWD_MAX]; float excite; uint32_t 
 extern int32_t crowd_same_max; /* debug crowd.same: the most spectators that threw their arms up on one frame */
 extern int crowd_sync;          /* test switch: the crowd as it was (every spectator hears an event at once, alike) */
 void crowd_load(crowd *c, int stage, cw_node parent);
+void crowd_begin(crowd *c);                                    /* crowd_load a member a call: crowd_begin, then */
+void crowd_add(crowd *c, int stage, cw_node parent, int i); /* crowd_add for each i below CROWD_MAX */
 void crowd_free(crowd *c);
 void crowd_frame(crowd *c, const ft_game *g, float dt);
 
 /* stage.c: the modelled stage background, its ambient life and the fighters' rim lights */
 void stage_load(int stage, cw_node parent);
+void stage_load_head(int stage, cw_node parent); /* stage_load in steps (the start's warm-up): the head, then */
+bool stage_load_crowd(int stage, int i);          /* a crowd member a call (i from 0) until it returns true */
 void stage_free(void);
 void stage_frame(const ft_game *g, float dt);
 void stage_set_showcase(bool on); /* the rim lights become key lights on the faces (select and result screens) */

@@ -2,6 +2,9 @@
  * by the native game and the dual GL/WebGPU cart. pirates_auto plays a match
  * without input for screenshots and cross-host gates. */
 #include <math.h>
+#include "cartwheel/profile.h"
+#include "cartwheel/resource.h"
+#include <time.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -789,13 +792,41 @@ static void scenery_sway(void) {
 
 static void apply_graphics(void);
 static void build_map_scene(void);
+static bool build_map_step(void);
 static void build_map(void) { build_map_scene(); apply_graphics(); }
-static void build_map_scene(void) {
+static void build_map_scene(void) { while(!build_map_step()){} }
+/* the map in steps (the start's warm-up runs one a call): the coast, the volcano, a harbor a call, the baked light, the sea.
+ * The same work in the same order as one build_map_scene */
+static int bm_step;
+static bool bm_prefetch, bm_again; /* the warm-up: load the coast's models in the background first; a test's one-frame warm-up */
+static cw_res bm_res[2];
+static bool build_map_step(void) {
+  switch(bm_step) {
+  case 0: {
+  CW_PROFILE_SCOPE("map.clear");
   if(cw_body3d_valid(seabed_body))cw_body3d_destroy(seabed_body);
   cw_heightfield3d_destroy(seabed_field);
   if(cw_node_valid(G.environment))cw_node_free(G.environment);
   G.environment=cw_node_new("Node3D","Environment");cw_node_add_child(G.world,G.environment);
-  prepare_ports();make_coast();navigation_init();
+  prepare_ports();
+  if(bm_prefetch){ /* the coast's first two models in the background (the same loads make_coast makes, in its order) */
+    bm_res[0]=cw_res_load_async(active_map?"res://models/lagoon.glb":"res://models/coast.glb",CW_RES_GLTF,NULL,NULL);
+    bm_res[1]=cw_res_load_async("res://models/coconut-palm.glb",CW_RES_GLTF,NULL,NULL);
+  }
+  bm_step=-1;return false;
+  }
+  case -1: {
+  if(bm_prefetch&&(cw_res_get_state(bm_res[0])==CW_RES_STATE_LOADING||cw_res_get_state(bm_res[1])==CW_RES_STATE_LOADING)){
+    if(!bm_again)return false; /* (finished at the start of a later frame) */
+    cw_res_wait_all();
+  }
+  CW_PROFILE_SCOPE("map.coast");
+  make_coast();navigation_init();
+  if(bm_prefetch){cw_res_release(bm_res[0]);cw_res_release(bm_res[1]);bm_prefetch=false;}
+  bm_step=1;return false;
+  }
+  case 1: {
+  CW_PROFILE_SCOPE("map.volcano");
   if(!active_map) {
     cw_node lava=cw_node_new("Node3D","CraterLava");cw_node_add_child(G.environment,lava);
     t3_object *model=cw_gltf_instantiate(cw_res_load("res://models/crater-lava.glb",CW_RES_GLTF));
@@ -814,12 +845,21 @@ static void build_map_scene(void) {
     cw_node3d_set_scale(n,(t3_vec3){.38f,.38f,.38f});
     cw_node_set(n,"visible",cw_val_bool(false));eruption.rocks[i]=n;
   }
-  for(int i=0;i<CAPTAINS;i++)make_port(i);
+  bm_step=2;return false;
+  }
+  default:
+  if(bm_step<2+CAPTAINS){CW_PROFILE_SCOPE("map.port");make_port(bm_step-2);bm_step++;return false;}
+  if(bm_step==2+CAPTAINS){
+  CW_PROFILE_SCOPE("map.light");
   /* the map's baked light (tools: the pirates_bake command writes it); without it the island and harbors draw lit in
    * real time as before, casting into the sun's shadow map */
   cw_lightmap_free(G.lightmap);G.lightmap=NULL;
   if(!G.no_lightmap)G.lightmap=cw_lightmap_load(active_map?"lightmaps/lagoon.cwlm":"lightmaps/shoals.cwlm");
   if(G.lightmap)cw_lightmap_apply_shaded(cw_scene_app_tree(),G.world,G.lightmap,1,CW_LIGHTMAP_BAKED);
+  bm_step++;return false;
+  }
+  }
+  CW_PROFILE_SCOPE("map.sea");
   scenery_sway();
   /* The water rectangle is 144 x 108 metres. Ease the ocean swells down
    * over the last eight metres of shallow water; CPU buoyancy shares it. */
@@ -834,16 +874,31 @@ static void build_map_scene(void) {
     cw_water_set_wave_mask(G.water,shelter,145,109);free(shelter);
   }
   cw_water_rebake_floor(G.water);
+  bm_step=0;
+  return true;
 }
 
-static void setup_world(void) {
+/* setup_world in steps (the start's warm-up runs one a call): the map's (build_map_step), a ship a call, the rest. The same
+ * work in the same order as one setup_world */
+static bool setup_world_step(void) {
+  static int st, ship;
+  switch(st) {
+  case 0:
   G.world = cw_node_get(cw_tree_root(cw_scene_app_tree()), "Root");
   G.water = cw_node_get(G.world, "Water");
   G.camera = cw_node_get(G.world, "Camera");
   cw_node3d_look_at(G.camera, (t3_vec3){ 0, 0, 2 }, (t3_vec3){ 0, 1, 0 });
   effects_init(G.world);
-  build_map();
-  for (int i = 0; i < SHIPS; i++) G.ships[i].root = make_ship_model(i);
+  st=1;return false;
+  case 1:
+  if(build_map_step()){apply_graphics();st=2;ship=0;}
+  return false;
+  case 2:
+  {CW_PROFILE_SCOPE("world.ship");G.ships[ship].root = make_ship_model(ship);}
+  if(++ship<SHIPS)return false;
+  st=3;return false;
+  }
+  CW_PROFILE_SCOPE("world.rest");
   for (int i = 0; i < SHIPS; i++) cw_water_refraction_hide(G.water,G.ships[i].root);
   G.cargo_root=cw_node_new("Node3D","CargoGroup");cw_node_add_child(G.world,G.cargo_root);
   cw_water_refraction_hide(G.water,G.cargo_root);
@@ -857,6 +912,8 @@ static void setup_world(void) {
     cw_node_set(b->node, "visible", cw_val_bool(false));
   }
   cw_water_rebake_floor(G.water);
+  st=0;
+  return true;
 }
 
 static void place_ship(int i) {
@@ -2777,7 +2834,32 @@ static void init(void *user) {
   if (SAVE.magic == SAVE_MAGIC) cw_text_scale_restore(SAVE.text);
   cw_quality_on_change(quality_changed, NULL);
   G.no_lightmap = getenv("PIRATES_NO_LIGHTMAP") != NULL; /* dev: the maps lit in real time, for a before and after */
-  setup_world();
+  /* the world and the rest of init: warmup */
+}
+
+/* the start's load, a part a call (about 25 ms of them a frame): setup_world's steps, then the rest of init. The same work in
+ * the same order as one init */
+static void init_rest(void);
+static bool warmup(void *user) {
+  (void)user;
+  static int done, units, first = 1;
+  static uint64_t last_frame = UINT64_MAX;
+  const int total = 24;
+  bm_again = cw_frame_index() == last_frame; /* called again in the same frame: a test's whole warm-up in one frame */
+  last_frame = cw_frame_index();
+  if (first) bm_prefetch = true, first = 0;
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  do {
+    if (setup_world_step()) { init_rest(); done = 1; }
+    units++;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+  } while (!done && (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6 < 25.0);
+  cw_loading_set(done ? total : (units < total - 1 ? units : total - 1), total, CW_LOAD_MESHES);
+  return done;
+}
+
+static void init_rest(void) {
   G.post = cw_node_get(G.world, "Post");
   apply_graphics();
   G.state = TITLE; G.mode = VOYAGE; G.joined = 1; G.humans = 1;
@@ -2855,7 +2937,7 @@ static void init(void *user) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc; (void)argv;
   static cw_app_desc app = { .title = "Pirates", .width = 1920, .height = 1080, .debug = true,
-                             .init = init, .shutdown = sound_shutdown, .fixed_update = fixed_update, .update = update, .render = render,
+                             .init = init, .warmup = warmup, .shutdown = sound_shutdown, .fixed_update = fixed_update, .update = update, .render = render,
                              .save = &SAVE, .save_size = sizeof SAVE };
   if (getenv("PIRATES_SMALL")) app.width = 480, app.height = 270;
   return cw_scene_app("main.cwscene", &app);

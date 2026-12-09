@@ -1308,6 +1308,27 @@ int world_platform(int biome, float w, int seed, t3_mesh **out) {
   return nm;
 }
 
+/* the generated materials, one a call (the start's warm-up makes them ahead of world_scene_build); true when all are made */
+bool world_materials_part(int i) {
+  static int made;
+  if (made >= 8 || i != made) return made >= 8;
+  switch (made++) {
+    case 0: g_mat[MT_ROCK] = pbr(gen_rock, 1.4f, 1.0f, false, 0); break;
+    case 1: g_mat[MT_GRASS] = pbr(gen_grass, 2.0f, 1.0f, false, 0); break;
+    case 2: g_mat[MT_CAVE] = pbr(gen_cave, 1.6f, 1.0f, true, 0.7f); break;
+    case 3: g_mat[MT_BRICK] = pbr(gen_brick, 4.0f, 1.0f, false, 0); break;
+    case 4:
+      g_mat[MT_BASALT] = pbr(gen_basalt, 1.8f, 1.0f, true, 1.1f);
+      g_mat[MT_PROP] = t3_mesh_physical_material_new(0xffffff);
+      g_mat[MT_PROP]->vertex_colors = true, g_mat[MT_PROP]->roughness = 0.75f, g_mat[MT_PROP]->side = T3_DOUBLE_SIDE;
+      g_mat[MT_GLOW] = basic_vcol(false, false, 1);
+      break;
+    case 5: g_mat[MT_WOOD] = pbr(gen_wood, 3.0f, 1.0f, false, 0); break;
+    case 6: g_mat[MT_ICE] = pbr(gen_ice, 1.0f, 1.0f, false, 0); break;
+    case 7: g_mat[MT_BELT] = pbr(gen_belt, 2.0f, 1.0f, false, 0); break;
+  }
+  return made >= 8;
+}
 void world_scene_build(game *g, cw_node root) {
   const level *L = &g->L;
   g_root = root;
@@ -1318,19 +1339,8 @@ void world_scene_build(game *g, cw_node root) {
   g_ledge_unheld = 0;
   g_plain_bug = getenv("COOP_PLAIN_BUG") != NULL;
   g_pit_old = getenv("COOP_PIT_OLD") != NULL;
-  if (!g_mat[MT_ROCK]) { /* once: every level draws with the same generated materials, and a level loads without a new set */
-  g_mat[MT_ROCK] = pbr(gen_rock, 1.4f, 1.0f, false, 0);
-  g_mat[MT_GRASS] = pbr(gen_grass, 2.0f, 1.0f, false, 0);
-  g_mat[MT_CAVE] = pbr(gen_cave, 1.6f, 1.0f, true, 0.7f);
-  g_mat[MT_BRICK] = pbr(gen_brick, 4.0f, 1.0f, false, 0);
-  g_mat[MT_BASALT] = pbr(gen_basalt, 1.8f, 1.0f, true, 1.1f);
-  g_mat[MT_PROP] = t3_mesh_physical_material_new(0xffffff);
-  g_mat[MT_PROP]->vertex_colors = true, g_mat[MT_PROP]->roughness = 0.75f, g_mat[MT_PROP]->side = T3_DOUBLE_SIDE;
-  g_mat[MT_GLOW] = basic_vcol(false, false, 1);
-  g_mat[MT_WOOD] = pbr(gen_wood, 3.0f, 1.0f, false, 0);
-  g_mat[MT_ICE] = pbr(gen_ice, 1.0f, 1.0f, false, 0);
-  g_mat[MT_BELT] = pbr(gen_belt, 2.0f, 1.0f, false, 0);
-  }
+  /* once: every level draws with the same generated materials, and a level loads without a new set */
+  for (int i = 0; !world_materials_part(i); i++) {}
   place_torches(L); /* first, so the scatter leaves their footing clear */
   /* terrain and props in chunks */
   for (int cx = 0; cx < WORLD_W; cx += CHUNK) {

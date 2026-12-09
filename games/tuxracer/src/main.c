@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cartwheel/profile.h"
 #include "cartwheel/core.h"
 #include "cartwheel/prompt.h"
 #include "cartwheel/environment.h"
@@ -271,7 +272,10 @@ static cw_node add(cw_node parent, const char *type, const char *name) {
 }
 
 static void ghost_look(tux_model *m);
-static void build_world(void) {
+/* the world in three parts (the start's warm-up runs a part a call): the nodes, Tux (build_world_tux), his ghost and the
+ * skies (build_world_skies) */
+static void build_world_a(void) {
+  CW_PROFILE_SCOPE("world.a");
   G.root = cw_tree_root(G.tree);
   G.vis = add(G.root, "VisibilityManager", "Visibility");
   cw_node_set(G.vis, "occlusion_cull", cw_val_bool(false));
@@ -356,8 +360,15 @@ static void build_world(void) {
   cw_node_set(G.cam, "fov", cw_val_float(60));
   cw_node_set(G.cam, "near", cw_val_float(0.2f));
   cw_node_set(G.cam, "far", cw_val_float(3000));
+}
+/* build_world's second and third parts (the start's warm-up runs a part a call): Tux, then his ghost and the skies */
+static void build_world_tux(void) {
+  CW_PROFILE_SCOPE("world.tux");
   if (!tux_load(&G.tux, cw_render3d_scene(G.tree))) CW_FATAL("tux model did not load");
   tux_set_visible(&G.tux, false);
+}
+static void build_world_skies(void) {
+  CW_PROFILE_SCOPE("world.skies");
   G.ghost_loaded = tux_load(&G.ghost_tux, cw_render3d_scene(G.tree));
   if (G.ghost_loaded) { ghost_look(&G.ghost_tux); tux_set_visible(&G.ghost_tux, false); }
   static const char *const CUBES[3] = { "sky/sunny.cube", "sky/cloudy.cube", "sky/night.cube" };
@@ -1262,10 +1273,28 @@ static void init(void *user) {
   G.m_up = cw_action_find("menu_up"), G.m_down = cw_action_find("menu_down"), G.m_left = cw_action_find("menu_left"), G.m_right = cw_action_find("menu_right");
   G.m_accept = cw_action_find("menu_accept"), G.m_back = cw_action_find("menu_back");
   G.tree = cw_scene_app_tree();
-  load_data();
-  build_world();
-  hud_init();
-  audio_init();
+  /* the rest: warmup */
+}
+
+/* the start's load, a part a call: the data and the world's nodes, Tux, his ghost and the skies, the HUD, the sounds,
+ * then the rest of init. The same work in the same order as one init */
+static void init_rest(void);
+static bool warmup(void *user) {
+  (void)user;
+  static int stage;
+  switch (stage++) {
+    case 0: load_data(); build_world_a(); break;
+    case 1: build_world_tux(); break;
+    case 2: build_world_skies(); break;
+    case 3: hud_init(); break;
+    case 4: audio_init(); break;
+    default: init_rest(); cw_loading_set(6, 6, CW_LOAD_MESHES); return true;
+  }
+  cw_loading_set(stage, 6, CW_LOAD_MESHES);
+  return false;
+}
+
+static void init_rest(void) {
   G.state = ST_TITLE;
   G.lives = INIT_NUM_LIVES;
   save_read();
@@ -1938,6 +1967,7 @@ cw_app_desc cw_main(int argc, char **argv) {
     .height = 540,
     .fixed_hz = TICK_HZ,
     .init = init,
+    .warmup = warmup,
     .fixed_update = fixed_update,
     .update = update,
     .render = render,

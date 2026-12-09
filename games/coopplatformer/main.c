@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cartwheel/profile.h"
 #include "cartwheel/audio.h"
 #include "cartwheel/debug.h"
 #include "cartwheel/explosions.h"
@@ -433,8 +434,31 @@ static void graves_reset(void);
 static bool project(float x, float y, float z, float W, float H, float *sx, float *sy);
 static void gore_step(float dt);
 static void gore_death(int who, int cause, float x, float y);
-static void build_scene(void) {
+/* build_scene in parts (build_scene_part), so a load can draw its screen between them: the level's world, its backdrop,
+ * its things, then the rest. The same work in the same order as one build_scene */
+static void build_scene_rest(void);
+static bool build_scene_part(int part) { /* true after the last */
   game *g = &G;
+  if (part == 1) {
+    CW_PROFILE_SCOPE("scene.backdrop");
+    world_backdrop(g);
+    {
+      float worst_mm;
+      g_scenery_dbg[1] = world_scenery_check(&g->L, &g_scenery_dbg[0], &worst_mm);
+      if (getenv("COOP_SCENERY")) printf("scenery: %d props seated, %d off the ground, worst %.1f mm\n", g_scenery_dbg[0], g_scenery_dbg[1], (double)worst_mm);
+    }
+    return false;
+  }
+  if (part == 2) {
+    CW_PROFILE_SCOPE("scene.things");
+    world_things_build(g);
+    world_near_build(g);
+    S.graves_due = true;
+    g_things_dbg[1] = world_things_check(&g->L, &g_things_dbg[0]);
+    return false;
+  }
+  if (part == 3) { build_scene_rest(); return true; }
+  CW_PROFILE_SCOPE("scene.world");
   cw_tree *tree = cw_scene_app_tree();
   S.root = cw_tree_root(tree);
   /* free whatever a previous match built */
@@ -442,16 +466,14 @@ static void build_scene(void) {
   S.world = make_node("Node3D", S.root, "World");
   S.nlight_src = 0;
   world_scene_build(g, S.world);
-  world_backdrop(g);
-  {
-    float worst_mm;
-    g_scenery_dbg[1] = world_scenery_check(&g->L, &g_scenery_dbg[0], &worst_mm);
-    if (getenv("COOP_SCENERY")) printf("scenery: %d props seated, %d off the ground, worst %.1f mm\n", g_scenery_dbg[0], g_scenery_dbg[1], (double)worst_mm);
-  }
-  world_things_build(g);
-  world_near_build(g);
-  S.graves_due = true;
-  g_things_dbg[1] = world_things_check(&g->L, &g_things_dbg[0]);
+  return false;
+}
+static void build_scene(void) {
+  for (int part = 0; !build_scene_part(part); part++) {}
+}
+static void build_scene_rest(void) {
+  CW_PROFILE_SCOPE("scene.rest");
+  game *g = &G;
   place_decals(&g->L);
   gore_build();
   graves_reset();
@@ -3734,10 +3756,7 @@ static void title_background(cw_shell_screen scr, cw_vec2 cv, void *user) {
 /* attract mode behind the title, join and settings screens: the real world, four bots with every ability running
  * the meadow and the first cave, looped. The shell pauses the tree under its menus, which stops fixed_update, so this
  * runs from render, one fixed step per frame. Its sounds stay off; a match start (start_match) replaces it. */
-static void attract_step(void) {
-  cw_shell_screen scr = cw_shell_screen_now();
-  if (scr != CW_SHELL_TITLE && scr != CW_SHELL_JOIN && scr != CW_SHELL_SETTINGS) return;
-  if (!g_attract || !G.world.id || G.nplayers == 0 || G.tick > 60 * 75) {
+static void attract_reset(void) { /* the attract run from its start (its scene: build_scene) */
     G.abilities = AB_DOUBLE | AB_CLAWS | AB_DASH;
     G.level = 0; /* the title always shows the meadow */
     sim_reset(&G, MAX_PLAYERS);
@@ -3746,6 +3765,35 @@ static void attract_step(void) {
       G.p[i].pf.can_dash = G.p[i].pf.can_wall_jump = true, G.p[i].pf.max_air_jumps = 1;
       G.p[i].invuln = 0;
     }
+}
+static bool attract_due(void) {
+  cw_shell_screen scr = cw_shell_screen_now();
+  if (scr != CW_SHELL_TITLE && scr != CW_SHELL_JOIN && scr != CW_SHELL_SETTINGS) return false;
+  return !g_attract || !G.world.id || G.nplayers == 0 || G.tick > 60 * 75;
+}
+/* the start's load: the title's attract run and its scene, a part of the scene a call (its first render built it all) */
+static bool warmup(void *user) {
+  (void)user;
+  static int part = -2, mat;
+  if (part == -2) {
+    if (!attract_due()) return true;
+    part = -1;
+  }
+  if (part == -1) { /* the level's generated materials first, one a call */
+    if (!world_materials_part(mat++)) { cw_loading_set(mat, 12, CW_LOAD_TEXTURES); return false; }
+    attract_reset();
+    part = 0;
+  }
+  bool done = build_scene_part(part++);
+  cw_loading_set(8 + part, 12, CW_LOAD_MESHES);
+  if (done) g_attract = true;
+  return done;
+}
+static void attract_step(void) {
+  cw_shell_screen scr = cw_shell_screen_now();
+  if (scr != CW_SHELL_TITLE && scr != CW_SHELL_JOIN && scr != CW_SHELL_SETTINGS) return;
+  if (attract_due()) {
+    attract_reset();
     build_scene();
     g_attract = true;
   }
@@ -4101,7 +4149,7 @@ cw_app_desc cw_main(int argc, char **argv) {
   (void)argc;
   (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc base = { .title = "Co-op Platformer", .width = 960, .height = 540, .debug = true, .init = init,
+  static cw_app_desc base = { .title = "Co-op Platformer", .width = 960, .height = 540, .debug = true, .init = init, .warmup = warmup,
                               .fixed_update = fixed_update, .render = render, .shutdown = shutdown_app };
   base.save = cw_shell_save_region();
   base.save_size = cw_shell_save_region_size();

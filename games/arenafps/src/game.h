@@ -170,6 +170,9 @@ typedef struct arena {
 extern arena A;
 
 void arena_build(int id, cw_node world_root);
+bool arena_build_step(int id, cw_node world_root, bool bg); /* a stage of it a call (a stepped load); true when built */
+bool arena_build_waiting(void); /* a stepped build waits on its background job */
+bool tex_warm(int kind); /* a band of rows of a texture set a call; true when it is made */
 void arena_free(void);
 void arena_gi_quality(void); /* the effects preset's level look: the bounce light grid (Medium and up), the ceiling lamps' reach */
 void arena_ground_check(void);

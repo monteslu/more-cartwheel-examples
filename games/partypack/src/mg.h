@@ -132,6 +132,8 @@ typedef enum {
   SFX_N = SFX_NOTE0 + 8
 } sfx_id;
 void sfx_init(void);
+void sfx_init_first(void); /* sfx_init in two parts: the effects, */
+void sfx_init_music(void); /* then the crowd, the notes and the music */
 void sfx(int id, float vol, float pitch);
 void sfx_music(int which); /* 0 off, 1 hub, 2 game */
 void sfx_music_stop(void);

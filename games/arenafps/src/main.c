@@ -13,7 +13,9 @@
  * game.hash, fighters.* (x, z, hp, score, alive per fighter), match.*,
  * nav.* (path queries, cost), views. */
 #include <stdlib.h>
+#include <time.h>
 #include "cartwheel/debug.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/aim.h"
 #include "cartwheel/anim.h"
 #include "cartwheel/ui.h"
@@ -2332,11 +2334,20 @@ static void clear_world(void) {
   G.world = (cw_node){ 0 };
 }
 
-static void build_world(int arena_id) {
+/* the world in three parts, so the start's load can run the arena's build a stage a frame (warmup) */
+static void build_world_begin(void) {
   clear_world();
   G.world = cw_node_new("Node3D", "World");
   cw_node_add_child(G.root, G.world);
+}
+static void build_world_end(int arena_id);
+static void build_world(int arena_id) {
+  build_world_begin();
   arena_build(arena_id, G.world);
+  build_world_end(arena_id);
+}
+static void build_world_end(int arena_id) {
+  CW_PROFILE_SCOPE("world.end");
   arena_mood(arena_id, G.env, G.sun, G.sky, G.fog, G.post);
   fx_init(G.world);
   for (int i = 0; i < MAXP; i++) {
@@ -4924,8 +4935,45 @@ static void init(void *user) {
     cw_node_add_child(G.root, G.cam[h]);
   }
   cw_node_set(G.cam[0], "current", cw_val_bool(true));
-  make_viewmodels();
-  build_world(G.arena_id); /* the join screen shows the arena, not an empty room */
+  /* the rest (the guns, the arena the join screen shows, init_rest) a stage a frame: warmup */
+}
+
+/* the start's load: the guns' texture sets a band of rows a call, the guns, then the arena (arena_build_step: its pieces,
+ * the separation and the navmesh on a background job, a texture set a band at a time, a mesh a call), then the rest of
+ * init. The same work in the same order as one init; each call runs stages for about 25 ms */
+static void init_rest(void);
+static bool warmup(void *user) {
+  (void)user;
+  enum { W_VM_TEX, W_VM, W_WORLD_BEGIN, W_ARENA, W_WORLD_END, W_REST, W_DONE };
+  static const int VM_TEX[] = { TEX_PAINT, TEX_PANEL_STEEL, TEX_STEEL, TEX_WOOD, TEX_CONCRETE }; /* vm_textures' sets */
+  static int stage, vt, units;
+  const int total = (int)(sizeof VM_TEX / sizeof *VM_TEX) * 11 + 14 * 12 + 16; /* about one a call (a set is 11 bands; the arena has 14 materials) */
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  do {
+    switch (stage) {
+      case W_VM_TEX:
+        if (vt >= (int)(sizeof VM_TEX / sizeof *VM_TEX)) stage = W_VM;
+        else if (tex_warm(VM_TEX[vt])) vt++;
+        break;
+      case W_VM: make_viewmodels(); stage = W_WORLD_BEGIN; break;
+      case W_WORLD_BEGIN: build_world_begin(); stage = W_ARENA; break;
+      case W_ARENA:
+        if (arena_build_step(G.arena_id, G.world, true)) stage = W_WORLD_END;
+        else if (arena_build_waiting()) goto out; /* the separation or the navmesh is still on its job: the frame back */
+        break;
+      case W_WORLD_END: build_world_end(G.arena_id); stage = W_REST; break; /* the join screen shows the arena, not an empty room */
+      case W_REST: init_rest(); stage = W_DONE; break;
+    }
+    units++;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+  } while (stage != W_DONE && (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6 < 25.0);
+out:
+  cw_loading_set(stage == W_DONE ? total : CW_MIN(units, total - 1), total, stage <= W_VM ? CW_LOAD_TEXTURES : CW_LOAD_MESHES);
+  return stage == W_DONE;
+}
+
+static void init_rest(void) {
   overview_cams();
   views_mode(); /* per-player gun layers and body masks (or, with sw view_hook 1, the old view hook) */
   cw_quality_on_change(quality_changed, NULL);
@@ -5078,7 +5126,7 @@ static void init(void *user) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc app = { .width = 960, .height = 540, .debug = true, .init = init, .fixed_update = fixed_update, .render = render };
+  static cw_app_desc app = { .width = 960, .height = 540, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed_update, .render = render };
   cw_project_apply_app(&app);
 #ifdef ARENA_AUTOPILOT
   { /* ARENA_RES=WxH: the output size (benches) */

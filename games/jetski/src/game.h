@@ -278,6 +278,7 @@ void sim_ramp_start(int r, float back, float aside); /* the human lined up with 
 extern int g_attract_clear;
 extern float g_fov_span, g_cam_roll_max; /* debug: fov_span, cam_roll */
 void view_init(void);
+int view_init_step(bool again); /* view_init a part a call (the warm-up; again: a test's one-frame warm-up): 1 done, 0 a part made, -1 waiting */
 void view_sync(double alpha);
 /* radio.c: the race radio (crew chief news, rivals' calls), its volume, the music duck under it, its subtitles */
 void radio_init(void);
@@ -366,6 +367,7 @@ void hud_init(void);
 void hud_draw(void);
 /* audio.c */
 void audio_init(void);
+void audio_init_sounds(void); /* audio_init's effects alone (the warm-up's first part of it) */
 void audio_tick(float dt);
 /* weather.c: the day's weather (it sets the sea, the wind, the water level and the look), the routes it opens and shuts,
  * the shoals it shows, the course's big water event, stunt scoring and the championship's forecast */
