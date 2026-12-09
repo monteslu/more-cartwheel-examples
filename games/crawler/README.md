@@ -99,9 +99,9 @@ The game reads pads only and names no keys: every wasmcart host maps the keyboar
   walls and everything that moves take the bake's light where they stand. The heroes carry lights, shots carry
   lights, and every moving light shows on the baked floor as a pool.
 - The camera looks down at a fixed wide zoom (12 tiles top to bottom), tilted 15 degrees so the walls show depth,
-  with everything that stands leaning to match, and scrolls with the group; the walls are low blocks whose tops
-  carry each tileset's look. Every floor is lit mid-key to its corners; torches, glows and the shots' lights are
-  accents on top of it. Heroes, shots and pickups are drawn over the crowd.
+  with everything that stands leaning further back so it stands up on screen, and scrolls with the group; the walls
+  are low blocks whose tops carry each tileset's look. Every floor is lit mid-key to its corners; torches, glows and
+  the shots' lights are accents on top of it. Heroes, shots and pickups are drawn over the crowd.
 - One screen holds at most 120 monsters: the spawners keep pouring, but at the cap the ones near the screen hold
   back and the monsters near it wait off it.
 - The Mage's fireball burns past white with a trail of flame and embers, heat haze and a light that lights the

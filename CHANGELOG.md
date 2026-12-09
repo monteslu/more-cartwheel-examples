@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.58.0
+
+- crawler: everything that stands (heroes, monsters, upright pickups, spawners) leans 40 degrees back toward the camera
+  instead of 15, so on the same overhead screen it stands up and shows its front and height: the heroes show chest,
+  shield and legs, the grotto's spores are rounded bodies instead of discs. The camera, the maze, the floor's rings and
+  shadows and the hits on the floor are as before. Launcher screenshots and background made again.
+
 ## 0.57.0
 
 - crawler: a new look on the same game and the same overhead screen. The floor is now a calm stage under the fight:
