@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.2
+
+- fighter: its four fighters' model loads start one a frame in the start's warm-up (starting all four at once read every file
+  in one 0.4 s frame); the same loads finished in the same order, frame 1200 the same to the bit as 0.59.1's.
+
 ## 0.59.1
 
 - Every game but crawler and brawler starts without a frame that freezes the loading screen: the work its start did in one

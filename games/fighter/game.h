@@ -41,7 +41,7 @@ void char_shade(t3_object *scene);
 /* chars.c: skinned fighters (assets/models, made by tools/make-characters.mjs), posed from the simulation */
 typedef struct fighter_model fighter_model;
 bool models_preload(void); /* parse and upload the four fighters once (start-up) */
-void models_request(void); /* models_preload's loads started in the background (the warm-up), polled with */
+bool models_request(void); /* models_preload's loads started in the background, one a call (the warm-up), polled with */
 bool models_ready(void);   /* models_ready; models_preload then finds them made */
 fighter_model *model_new(int def, cw_node parent);  /* an instance of the preloaded model: no parse, no upload */
 void model_reset(fighter_model *m);

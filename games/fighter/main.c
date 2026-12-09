@@ -1380,11 +1380,13 @@ static bool warmup(void *u) {
         load_stage_end();
         stage = W_MODELS;
         break;
-      case W_MODELS: /* load_match: fx_reset, then show_fighters (its models_preload finds the fighters loaded) */
-        fx_reset();
-        models_request();
-        stage = W_FIGHTERS;
-        break;
+      case W_MODELS: { /* load_match: fx_reset, then show_fighters (its models_preload finds the fighters loaded) */
+        CW_PROFILE_SCOPE("warm.models");
+        static bool reset;
+        if (!reset) fx_reset(), reset = true;
+        if (models_request()) stage = W_FIGHTERS;
+        goto out; /* a request a frame: each reads its file */
+      }
       case W_FIGHTERS: {
         CW_PROFILE_SCOPE("warm.fighters");
         if (!models_ready()) {
