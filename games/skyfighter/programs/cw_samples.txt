@@ -64,3 +64,17 @@ standard+instbig+shadow+l1881+s004
 standard+instbig+shadow+icol+l1881+s004
 standard+shadow+lmap+c1lmap+l1001
 standard+senv+l1000+xwaterlow
+# closure (tools/programs.mjs): 13 clustered twin state(s) (cluster and clusterns, the closure being off)
+depth+instbig+xclusterns
+standard+fog+instbig+l0001+xclusterns_csm
+standard+fog+instbig+l1001+xclusterns
+standard+fog+l0001+xclusterns_csm
+standard+fog+l1001+xclusterns
+standard+fog+trans+l0001+xclusterns_csm
+standard+fog+trans+l1001+xclusterns
+standard+instbig+icol+l1001+xclusterns
+standard+instbig+l1001+xclusterns
+standard+instbig+shadow+icol+l1041+s004+xclusterns
+standard+instbig+shadow+icol+l1241+s024+xclusterns
+standard+instbig+shadow+l1041+s004+xclusterns
+standard+instbig+shadow+l1241+s024+xclusterns

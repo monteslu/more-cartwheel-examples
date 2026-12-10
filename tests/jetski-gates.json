@@ -75,7 +75,7 @@
   {
     "name": "jetski-graphics-open",
     "script": "tests/jetski-graphics-open.mjs",
-    "note": "the Graphics page opened by the pad at 30 frames a second (two ticks a frame, a weak machine's) leaves the preset at High. Control: sw gfx_open_press 1, the page driven in the frame that opened it, moves High to Ultra"
+    "note": "the Graphics page opened by the pad at 30 frames a second (two ticks a frame, a weak machine's) leaves the preset at High. Control (native): sw gfx_open_press 1 and the engine's CW_TEST_QUALITY_MENU_OPEN_PRESS=1, the page driven in the frame that opened it, moves High to Ultra"
   },
   {
     "name": "jetski-podium",
