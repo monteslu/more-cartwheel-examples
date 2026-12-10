@@ -259,7 +259,7 @@ static void init(void *u) {
   G.fire = cw_action_find("fire"), G.magic = cw_action_find("magic"), G.join = cw_action_find("join");
   cw_shell_init(&(cw_shell_desc){ .title = "CRAWLER", .subtitle = "down through the dungeon together", .max_players = MAXP, .shared_screen = true,
                                   .game_save_size = sizeof(save_data), .game_save_version = 1, .start = start, .players_changed = players_changed,
-                                  .sound = shell_sound, .screen_changed = shell_screen });
+                                  .sound = shell_sound, .screen_changed = shell_screen, .prompts_setting = true });
   font = cw_ui_font_sans();
   cw_prompt_set_font(font);
   cw_quality_full_resolution(true); /* no preset draws below the output size: no upscaling */
@@ -769,7 +769,7 @@ static void banner(cw_vec2 cs, float u, float top) {
   char b[32];
   snprintf(b, sizeof b, "FLOOR %d", G.S.floor);
   const char *theme = THEME_NAME[CW_CLAMP(G.S.m.theme, 0, MZ_THEMES - 1)];
-  bool help = G.S.floor == 1 && G.floors_done == 0;
+  bool help = G.S.floor == 1 && G.floors_done == 0 && cw_shell_prompts_shown();
   float bs = 26 * u, maxw = cs.x - 2 * 340 * u; /* clear of the players' corner panels */
   const char *hl = help ? fit_prompt("{fire}: hold to shoot   {magic}: a potion   walk into a monster to fight it", 0, bs, maxw) : NULL;
   cw_text_metrics m0 = measure(b, 72 * u), m1 = measure(theme, 34 * u);

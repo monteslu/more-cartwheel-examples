@@ -2178,7 +2178,7 @@ static void init(void *user) {
   cw_shell_init(&(cw_shell_desc){ .title = "Co-op Platformer", .subtitle = "one to four players", .max_players = 4,
                                   .game_save_size = sizeof(save_t), .game_save_version = 6,
                                   .game_save_migrate = getenv("COOP_SAVE_NO_MIGRATE") ? NULL : save_migrate, .start = start_match,
-                                  .quit = quit_match, .sound = sound_hook, .draw_background = title_background });
+                                  .quit = quit_match, .sound = sound_hook, .draw_background = title_background, .prompts_setting = true });
   g_font = cw_ui_font_sans();
   audio_init();
   {
@@ -3950,7 +3950,7 @@ static void render(void *user, double alpha) {
       if (stack) g_words_dbg[2]++;
     }
 #ifndef COOP_AUTOPILOT /* the bots play the autopilot: nobody to tell, and each host would draw its own device's glyphs into the compared frames */
-    if (!g_map_open) {
+    if (!g_map_open && cw_shell_prompts_shown()) {
       /* each half of the hint retires once it has been done: a running jump that went far, a return to the flag (or
        * the third level reached without one). Both stay in the pause menu (title_background) */
       int mask = hint_mask();

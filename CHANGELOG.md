@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.61.0
+
+- **Show controls: On / Off** in the Settings of arenafps, brawler, coopplatformer, crawler and hordeshooter: Off hides
+  the reminder of the buttons each draws during play (arenafps's and brawler's lines at the start, coopplatformer's hint
+  line, the line under crawler's floor 1 banner and hordeshooter's opening one). On by default, kept in the save.
+  Prompts that ask for something now, the touch buttons and the pause menu's controls always show. The other games
+  draw no such reminder, or have menus of their own without the row.
+- **Every game on cartwheel-engine 0.127.0** (from 0.126.5), whose one fix for a player is a Water3D that keeps its
+  surface object when a graphics preset change rebuilds it. No shader changed, so no program table did.
+
 ## 0.60.0
 
 - **Every game on cartwheel-engine 0.126.5** (from 0.92.0). What a player sees from it: the graphics start on Auto at

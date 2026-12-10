@@ -328,7 +328,7 @@ static void init(void *u) {
   cw_shell_init(&(cw_shell_desc){ .title = "HORDE", .subtitle = "hold the yard together", .max_players = MAXP,
                                   .game_save_size = sizeof(save_data), .game_save_version = 1, .start = start,
                                   .pause_items = { "Restart run" }, .pause_item = pause_item,
-                                  .sound = shell_sound, .screen_changed = shell_screen });
+                                  .sound = shell_sound, .screen_changed = shell_screen, .prompts_setting = true });
   font = cw_ui_font_sans();
   cw_quality_full_resolution(true); /* no preset and no Auto step draws the yard below the output size: no upscaling */
   if (getenv("HORDE_QUALITY")) cw_quality_set((cw_quality)CW_CLAMP(atoi(getenv("HORDE_QUALITY")), 0, CW_QUALITY_COUNT - 1), true); /* 0 Very Low .. 4 Ultra */
@@ -930,7 +930,7 @@ static void hud(void) {
     else snprintf(b, sizeof b, G.banner_kind == 2 ? "WAVE %d  -  BOSS INCOMING" : G.banner_kind == 1 ? "WAVE %d" : "HOLD THE YARD", G.banner_n);
     float bs = 38 * u, by = CLEAR_Y(fmaxf(cs.y * 0.28f, mid + 6 * u), fminf(measure(b, bs).width, cs.x * 0.94f));
     float bh = text_wrapped(b, cx, by, cs.x * 0.94f, bs, rgba(1, G.banner_kind == 2 || G.banner_kind == 4 ? 0.35f : 0.85f, 0.3f, a)).height;
-    if (G.banner_kind == 0) /* the run's first moments: what the buttons do (the dash above all: the way out of a strike) */
+    if (G.banner_kind == 0 && cw_shell_prompts_shown()) /* the run's first moments: what the buttons do (the dash above all: the way out of a strike) */
       cw_prompt_text(font, "{fire} shoot     {dash} dash     {bomb} blast", -1, cw_v2(cx, by + bh + 4 * u), body(15 * u), rgba(1, 0.95f, 0.85f, a), CW_ALIGN_CENTER);
   }
   if (G.S.state == ST_CLEAR || G.S.state == ST_HATCH) { /* the floor is won: the way down */

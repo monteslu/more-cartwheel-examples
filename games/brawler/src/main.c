@@ -484,6 +484,7 @@ static void init(void *user) {
     .start = start,
     .sound = shell_sound,
     .screen_changed = shell_screen,
+    .prompts_setting = true,
   });
   audio_init();
   extern cw_sound music_make(int);

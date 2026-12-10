@@ -4297,7 +4297,7 @@ static void hud_view(int h) {
     }
   }
   if (f->spawn_guard > 0 && f->alive) cw_r2d_rect_lines(r, 3, cw_rgba(0.4f, 0.8f, 1, 0.5f));
-  bool hints = cw_shell_screen_now() != CW_SHELL_PAUSE && G.state == ST_PLAY && G.match_ticks < 60 * 9 && f->alive && f->deaths == 0 && f->score == 0;
+  bool hints = cw_shell_prompts_shown() && cw_shell_screen_now() != CW_SHELL_PAUSE && G.state == ST_PLAY && G.match_ticks < 60 * 9 && f->alive && f->deaths == 0 && f->score == 0;
   if (hints) { /* a newcomer's first seconds: the controls */
     float a = CW_MIN(1.0f, (float)(60 * 9 - G.match_ticks) / 60.0f) * 0.92f;
     float hs = body(CW_MIN(u * 0.82f, r.w / 30.0f)); /* the longer line is about 26 of these wide: it fits a half width view */
@@ -4889,7 +4889,7 @@ static void init(void *user) {
   G.bot_level = 1;
   BT.pool_setting = 2; /* Battle: 200 reinforcements a side */
   cw_shell_init(&(cw_shell_desc){ .title = "ARENA", .subtitle = "split screen shooter", .max_players = MAXH, .start = start, .sound = shell_sound, .players_changed = players_changed,
-                                  .game_save_size = sizeof(arena_save), .game_save_version = 1 });
+                                  .game_save_size = sizeof(arena_save), .game_save_version = 1, .prompts_setting = true });
   setup_load();
   G.ui_back = cw_action_find("ui_back"), G.ui_pause = cw_action_find("pause");
   /* the persistent scene: environment, sun, post, lights, four cameras */
