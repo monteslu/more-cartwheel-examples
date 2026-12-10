@@ -185,3 +185,5 @@ standard+map+rep+instbig+shadow+senv+ds+l2000+s100
 standard+map+rep+instbig+shadow+senv+ds+l2000+s100+xplain
 standard+map+rep+senv+ds+l2000+xplain
 standard+map+rep+shadow+senv+ds+l2000+s100+xplain
+# surveyed (tools/programs.mjs): 1 state(s) the runs drew
+depth+instbig+xterrainlow_plain

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.60.0
+
+- **Every game on cartwheel-engine 0.126.5** (from 0.92.0). What a player sees from it: the graphics start on Auto at
+  High and step down only where a machine cannot carry it (a player's own pick, or a host's preferred preset, still
+  wins); the loading screen moves every frame and shows the seconds of a long stage; the engine's rendering speedups
+  since 0.92.0 (culling, the depth prepass, shadow cascades, screen-space reflections and occlusion) and its fixes. The
+  engine's CHANGELOG lists each.
+- **skyfighter no longer stops with a memory error.** It names over 520 debug values, and
+  the engine's table held 512: a release cart wrote past it into the effects' state (a memory trap in the cart, at frame
+  719 of a run). Engine 0.126.5 holds 1,024. A mission flown for 1500 frames on the release cart now reports all 546 of
+  its values and keeps flying, on GL and WebGPU.
+- **Every program table generated again** for the engine's shaders (the shadowless twin of every clustered-light
+  state; the screen-space G-buffer states arenafps and tuxracer draw), and each game's cart surveyed along Auto's whole
+  ladder, the rungs between the presets included (High with shadows Medium, Medium with ambient occlusion off, Low with
+  effects Very Low), from the start and switched both ways in play: jetski's table gains the depth state of its far
+  terrain on Low with effects Very Low (`depth+instbig+xterrainlow_plain`), which Auto reaches in a race on a slow
+  machine.
+- **Tests**: jetski-graphics-open's control runs natively with the engine's CW_TEST_QUALITY_MENU_OPEN_PRESS=1 beside
+  `sw gfx_open_press 1` (from engine 0.125.0 the graphics page never reads the press that opened it, and a cart cannot
+  bring the old page back).
+- **Tests** for this engine move: every game's cart surveyed for missing program states at every preset and rung of
+  Auto's ladder and every switch between them, on GL and WebGPU through romdev (jetski's one state, above, the only one;
+  Tint accepts each of its WebGPU programs); each game's self-playing cart (or its cart) 1200 frames and its cart as a
+  player's host loads it, on the release carts through romdev on GL and WebGPU, draw with no missing state, skipped draw
+  or GPU error; skyfighter's sortie and crash gates through romdev; cart smoke.
+
 ## 0.59.3
 
 - Every game but crawler and brawler starts without a frame that freezes the loading screen: the work its start did in one

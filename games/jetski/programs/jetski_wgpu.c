@@ -407,6 +407,49 @@ static const t3_gen_attribute a_depth_instbig_xterrainlow[] = {
   { "nodeAttribute3", "vec4", 6, false },
 };
 
+/* ── depth+instbig+xterrainlow_plain ── */
+static const t3_bk_group_layout g_depth_instbig_xterrainlow_plain_terrainFrame = { "terrainFrame", 0, 160, 0, NULL, 0, NULL, 0 };
+static const t3_bk_group_layout g_depth_instbig_xterrainlow_plain_render = { "render", 1, 128, 0, NULL, 0, NULL, 0 };
+static const t3_bk_texture_layout t_depth_instbig_xterrainlow_plain_object[] = {
+  { "nodeUniform9", 1, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D, true, false, false, "ext.terrainNormals", 0 },
+  { "nodeUniform16", 2, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainControl", 0 },
+  { "nodeUniform17", 3, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainPair", 0 },
+  { "nodeUniform22", 5, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D_ARRAY, true, false, false, "ext.terrainAlbedo", 4 },
+  { "nodeUniform23", 7, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D_ARRAY, true, false, false, "ext.terrainLayerNormals", 6 },
+  { "nodeUniform24", 9, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D, true, false, false, "ext.terrainMacro", 8 },
+  { "nodeUniform5", 11, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainHeights", 0 },
+};
+static const t3_bk_group_layout g_depth_instbig_xterrainlow_plain_object = { "object", 2, 80, 10, t_depth_instbig_xterrainlow_plain_object, 7, NULL, 0 };
+static const t3_bk_group_layout *const groups_depth_instbig_xterrainlow_plain[] = { &g_depth_instbig_xterrainlow_plain_terrainFrame, &g_depth_instbig_xterrainlow_plain_render, &g_depth_instbig_xterrainlow_plain_object };
+static const t3_gen_property p_depth_instbig_xterrainlow_plain[] = {
+  { "object.matrixWorld", 2, 0, 64, false },
+  { "ext.terrainCam", 0, 0, 16, false },
+  { "ext.terrainGrid", 0, 16, 16, false },
+  { "ext.terrainHeight", 0, 32, 16, false },
+  { "ext.terrainLod", 0, 48, 16, false },
+  { "ext.terrainFar", 0, 64, 16, false },
+  { "ext.terrainUv0", 0, 80, 16, false },
+  { "ext.terrainUv1", 0, 96, 16, false },
+  { "ext.terrainSlope", 0, 112, 16, false },
+  { "ext.terrainSharp0", 0, 128, 16, false },
+  { "ext.terrainSharp1", 0, 144, 16, false },
+  { "camera.projectionMatrix", 1, 0, 64, false },
+  { "camera.matrixWorldInverse", 1, 64, 64, false },
+};
+static const uint8_t kb_depth_instbig_xterrainlow_plain[] = {0x00, 0x00, 0x80, 0x3f };
+static const t3_gen_constant k_depth_instbig_xterrainlow_plain[] = {
+  { 2, 64, 4, kb_depth_instbig_xterrainlow_plain + 0 },
+};
+static const t3_gen_attribute a_depth_instbig_xterrainlow_plain[] = {
+  { "position", "vec3", 0, false },
+  { "normal", "vec3", 1, false },
+  { "uv", "vec2", 2, false },
+  { "nodeAttribute0", "vec4", 3, false },
+  { "nodeAttribute1", "vec4", 4, false },
+  { "nodeAttribute2", "vec4", 5, false },
+  { "nodeAttribute3", "vec4", 6, false },
+};
+
 /* ── depth+instbig+xterrainmin ── */
 static const t3_bk_group_layout g_depth_instbig_xterrainmin_terrainFrame = { "terrainFrame", 0, 160, 0, NULL, 0, NULL, 0 };
 static const t3_bk_group_layout g_depth_instbig_xterrainmin_render = { "render", 1, 128, 0, NULL, 0, NULL, 0 };
@@ -13429,6 +13472,7 @@ static const t3_gen_program programs[] = {
   { "depth+instbig+xterrainfxmin", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrainfxmin", T3_GEN_WGPU, groups_depth_instbig_xterrainfxmin, 3, p_depth_instbig_xterrainfxmin, 17, a_depth_instbig_xterrainfxmin, 7, k_depth_instbig_xterrainfxmin, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 11, 12, 0 },
   { "depth+instbig+xterrainfxmin_plain", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrainfxmin_plain", T3_GEN_WGPU, groups_depth_instbig_xterrainfxmin_plain, 3, p_depth_instbig_xterrainfxmin_plain, 17, a_depth_instbig_xterrainfxmin_plain, 7, k_depth_instbig_xterrainfxmin_plain, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 11, 12, 0 },
   { "depth+instbig+xterrainlow", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrainlow", T3_GEN_WGPU, groups_depth_instbig_xterrainlow, 3, p_depth_instbig_xterrainlow, 13, a_depth_instbig_xterrainlow, 7, k_depth_instbig_xterrainlow, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 7, 8, 0 },
+  { "depth+instbig+xterrainlow_plain", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrainlow_plain", T3_GEN_WGPU, groups_depth_instbig_xterrainlow_plain, 3, p_depth_instbig_xterrainlow_plain, 13, a_depth_instbig_xterrainlow_plain, 7, k_depth_instbig_xterrainlow_plain, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 7, 8, 0 },
   { "depth+instbig+xterrainmin", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrainmin", T3_GEN_WGPU, groups_depth_instbig_xterrainmin, 3, p_depth_instbig_xterrainmin, 13, a_depth_instbig_xterrainmin, 7, k_depth_instbig_xterrainmin, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 13, 14, 0 },
   { "depth+instbig+xterrainmin_plain", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrainmin_plain", T3_GEN_WGPU, groups_depth_instbig_xterrainmin_plain, 3, p_depth_instbig_xterrainmin_plain, 13, a_depth_instbig_xterrainmin_plain, 7, k_depth_instbig_xterrainmin_plain, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 13, 14, 0 },
   { "depth+skin+xplain_rim", T3_GEN_DEPTH, 262144ull, { 1, 0, 0, 0 }, "plain_rim", T3_GEN_WGPU, groups_depth_skin_xplain_rim, 2, p_depth_skin_xplain_rim, 5, a_depth_skin_xplain_rim, 4, k_depth_skin_xplain_rim, 1, { 7, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 15, 16, 0 },
@@ -13593,4 +13637,4 @@ static const t3_gen_program programs[] = {
   { "standard+skin+senv+l2000+xrim", T3_GEN_STANDARD, 2359296ull, { 2, 0, 0, 0 }, "rim", T3_GEN_WGPU, groups_standard_skin_senv_l2000_xrim, 2, p_standard_skin_senv_l2000_xrim, 25, a_standard_skin_senv_l2000_xrim, 4, NULL, 0, { 7, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 285, 286, 0 },
   { "standard+skin+senv+l2000+xrim_waterline", T3_GEN_STANDARD, 2359296ull, { 2, 0, 0, 0 }, "rim_waterline", T3_GEN_WGPU, groups_standard_skin_senv_l2000_xrim_waterline, 2, p_standard_skin_senv_l2000_xrim_waterline, 31, a_standard_skin_senv_l2000_xrim_waterline, 4, NULL, 0, { 7, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 287, 288, 0 },
 };
-const t3_gen_table jetski_wgpu = { programs, 175 };
+const t3_gen_table jetski_wgpu = { programs, 176 };
