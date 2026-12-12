@@ -226,7 +226,13 @@ void stage_frame(const ft_game *g, float dt) {
       const float *c = FIGHTER_COL[f->def & 3];
       cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * (1 + 2.0f * w)));
       cw_node_set(S.rim[i], "color", cw_val_color(S.rim_c[i][0] + (c[0] - S.rim_c[i][0]) * w, S.rim_c[i][1] + (c[1] - S.rim_c[i][1]) * w, S.rim_c[i][2] + (c[2] - S.rim_c[i][2]) * w, 1));
-      if (cw_node_valid(S.key[i])) cw_node_set(S.key[i], "energy", cw_val_float(0));
+      /* Soft light from the rooftop sign reaches the face and hands.
+       * Keep the source camera-side when a fighter changes direction. */
+      if (cw_node_valid(S.key[i])) {
+        if (S.stage == 0)
+          cw_node3d_set_position(S.key[i], (t3_vec3){ fx + .8f, 2.85f + (float)f->y / 1000.0f, 2.25f });
+        cw_node_set(S.key[i], "energy", cw_val_float(S.stage == 0 ? 4.8f : 0));
+      }
     }
   }
   if (cw_node_valid(S.fill)) { /* the fill: low and soft from in front, between the camera and the fighters */

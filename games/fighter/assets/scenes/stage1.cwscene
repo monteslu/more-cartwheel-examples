@@ -12,7 +12,7 @@ north = 195
 sun_energy = 7
 sky_energy = 1.25
 mie = 2.8
-sun_disk_intensity = 1.4
+sun_disk_intensity = 0.015
 ground_color = color(0.0732, 0.0331, 0.0272, 1)
 env_update_angle = 2
 
@@ -32,18 +32,19 @@ ambient_color = color(0.3185, 0.2633, 0.5225, 1)
 ambient_energy = 0.06
 sky_color = color(0.2633, 0.214, 0.5225, 1)
 ground_color = color(0.1005, 0.0397, 0.0272, 1)
-hemi_energy = 0.45
+hemi_energy = 0.86
 
 [node name="Fog" parent="." type="HeightFog"]
 density = 0.0045
 height_falloff = 0.02
 base_height = -34
-use_sky_color = true
-sun_scatter = 0.6
+use_sky_color = false
+color = color(0.26, 0.18, 0.38, 1)
+sun_scatter = 0.22
 sun_g = 0.8
 max_opacity = 0.85
 start_distance = 14
-sky_distance = 400
+sky_distance = 160
 
 [node name="Post" parent="." type="PostProcess"]
 tonemap = AGX
@@ -63,7 +64,7 @@ vignette_intensity = 0.32
 vignette_smoothness = 0.6
 grade = true
 lut = "grades/dusk.cube"
-grade_intensity = 0.85
+grade_intensity = 0.61
 
 [node name="Camera" parent="." type="Camera3D"]
 position = vec3(0, 1.6, 9)
