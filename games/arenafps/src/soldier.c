@@ -82,8 +82,8 @@ static struct {
   cw_anim lean[4];
   bool ready;
 } MODEL[2];
-/* the leans, one clip a way (an additive's weight is 0 to 1): into a turn to the left or the right (the sideways pull
- * of speed times turn rate), forward into a start and back into a stop; each spread over the pelvis and the spine,
+/* the leans, one clip a way (an additive's weight is 0 to 1): into the acceleration across or along the body,
+ * including a reversal or stop at the end of a strafe; each spread over the pelvis and the spine,
  * keyed in each bone's own frame from a turn about a model axis (the model faces +z, its left is +x) */
 static const struct { const char *n; t3_vec3 ax; float deg; } LEANS[4] = { { "lean_l", { 0, 0, -1 }, 11 }, { "lean_r", { 0, 0, 1 }, 11 },
                                                                           { "lean_fw", { 1, 0, 0 }, 9 }, { "lean_bk", { -1, 0, 0 }, 6 } };
@@ -121,7 +121,7 @@ typedef struct body {
   t3_material *mat; /* this body's own copy of the soldier's material (its rim) */
   cw_node model, anim, tree, feet, look[4];
   cw_blend_id shot[NSHOT], legs, loco[2][NLOCO], idle[2], top;
-  float bx, by, rate, kick, look_w, feet_w, back, lean_s, lean_f, last_yaw, last_speed;
+  float bx, by, rate, kick, look_w, feet_w, back, lean_s, lean_f, last_vx, last_vz;
   int air_t, last_weapon, act_t, act, last_mhold, last_hit_t, last_throw_t, last_bash_t;
   bool was_alive, was_floor, lying;
   int lod, divisor, mesh_lod;
@@ -664,7 +664,7 @@ static void tick_body(int i, fighter *f, body *b, const t3_vec3 *eyes, int neyes
   }
   bool sh = lod <= 1;
   if (sh != b->shadow) set_cast(b->inst, sh), b->shadow = sh;
-  /* the mesh: the full one near by, past 15 m the packer's quarter (about 2,500 triangles: models/soldier_*.glb.cwimport),
+  /* the mesh: the full one near by, past 15 m the packer's quarter (about 3,100 triangles: models/soldier_*.glb.cwimport),
    * past 50 m its eighth; one primitive and one material, so a body costs one colour draw (and one shadow draw near by) */
   int ml = dist < 15 ? 0 : dist < 50 ? 2 : 3;
 #ifdef ARENA_AUTOPILOT
@@ -756,16 +756,18 @@ static void tick_body(int i, fighter *f, body *b, const t3_vec3 *eyes, int neyes
     cw_animtree_set_param(t, "air", f->alive && b->air_t > 8 ? 1 : 0);
     cw_animtree_set_param(t, "rate", b->rate);
   }
-  { /* the leans: into a turn by its sideways pull (speed x turn rate), forward into a start and back into a stop, each
-     * held over a fraction of a second (a lean, not each step's sway) */
-    float dy = f->yaw - b->last_yaw;
-    while (dy > CW_PI) dy -= 2 * CW_PI;
-    while (dy < -CW_PI) dy += 2 * CW_PI;
-    float acc = (sp - b->last_speed) / TICK_DT;
-    bool moving = f->alive && floor && sp > 1;
-    float ws = moving ? CW_CLAMP(dy / TICK_DT * sp / 10.0f, -1, 1) : 0, wf = moving ? CW_CLAMP(acc / 20.0f, -1, 1) : 0;
-    b->lean_s += (ws - b->lean_s) * 0.12f, b->lean_f += (wf - b->lean_f) * 0.1f;
-    b->last_yaw = f->yaw, b->last_speed = sp;
+  { /* Project actual acceleration onto the body axes. A turn in place
+     * or looking across a straight run should not bank the pelvis. */
+    t3_vec3 accel = v3((v.x - b->last_vx) / TICK_DT, 0, (v.z - b->last_vz) / TICK_DT);
+    b->last_vx = v.x, b->last_vz = v.z;
+    float ws = 0, wf = 0;
+    if (f->alive && floor) {
+      ws = CW_CLAMP(v3dot(accel, lt) / 13.0f, -1, 1);
+      wf = CW_CLAMP(v3dot(accel, fw) / 20.0f, -1, 1);
+    }
+    /* Load the outside leg quickly and settle more slowly after braking. */
+    b->lean_s += (ws - b->lean_s) * (fabsf(ws) > fabsf(b->lean_s) ? .19f : .105f);
+    b->lean_f += (wf - b->lean_f) * (fabsf(wf) > fabsf(b->lean_f) ? .16f : .09f);
     if (adv) {
       cw_animtree_set_param(t, "lean_l", fmaxf(0, b->lean_s));
       cw_animtree_set_param(t, "lean_r", fmaxf(0, -b->lean_s));

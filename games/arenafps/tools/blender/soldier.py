@@ -4,7 +4,7 @@
 # anim/ual.glb (tools/blender/anims.py) retarget onto it at pack time (models/soldier_*.glb.cwimport).
 #   blender -b --python soldier.py -- <models dir> <ual1 AL_Standard.fbx> <out/hold.json> [sheet dir]
 # The body is the library's mannequin (CC0), decimated, worn as the fabric suit (matte); over it this script models the
-# kit from primitives, each piece riding one bone: the helmet with its brim, ear cups, wrap visor and crest, a face
+# kit from shaped sections and primitives, with a flexible liner: the helmet with its brim, ear cups, wrap visor and crest, a face
 # mask, the collar, the chest and back plates, the stomach plates and magazine pouches, the radio, the shoulder
 # straps, the pack with its rolled mat and antenna, the belt with its pouches, the groin plate, pauldrons, elbow
 # pads, bracers, gloves, thigh plates, a holster, knee pads, shin guards, boots with soles and toe caps, and the
@@ -36,13 +36,13 @@ CELLS = ['suit', 'webbing', 'armor', 'plate', 'rubber', 'trim', 'visor', 'gunmet
 
 def palette(col):
     return {
-        'suit': ((0.055, 0.06, 0.055), 0.95, 0.0, None),
-        'webbing': ((0.11, 0.105, 0.085), 0.95, 0.0, None),
+        'suit': ((0.028, 0.042, 0.063), 0.95, 0.0, None),
+        'webbing': ((0.085, 0.087, 0.099), 0.95, 0.0, None),
         'armor': ((0.06 + col[0] * 0.34, 0.06 + col[1] * 0.32, 0.06 + col[2] * 0.34), 0.42, 0.25, None),
         'plate': ((0.24, 0.25, 0.27), 0.5, 0.55, None),
         'rubber': ((0.03, 0.03, 0.03), 0.8, 0.0, None),
-        'trim': (col, 0.4, 0.0, tuple(c * 2.2 / 3.0 for c in col)),
-        'visor': ((col[0] * 0.15, col[1] * 0.15, col[2] * 0.15), 0.1, 0.0, col),
+        'trim': (col, 0.4, 0.0, tuple(c * 0.32 for c in col)),
+        'visor': ((col[0] * 0.15, col[1] * 0.15, col[2] * 0.15), 0.15, 0.35, tuple(c * 0.48 for c in col)),
         'gunmetal': ((0.06, 0.06, 0.065), 0.4, 0.85, None),
         'glove': ((0.045, 0.04, 0.035), 0.75, 0.0, None),
         'joint': ((0.075, 0.08, 0.075), 0.9, 0.0, None),
@@ -176,8 +176,28 @@ def build(team, fbx, hold):
     def tube(name, r, depth, loc, bone, cell, rot=(0, 0, 0), verts=12, r2=None):
         return add(cyl(name, r, depth, loc, rot, verts, None, 0.0, r2), bone, cell)
 
+    # Sections in millimetres, from bottom to top (arms run from shoulder to
+    # wrist). Shift the centre with each section to follow muscle and bone.
+    def shell(name, bone, cell, rings, side=0, count=12):
+        verts, faces = [], []
+        for j, (height, x, y, rx, ry) in enumerate(rings):
+            for k in range(count):
+                a = math.tau * k / count
+                u, v = x + rx * math.cos(a), y + ry * math.sin(a)
+                p = (side * height, v, -side * u) if side else (u, v, height)
+                verts.append(tuple(c * .001 for c in p))
+                if j:
+                    b, c = (j-1)*count+k, (j-1)*count+(k+1)%count
+                    faces.append((b, c, c+count, b+count))
+        faces.extend([tuple(reversed(range(count))), tuple(range(len(verts)-count, len(verts)))])
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(verts, [], faces)
+        me.update()
+        ob = new_obj(name, me)
+        smooth(ob, .76)
+        return add(ob, bone, cell)
+
     # the body's landmarks (the rig at rest: a T-pose facing -Y, its left at +X)
-    head_c = Vector((0, -0.003, 1.70))
     chest_f = -0.125   # the chest's front (y)
     # --- the hips: a belt of webbing with pouches, a groin plate
     box('belt', (0.30, 0.25, 0.05), (0, 0.0, 1.06), 'pelvis', 'webbing', 0.02, 2)
@@ -189,9 +209,23 @@ def build(team, fbx, hold):
     # --- the trunk: two stomach plates, a shaped chest plate and a back plate, a chest rig of pouches, a radio, straps
     box('abs1', (0.22, 0.04, 0.07), (0, -0.112, 1.13), 'spine_01', 'armor', 0.02, 2)
     box('abs2', (0.25, 0.04, 0.075), (0, -0.135, 1.215), 'spine_02', 'armor', 0.02, 2)
-    box('chestplate', (0.34, 0.06, 0.22), (0, chest_f - 0.03, 1.40), 'spine_03', 'armor', 0.035, 3, rot=(-0.12, 0, 0))
+    # The ribs taper toward the belt. Blend the flexible liner across the
+    # spine while keeping the outer breastplate rigid.
+    liner = shell('liner', 'spine_02', 'suit', [
+        (1060,0,5,137,111), (1140,0,0,141,116), (1260,0,0,165,136),
+        (1370,0,0,202,151), (1450,0,12,213,149), (1510,0,9,150,114)])
+    chest = liner.vertex_groups.new(name='spine_03')
+    for v in liner.data.vertices:
+        w = min(1, max(0, (v.co.z - 1.18) / .22))
+        chest.add([v.index], w, 'REPLACE')
+        liner.vertex_groups['spine_02'].add([v.index], 1-w, 'REPLACE')
+    shell('chestplate', 'spine_03', 'armor', [
+        (1280,0,-106,118,46), (1310,0,-105,154,69), (1415,0,-95,197,95),
+        (1460,0,-92,193,91), (1510,0,-74,136,76)], count=16)
+    for sign in (-1, 1):
+        box('yoke', (.147,.024,.031), (sign*.084,-.165,1.465), 'spine_03', 'plate', .009, rot=(0,-sign*.31,sign*.39))
     box('backplate', (0.33, 0.05, 0.26), (0, 0.13, 1.38), 'spine_03', 'armor', 0.03, 3, rot=(0.08, 0, 0))
-    box('chesttrim', (0.2, 0.01, 0.025), (0, chest_f - 0.052, 1.495), 'spine_03', 'trim', 0.004, 1, rot=(-0.12, 0, 0))
+    box('chesttrim', (0.165, 0.016, 0.015), (0, -0.165, 1.481), 'spine_03', 'trim', 0.004, 1, rot=(-0.12, 0, 0))
     for i, x in enumerate((-0.085, 0.0, 0.085)):
         box('magpouch%d' % i, (0.07, 0.05, 0.10), (x, chest_f - 0.055, 1.27), 'spine_02', 'webbing', 0.012, 2)
         box('magflap%d' % i, (0.074, 0.054, 0.022), (x, chest_f - 0.057, 1.322), 'spine_02', 'webbing', 0.008, 1)
@@ -207,37 +241,82 @@ def build(team, fbx, hold):
     box('packtrim', (0.06, 0.012, 0.15), (0, 0.282, 1.36), 'spine_03', 'trim', 0.004, 1)
     tube('antenna', 0.005, 0.4, (-0.09, 0.24, 1.68), 'spine_03', 'rubber', verts=6)
     # --- the head: a helmet with a brim, ear cups and a wrap visor; a face mask under it; a crest
-    ball('helmet', 0.128, (0, 0.008, 1.735), (0.92, 1.04, 0.9), "Head", "armor", 18, 10)
-    tube('brim', 0.124, 0.028, (0, 0.008, 1.695), 'Head', 'armor', verts=22, r2=0.117)
-    box('neckguard', (0.17, 0.05, 0.07), (0, 0.11, 1.65), 'Head', 'armor', 0.02, 2, rot=(0.35, 0, 0))
+    # Sloping brow, smoked wraparound glass and a narrow luminous line.
+    shell('helmet', 'Head', 'armor', [
+        (1630,0,37,86,87), (1690,0,12,119,124), (1744,0,4,123,139),
+        (1795,0,16,105,117), (1832,0,20,70,81), (1840,0,21,46,56)], count=18)
+    shell('brim', 'Head', 'plate', [(1734,0,-3,122,145),(1746,0,-4,126,147),(1757,0,1,120,135)], count=18)
+    shell('glass', 'Head', 'rubber', [(1654,0,-51,91,84),(1672,0,-48,113,103),
+          (1712,0,-42,117,115),(1737,0,-39,114,110)], count=20)
+    shell('visor', 'Head', 'visor', [(1704,0,-42,118,117),(1719,0,-42,118,117)], count=20)
+    shell('chin', 'Head', 'armor', [(1582,0,-64,56,59),(1602,0,-72,75,68),
+          (1645,0,-75,93,75),(1673,0,-74,98,65)])
     for sx in (-1, 1):
-        tube('earcup%d' % sx, 0.04, 0.035, (sx * 0.098, 0.005, 1.69), 'Head', 'plate', rot=(0, math.pi / 2, 0), verts=12)
-    box('visor', (0.17, 0.05, 0.05), (0, -0.112, 1.705), 'Head', 'visor', 0.02, 3)
-    for sx in (-1, 1):
-        box('visorside%d' % sx, (0.045, 0.07, 0.045), (sx * 0.083, -0.075, 1.705), 'Head', 'visor', 0.015, 2, rot=(0, 0, -sx * 0.6))
-    box('mask', (0.12, 0.07, 0.065), (0, -0.095, 1.625), 'Head', 'suit', 0.025, 2)
-    box('crest', (0.026, 0.16, 0.026), (0, 0.0, 1.85), 'Head', 'trim', 0.01, 2)
+        tube('earcup', .047, .034, (sx*.109,.005,1.687), 'Head', 'plate', rot=(0,math.pi/2,0))
+        tube('seal', .032, .014, (sx*.126,.005,1.687), 'Head', 'rubber', rot=(0,math.pi/2,0))
+        box('cheek', (.036,.096,.041), (sx*.077,-.081,1.646), 'Head','plate',.009,rot=(.38,0,-sx*.52))
+    for z in (1.615,1.631,1.647):
+        box('vent', (.068,.012,.008), (0,-.144,z), 'Head', 'rubber', .003)
+    if team == 'b':
+        box('crest', (.045,.18,.029), (0,.016,1.838), 'Head','plate',.012)
+    else:
+        for sx in (-1, 1):
+            box('ridge', (.021,.145,.025), (sx*.057,.012,1.826), 'Head','plate',.009,rot=(0,sx*.27,0))
     # --- shoulders and arms (along +-X at rest), hands gloved; thighs, knees, shins, boots
     for s, sg in (('l', 1), ('r', -1)):
-        sh = J('upperarm_' + s)
-        el = J('lowerarm_' + s)
         wr = J('hand_' + s)
-        ball('pauld_' + s, 0.085, (sh.x + sg * 0.03, sh.y + 0.065, sh.z + 0.045), (1.25, 1.05, 0.72), "upperarm_" + s, "armor", 12, 7)
-        box('pauldtrim_' + s, (0.12, 0.025, 0.012), (sh.x + sg * 0.035, sh.y + 0.065, sh.z + 0.105), 'upperarm_' + s, 'trim', 0.005, 1)
-        ball('elbow_' + s, 0.042, (el.x, el.y + 0.075, el.z + 0.005), (1, 1, 1), "lowerarm_" + s, "plate", 8, 6)
-        box('bracer_' + s, (0.15, 0.085, 0.075), ((el.x + wr.x) / 2 + sg * 0.02, wr.y + 0.005, wr.z - 0.005), 'lowerarm_' + s, 'armor', 0.025, 2)
+        upper, lower = 'upperarm_'+s, 'lowerarm_'+s
+        shell('sleeve', upper, 'suit', [
+            (172,-sg*1441,65,76,81),(238,-sg*1440,65,91,89),
+            (329,-sg*1434,57,77,80),(398,-sg*1440,66,68,66),(464,-sg*1441,70,52,56)], sg)
+        shell('pauld', upper, 'armor', [
+            (159,-sg*1460,65,73,84),(182,-sg*1467,65,95,102),
+            (259,-sg*1460,65,102,112),(308,-sg*1449,63,85,96),
+            (320,-sg*1448,63,81,90)], sg)
+        shell('band', upper, 'trim', [(282,-sg*1456,65,97,108),(298,-sg*1452,64,92,104)], sg)
+        # A raised ridge on the shoulder doubles as a second team cue.
+        if team == 'b':
+            shell('mantle', upper, 'plate', [(191,-sg*1482,65,91,103),
+                  (206,-sg*1482,65,99,110),(240,-sg*1472,65,96,106)], sg)
+        else:
+            shell('piping', upper, 'plate', [(250,-sg*1463,65,104,115),(264,-sg*1460,65,104,114)], sg)
+        shell('elbow', lower, 'joint', [(433,-sg*1441,74,53,56),(477,-sg*1441,74,62,65),
+              (514,-sg*1441,67,58,60)], sg)
+        shell('bracer', lower, 'armor', [(503,-sg*1441,68,61,65),(535,-sg*1441,64,74,72),
+              (580,-sg*1441,63,71,68),(684,-sg*1441,64,49,52),(693,-sg*1441,64,45,48)], sg)
+        shell('wrist', lower, 'plate', [(662,-sg*1441,64,56,58),(682,-sg*1441,64,54,56)], sg)
         box('cuff_' + s, (0.04, 0.09, 0.08), (wr.x - sg * 0.005, wr.y + 0.003, wr.z - 0.01), 'hand_' + s, 'glove', 0.02, 2)
         th = J('thigh_' + s)
-        kn = J('calf_' + s)
         an = J('foot_' + s)
-        box('thighplate_' + s, (0.035, 0.13, 0.19), (th.x + sg * 0.068, th.y - 0.005, 0.76), 'thigh_' + s, 'armor', 0.018, 2)
+        x = sg * 89
+        shell('trouser', 'thigh_'+s, 'suit', [
+            (528,x,0,59,65),(597,x,-2,67,73),(722,x+sg*6,-5,84,99),
+            (821,x+sg*5,3,89,113),(912,x,16,85,119),(978,x,23,77,95)])
+        shell('wrap', 'thigh_'+s, 'webbing', [(628,x,-4,76,85),(665,x,-4,80,92)])
+        shell('gaiter', 'calf_'+s, 'joint', [
+            (127,x,34,53,61),(220,x,32,51,65),(354,x,27,73,86),
+            (401,x,22,74,84),(482,x,6,61,70),(541,x,2,59,63)])
+        box('thighplate_' + s, (0.052, 0.151, 0.2), (th.x + sg * 0.086, th.y - 0.005, 0.76), 'thigh_' + s, 'armor', 0.018, 2)
         if s == 'r':
             box('holster', (0.06, 0.1, 0.15), (th.x - 0.09, th.y + 0.03, 0.66), 'thigh_' + s, 'webbing', 0.015, 2)
-        ball('kneepad_' + s, 0.058, (kn.x, kn.y - 0.065, kn.z), (1.0, 0.55, 1.1), "calf_" + s, "armor", 10, 6)
-        box('shinguard_' + s, (0.085, 0.035, 0.22), (kn.x, kn.y - 0.048, 0.31), 'calf_' + s, 'plate', 0.016, 2)
-        box('boot_' + s, (0.115, 0.25, 0.13), (an.x, -0.04, 0.068), 'foot_' + s, 'suit', 0.035, 3)
-        box('sole_' + s, (0.12, 0.26, 0.03), (an.x, -0.04, 0.015), 'foot_' + s, 'rubber', 0.01, 1)
-        box('toecap_' + s, (0.105, 0.06, 0.07), (an.x, -0.16, 0.05), 'ball_' + s, 'plate', 0.02, 2)
+        shell('kneepad', 'calf_'+s, 'armor', [
+            (448,x,-47,48,39),(507,x,-53,74,54),(555,x,-47,72,50),(588,x,-40,55,40)])
+        shell('knee_rim', 'calf_'+s, 'plate', [
+            (526,x,-55,74,55),(541,x,-53,75,55)], count=10)
+        shell('greave', 'calf_'+s, 'armor', [
+            (155,x,0,54,60),(192,x,1,62,65),(382,x,-6,78,78),(438,x,-7,77,70),(458,x,-4,66,60)])
+        box('shin', (.045,.02,.188), (an.x,-.07,.315), 'calf_'+s, 'plate', .009, rot=(.095,0,0))
+        # Taper the instep back toward the ankle. The toe cap travels with
+        # the toe joint while the heel and tongue stay on the foot.
+        shell('boot', 'foot_'+s, 'suit', [
+            (16,x,-36,66,142),(55,x,-38,67,142),(86,x,-24,64,121),
+            (120,x,9,61,87),(155,x,28,56,69)])
+        shell('heel', 'foot_'+s, 'plate', [(28,x,65,56,42),(75,x,63,57,44),(92,x,58,51,39)])
+        for h in (0, 1):
+            box('lace', (.104,.032,.016), (an.x,-.111+h*.037,.095+h*.028),
+                'foot_'+s, 'webbing', .006, rot=(.67,0,0))
+        box('sole_' + s, (0.132, 0.29, 0.03), (an.x, -0.044, 0.015), 'foot_' + s, 'rubber', 0.01, 1)
+        box('toecap_' + s, (0.124, 0.092, 0.069), (an.x, -0.151, 0.051), 'ball_' + s, 'plate', 0.02, 2)
         box('bootcuff_' + s, (0.11, 0.12, 0.06), (an.x, 0.02, 0.15), 'calf_' + s, 'webbing', 0.02, 2)
 
     # --- the rifle, in its own frame (x its right, y along the bore, z up; the butt's centre at the origin), placed on
