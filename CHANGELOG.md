@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Fighter** gets a new rooftop skyline, stage lighting and contact shadows. Fighters plant their feet and match their walking animation to their speed.
+- **Street Toughs** adds a ramen counter, awnings and iron balconies to the alley. Revised shadows and player markers make it easier to follow a crowded fight.
+- **Arena FPS** gets new steelwork and exposed light fittings in the Foundry. Cool daylight separates the upper structure from the warm work lights at exits.
+
 ## 0.61.0
 
 - **Show controls: On / Off** in the Settings of arenafps, brawler, coopplatformer, crawler and hordeshooter: Off hides
