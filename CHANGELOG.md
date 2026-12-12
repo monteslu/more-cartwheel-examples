@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.63.0
+
+- **Fighter**: all four fighters have new body shapes, faces, clothing and guards. Their shoulders and elbows bend with the guard, their feet plant, and their stride tracks their speed.
+- **Street Toughs**: Rook, Mika, Jet and Dolly have rebuilt silhouettes, clothing and footwear. The new guards, foot placement and punch recoveries make it easier to follow a crowded fight.
+- **Arena FPS**: both teams wear reshaped suits that flex through the torso. Players lean into changes of direction, and close chase views keep the detailed model.
+
 ## 0.62.0
 
 - **Fighter** gets a new rooftop skyline, stage lighting and contact shadows. Fighters plant their feet and match their walking animation to their speed.

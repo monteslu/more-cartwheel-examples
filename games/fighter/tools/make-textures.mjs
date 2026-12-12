@@ -499,6 +499,20 @@ export function faceSkin(spec) {
     mulc(o, 1 - 0.07 * cool); o.b *= 1 + 0.03 * cool;
     const beard = smooth(-0.03, -0.055, y) * smooth(-0.135, -0.1, y) * smooth(1.75, 1.2, aphi) * (1 - G(ax / 0.02, 1) * smooth(-0.05, -0.04, y) * 0.5);
     if (spec.stubble) { o.r *= 1 - 0.07 * beard; o.g *= 1 - 0.05 * beard; o.b *= 1 - 0.02 * beard; }
+    if (spec.role && !spec.role.startsWith('crowd')) {
+      // Paint into the orbital hollow, the lower plane of the cheek and
+      // the jaw hinge. Coordinates here follow the sculpt's face mapping.
+      const socket = near(L.eyeX, .004, .024, .012);
+      const hollow = near(.055, -.048 + .45 * (ax - .05), .024, .019);
+      mulc(o, 1 - .27 * socket - .13 * hollow - .09 * near(.011, -.037, .011, .007));
+      if (spec.stubble) {
+        const edge = -.071 + .036 * smooth(.024, .078, ax);
+        const cut = smooth(edge + .006, edge - .004, y) * smooth(1.85, 1.15, aphi);
+        const moustache = near(.017, -.052 - ax * .17, .014, .005);
+        const t = spec.role === 'grit' ? .89 : .29;
+        mixc(o, [.13, .09, .077], Math.max(cut, moustache) * t * (.72 + .48 * fine));
+      }
+    }
     // pores and fine lines (the height for the normal map), denser on the nose and cheeks
     const [f1] = cells(u, v * 0.5, 720, seed + 3, 1), pore = smooth(0.24, 0.0, f1) * (0.45 + 0.55 * Math.min(1, warm + 0.3));
     const [g1, g2] = cells(u, v * 0.5, 160, seed + 4, 1), cracks = smooth(0.06, 0.0, g2 - g1);
@@ -524,7 +538,7 @@ export function faceSkin(spec) {
     // the hairline: the scalp under hair carries the hair's colour (roots between cards and clumps)
     if (spec.hair && spec.hairline) {
       let hl;
-      if (spec.hairline === 'mohawk') { const line = 0.062 - 0.07 * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); const scalp = smooth(line - 0.002, line + 0.006, y); const d = hash2(Math.floor(u * W * 0.5), Math.floor(v * H * 0.5), 9) > 0.5 ? 1 : 0.4; hl = scalp * (0.45 + 0.4 * d) * (1 - smooth(0.004, 0.0, ax) * 0); }
+      if (spec.hairline === 'mohawk') { const line = (spec.role === 'vex' ? 0.046 : 0.062) - (spec.role === 'vex' ? 0.065 : 0.07) * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); const scalp = smooth(line - 0.002, line + 0.006, y); const d = hash2(Math.floor(u * W * 0.5), Math.floor(v * H * 0.5), 9) > 0.5 ? 1 : 0.4; hl = scalp * (spec.role === 'vex' ? 0.7 + 0.28*d : 0.45 + 0.4*d); }
       else { const line = 0.066 - 0.012 * G(P.phi / 0.5, 1) * 0 + 0.004 * Math.cos(P.phi * 2) - 0.07 * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); hl = smooth(line - 0.003, line + 0.006, y) * (1 - smooth(1.3, 1.48, aphi) * G(y + 0.015, 0.03)); }
       const strand = 0.55 + 0.45 * fbm(u * 3, v * 0.2, 60, 3, seed + 30);
       if (hl > 0) { mixc(o, spec.hair.map((c) => c * strand), hl * (spec.hairline === 'mohawk' ? 0.85 : 0.95)); o.ro = lerp(o.ro, 0.6, hl); o.h += hl * 0.2 * strand; }
@@ -543,7 +557,12 @@ export function faceSkin(spec) {
       const k = (fh * fm + crow + 0.6 * under) * age; mulc(o, 1 - 0.12 * k); o.h -= 0.9 * k;
     }
     if (spec.scar) { const sx = x - 0.034, d = Math.abs(sx * 0.92 + (y - 0.0) * 0.4); if (d < 0.0016 && y > -0.035 && y < 0.04 && front > 0.2) { const k = smooth(0.0016, 0.0004, d); mixc(o, [skin[0] * 1.1, skin[1] * 0.64, skin[2] * 0.62], 0.75 * k); o.h += 0.8 * k; o.ro = 0.36; } }
-    if (spec.war && y > -0.024 && y < -0.015 && ax > 0.018 && ax < 0.068 && front > 0.1) { mixc(o, spec.war, 0.85); o.ro = 0.38; }
+    if (spec.war && ax > .016 && ax < .076 && front > .08) {
+      const d = y + .027 - (ax - .02) * .22;
+      if (Math.abs(d) < .006 || (ax > .045 && Math.abs(d + .013) < .0025)) {
+        mixc(o, spec.war, .94); o.ro = .38;
+      }
+    }
     if (spec.makeup) { // eyeshadow on the upper lids, a soft wing at the outer corner, blush on the cheekbones
       const mk = spec.makeup, lidz = near(L.eyeX, 0.008, 0.019, 0.008) * smooth(-0.002, 0.004, y);
       mixc(o, mk.shadow, 0.6 * lidz);

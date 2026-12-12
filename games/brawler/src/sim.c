@@ -311,7 +311,7 @@ static const char *atk_clip(const ent *e, int k) {
 static const char *taunt_clip(const ent *e) { return e->def == D_ARTHUR ? "comb" : "taunt"; }
 /* the model faces +x or -x; frozen for a screenshot it turns three quarters to the camera */
 float g_freeze_yaw = 0.45f; /* debug "freeze 1 <yaw>": how far a frozen body turns from the camera (1.57: side on) */
-static float ent_yaw(const ent *e) { return g_freeze ? (float)e->face * g_freeze_yaw : (float)e->face * 1.5708f; }
+static float ent_yaw(const ent *e) { return g_freeze ? (float)e->face * g_freeze_yaw : (float)e->face * 1.5708f + e->stride_yaw; }
 static int ent_index(const ent *e) { return e->player ? (int)(e - W.p) : MAXP + (int)(e - W.e); }
 
 /* a new scene (a game started again from the title) freed every rig's nodes: start the pool over */
@@ -456,6 +456,8 @@ void char_play(ent *e, const char *clip, float blend) {
   if (!e->anim.id) return;
   if (e == g_pose_e && g_pose_clip) clip = g_pose_clip;
   if (e->clipname == clip) return;
+  if (e->st != S_WALK && e->st != S_IDLE) e->stride_yaw = 0;
+  cw_node_set(e->anim, "speed_scale", cw_val_float(1));
   e->clipname = clip;
   cw_anim_player_play(e->anim, clip, blend);
   cw_anim_player_seek(e->anim, 0, false);
@@ -1172,6 +1174,19 @@ static void player_update(int pi, const inputs *in) {
     bool mv = mx * mx + mz * mz > 0.04f;
     e->st = mv ? S_WALK : S_IDLE;
     char_play(e, mv ? (spd > 3.5f || e->dash ? "run" : "walk") : idle_clip(e), 0.12f);
+    if (!mv) {
+      e->stride_yaw *= 0.68f;
+      if (fabsf(e->stride_yaw) < 0.001f) e->stride_yaw = 0;
+    } else if (e->anim.id && e != g_pose_e) {
+      /* Walk and run are both baked at full horizontal stick without a dash.
+       * Match the feet to the diagonal distance, including the slower depth axis.
+       * Ease into a three-quarter turn so the guard still reads along the lane. */
+      float depth = mz * 0.8f, distance = sqrtf(mx * mx + depth * depth);
+      float rate = distance * spd / DEFS[e->def].speed;
+      cw_node_set(e->anim, "speed_scale", cw_val_float(rate));
+      float turn = -e->face * 1.15f * depth / distance;
+      e->stride_yaw += (turn - e->stride_yaw) * 0.32f;
+    }
     if (in->jump) { e->st = S_JUMP, e->vy = 6.8f, e->vx = mx * spd, e->t = 0; char_restart(e, "jump", 0.05f); break; }
     if (in->grab) { /* grab a body in front, or a weapon underfoot */
       int best = -1;

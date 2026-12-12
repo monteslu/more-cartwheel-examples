@@ -260,6 +260,22 @@ static void tint_meter(int h) {
 /* ── helpers ───────────────────────────────────────────────────────── */
 
 static t3_vec3 eye_pos(const fighter *f) { return v3add(f->mv.position, v3(0, EYE_H, 0)); }
+#ifdef ARENA_AUTOPILOT
+/* The chase camera and the animation/detail selector need the same eye.
+ * Otherwise a close following shot can show a distant, infrequently posed mesh. */
+static bool chase_view(t3_vec3 *eye, t3_vec3 *target) {
+  const char *v = getenv("ARENA_CHASE");
+  if (!v && keyart_chase[0]) v = keyart_chase;
+  int i;
+  float fw, rt, up, lh;
+  if (!v || sscanf(v, "%d,%f,%f,%f,%f", &i, &fw, &rt, &up, &lh) != 5 ||
+      i < 0 || i >= G.nf || !cw_node_valid(F(i)->body)) return false;
+  t3_vec3 p = cw_node3d_position(F(i)->body), d = look_dir(F(i)->yaw, 0);
+  *eye = v3(p.x + d.x * fw - d.z * rt, p.y + up, p.z + d.z * fw + d.x * rt);
+  *target = v3(p.x, p.y + lh, p.z);
+  return true;
+}
+#endif
 static t3_vec3 chest_pos(const fighter *f) { return v3add(f->mv.position, v3(0, 1.15f, 0)); }
 static bool enemies(const fighter *a, const fighter *b) {
   if (a == b) return false;
@@ -3397,6 +3413,10 @@ static void sync_nodes(void) {
     t3_vec3 eyes[MAXH];
     int ne = 0;
     for (int h = 0; h < G.players && h < MAXH; h++) eyes[ne++] = eye_pos(SF(h));
+#ifdef ARENA_AUTOPILOT
+    t3_vec3 target;
+    if (ne) chase_view(&eyes[0], &target);
+#endif
     PROF_AT(7); soldier_tick(G.f, G.nf, eyes, ne, G.views < 2);
     PROF_AT(8); crowd_tick(G.world, eyes, ne); PROF_AT(9); /* the background battle (the Battle mode; off otherwise) */
   }
@@ -3578,16 +3598,11 @@ static void sync_nodes(void) {
       cw_node_set(G.vm[0], "visible", cw_val_bool(false));
     }
   }
-  { /* ARENA_CHASE=i,fwd,right,up,lookh: view 1 from a spot in fighter i's own frame, looking at it (key art) */
-    const char *v = getenv("ARENA_CHASE");
-    if (!v && keyart_chase[0]) v = keyart_chase;
-    int i;
-    float fw, rt, up, lh;
-    if (v && sscanf(v, "%d,%f,%f,%f,%f", &i, &fw, &rt, &up, &lh) == 5 && i >= 0 && i < G.nf && cw_node_valid(F(i)->body)) {
-      t3_vec3 p = cw_node3d_position(F(i)->body), d = look_dir(F(i)->yaw, 0), r = v3(-d.z, 0, d.x);
-      t3_vec3 c = v3(p.x + d.x * fw + r.x * rt, p.y + up, p.z + d.z * fw + r.z * rt);
-      cw_node3d_set_position(G.cam[0], c);
-      cw_node3d_look_at(G.cam[0], v3(p.x, p.y + lh, p.z), v3(0, 1, 0));
+  {
+    t3_vec3 eye, target;
+    if (chase_view(&eye, &target)) {
+      cw_node3d_set_position(G.cam[0], eye);
+      cw_node3d_look_at(G.cam[0], target, v3(0, 1, 0));
       cw_node_set(G.vm[0], "visible", cw_val_bool(false));
     }
   }

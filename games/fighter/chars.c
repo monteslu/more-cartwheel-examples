@@ -327,6 +327,50 @@ static void stance(pose *p, const spec *s, int nr, float t) {
   hands(p, 1);
 }
 
+/* Shift the ribs over the planted feet. Keep the chin trained on the
+ * opponent and let the rear hand follow the chest half a beat later.
+ * These guards feed only locomotion, never the authored contact frames. */
+static void guard_motion(pose *p, const spec *s, int nr, float t) {
+  float phase = t * (0.058f + 0.057f * s->bounce);
+  float load = cw_sin(phase), trail = cw_sin(phase - 0.78f);
+  float lead = nr ? 1 : -1;
+  float dip = 0.012f * (1 - cw_cos(2 * phase)) * s->bounce;
+  p->off[1] -= dip;
+  p->r[SPINE][0] += 0.07f * load;
+  p->r[CHEST][1] += lead * 0.11f * trail;
+  p->r[HEAD][1] -= lead * 0.11f * trail;
+  p->r[HEAD][0] += 0.08f - 0.05f * load;
+  switch (s->kind) {
+  case 0: /* Bolt measures distance with his lead fist, the other at his chin. */
+    arm(p, 1, nr, 1.19f + .13f * load, .16f, 1.13f - .16f * load, .06f);
+    arm(p, 0, nr, .80f + .045f * trail, .20f, 1.98f, -.14f);
+    break;
+  case 1: /* Grit sits low with both hands open for the clinch. */
+    p->off[1] -= .073f;
+    p->r[SPINE][0] += .19f;
+    p->r[HEAD][0] -= .13f;
+    leg(p, 1, nr, .79f, .20f, .89f);
+    leg(p, 0, nr, .06f, .23f, .83f);
+    arm(p, 1, nr, 1.29f + .08f * load, .42f, .97f, -.16f);
+    arm(p, 0, nr, .85f + .09f * trail, .51f, 1.22f, -.17f);
+    hands(p, .34f + .12f * trail);
+    claws(p, .53f);
+    break;
+  case 2: /* Vex feints with a low lead hand and a quick shoulder roll. */
+    p->r[CHEST][2] += lead * (.12f + .06f * load);
+    arm(p, 1, nr, .82f + .20f * load, .26f, 1.14f + .09f * trail, .10f);
+    arm(p, 0, nr, .99f + .09f * trail, .13f, 1.85f, -.12f);
+    break;
+  default: /* Mara presents one palm and chambers the other. */
+    p->r[SPINE][0] -= .095f;
+    arm(p, 1, nr, 1.36f + .07f * load, .13f, .69f + .13f * trail, .06f);
+    arm(p, 0, nr, .57f + .06f * trail, .24f, 1.61f, -.2f);
+    hand(p, 1, nr, .14f);
+    p->r[nr ? HAND_R : HAND_L][0] = -.67f;
+    break;
+  }
+}
+
 static void blend(pose *o, const pose *a, const pose *b, float k) {
   for (int j = 0; j < JN; j++) for (int c = 0; c < 3; c++) o->r[j][c] = a->r[j][c] + (b->r[j][c] - a->r[j][c]) * k;
   for (int c = 0; c < 3; c++) o->off[c] = a->off[c] + (b->off[c] - a->off[c]) * k;
@@ -422,6 +466,8 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   memset(&base, 0, sizeof base);
   float t = (float)(g->tick + (unsigned)who * 17);
   stance(&base, s, nr, t);
+  if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB)
+    guard_motion(&base, s, nr, t);
   *out = base;
   switch (f->state) {
   case S_INTRO: {
@@ -438,7 +484,10 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     float phase = (float)f->t * (forward ? d->walk : d->back) / (1000 * length);
     int step = (int)phase;
     float t01 = phase - step, arc = cw_sin(3.14159265f * t01);
-    out->off[1] = -0.105f + 0.026f * arc;
+    out->off[1] = base.off[1] - .032f + .026f * arc;
+    float twist = (step & 1 ? -.12f : .12f) * arc * (nr ? 1 : -1);
+    out->r[CHEST][1] += twist;
+    out->r[HEAD][1] -= twist;
     for (int i = 0; i < 2; i++) {
       bool lead = i == nr;
       bool swing = (step & 1) ? lead != forward : lead == forward;
