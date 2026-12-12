@@ -67,7 +67,7 @@ static float tune(const char *name, float def);
 #define LAMP_REACH_VL (tune("reach_vl", 0.55f))
 #define LAMP_REACH_LOW (tune("reach_low", 0.55f))
 /* the glow behind each arena's windows (linear) and the colour of its practical lamps (sRGB) */
-static const float WINDOW_GLOW[ARENAS][3] = { { 1.4f, 1.0f, 0.55f }, { 1.6f, 1.0f, 0.45f }, { 1.8f, 1.2f, 0.65f }, { 1.6f, 1.0f, 0.45f } };
+static const float WINDOW_GLOW[ARENAS][3] = { { .55f, 1.15f, 1.62f }, { 1.6f, 1.0f, 0.45f }, { 1.8f, 1.2f, 0.65f }, { 1.6f, 1.0f, 0.45f } };
 static const float LAMP_RGB[ARENAS][3] = { { 1.0f, 0.62f, 0.25f }, { 1.0f, 0.7f, 0.35f }, { 1.0f, 0.75f, 0.45f }, { 1.0f, 0.7f, 0.35f } };
 static mesh_build MB[K_KINDS];
 static float TINT[K_KINDS][3];
@@ -77,7 +77,7 @@ static float TINT[K_KINDS][3];
 typedef struct kmat { int tex; float uvm, rough, metal, normal; float tint[3]; } kmat;
 static const kmat KMAT[ARENAS][K_KINDS] = {
   { /* FOUNDRY: slab floor, board-formed concrete shell, blue-grey steel cladding, tread plate deck, hazard trims, red girders */
-    [K_FLOOR] = { TEX_SLAB, 4, 1, 0, 1, { 1, 1, 1 } },
+    [K_FLOOR] = { TEX_SLAB, 4, .78f, 0, .82f, { .85f, .91f, .96f } },
     [K_WALL] = { TEX_FORMED, 4, 1, 0, 1, { 0.95f, 0.93f, 0.9f } },
     [K_ACCENT] = { TEX_TREAD, 2, 1, 0.75f, 1, { 1, 1, 1 } },
     [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.85f, 1, { 0.75f, 0.76f, 0.8f } },
@@ -782,6 +782,14 @@ static void dress_foundry(const palette *p) {
   for (int i = 0; i < 4; i++) {
     float sx = (i & 1) ? 1 : -1, sz = (i & 2) ? 1 : -1;
     trim(sx * 7, 0, sz * 7, 2.1f, 1.2f, 2.1f, K_TRIM, 0);
+    /* Steel collars, corner guards and ceramic work lights share the
+     * existing material batches around the four central piers. */
+    for (int j = 0; j < 3; j++)
+      trim(sx * 7, 1.22f + j * 2.85f, sz * 7, 2.14f, .13f, 2.14f, K_METAL, 0);
+    for (int side = -1; side <= 1; side += 2) {
+      trim(sx * 7 + side * .94f, 1.35f, sz * 7, .14f, 6.95f, 2.065f, K_GIRDER, 0);
+      trim(sx * 7 + sx * 1.03f, 2.85f, sz * 7 + side * .62f, .07f, 1.06f, .13f, K_LAMP, 0);
+    }
     trim(sx * 7, 8.3f, sz * 7, 2.5f, 0.7f, 2.5f, K_METAL, 0);
     strip(sx * 7 - 0.6f, 4.7f, sz * 7 + sz * 1.02f, 0.12f, 6.0f, 0.04f, p->trim, 3.0f);
   }
@@ -1357,7 +1365,7 @@ typedef struct mood {
 
 static const mood MOODS[ARENAS] = {
   /* FOUNDRY: late afternoon sun raking through the roof trusses, warm key, cool steel shadows, sodium lamps */
-  { 16.0f, 14, 20, 4.4f, 1.0f, 0.8f, 1.0f, 0.26f, 0.0025f, 0.12f, 0.45f, { 0.3f, 0.29f, 0.28f, 1 }, -0.1f, 0.3f, 1.6f, 1, "luts/foundry.cube", 0.12f, 1 },
+  { 16.0f, 14, 20, 4.4f, 1.0f, 0.8f, 1.0f, 0.39f, 0.0065f, 0.12f, 0.35f, { 0.12f, 0.25f, 0.42f, 1 }, -0.18f, 0.16f, 1.85f, 1, "luts/foundry.cube", 0.12f, 1 },
   /* COURTYARD: clear morning, crisp shadows, warm stone against a deep blue sky */
   { 9.6f, 20, 130, 4.6f, 1.1f, 0.6f, 1.0f, 0.1f, 0.0015f, 0.1f, 0.35f, { 0.45f, 0.5f, 0.58f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
   /* TERRACES: dusk, a low red sun, violet haze, the lamps coming on over wet slate */
@@ -1373,6 +1381,9 @@ void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_n
   cw_node_set(env, "sky_color", cw_val_color(p->sky_top.r, p->sky_top.g, p->sky_top.b, 1));
   cw_node_set(env, "ground_color", cw_val_color(p->floor.r * 0.5f, p->floor.g * 0.5f, p->floor.b * 0.5f, 1));
   cw_node_set(env, "ambient_energy", cw_val_float(tune("ambient", m->ambient)));
+  /* Cool skylight in the foundry balances the pools under the sodium lamps. */
+  cw_node_set(env, "ambient_color", id == 0 ? cw_val_color(.46f,.73f,1,1) : cw_val_color(1,1,1,1));
+  cw_node_set(env, "hemi_energy", cw_val_float(id == 0 ? .42f : 0));
   cw_node_set(sky, "time_of_day", cw_val_float(tune("tod", m->tod)));
   cw_node_set(sky, "declination", cw_val_float(m->decl));
   cw_node_set(sky, "north", cw_val_float(m->north));
