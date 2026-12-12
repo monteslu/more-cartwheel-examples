@@ -223,7 +223,25 @@ function build(sp) {
   const shirtTop = top === 'tank' ? ySh - 0.02 : yN + 0.0;
   const hemY = tuck ? waist : waist - 0.06;
   const shirtFolds = [[hemY + 0.06, 0.018, 0.012, FRONT, 1.2], [hemY + 0.12, 0.014, 0.012, FRONT + 0.6, 0.6], [hemY + 0.1, 0.012, 0.012, FRONT - 0.7, 0.6], [yC - 0.02, 0.01, 0.015, null]];
-  if (top === 'none') m.loft('skin', ys(waist - 0.01, yN + 0.035, contour ? .013 : .025).map((y) => ringAt(y, 1, 1, 0, torsoMod(y))), { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
+  const nr = 0.064 * (0.85 + 0.15 * W) * (sp.neck ?? 1);
+  // up into the head, kept inside the jaw and the back of the skull (a thick neck must not swallow the face)
+  const LH = faceLayout(world.Head, sp), yNT = LH.yE - 0.075 * LH.HS * LH.Fl;
+  const neckR = (y) => { const S = headSection(LH, y), k = ss(LH.yE - 0.135 * LH.HS, LH.yE - 0.1 * LH.HS, y); return [Math.min(nr * (1 + (contour ? 0.08 : 0.25) * ss(yN + 0.03, yN - 0.02, y)), lerp(1, 0.9 * S.w / nr, k) * nr), Math.min(nr * 0.95, lerp(nr * 0.95, 0.72 * S.d, k)), lerp(-0.008, S.cz - 0.2 * S.d, k)]; };
+  // On a bare chest the trapezius and neck share a continuous skin.
+  // Intersecting cylinders left a dark collar when the head turned.
+  const bareNeck = sp.harness && top === 'none';
+  if (bareNeck) {
+    const rings = ys(waist - .01, yN, .013).map(y => ringAt(y, 1, 1, 0, torsoMod(y)));
+    const base = rings.at(-1);
+    for (const y of ys(yN, yNT, .008).slice(1)) {
+      const t = ss(yN, yN+.052, y);
+      const [width, depth, z] = neckR(y);
+      rings.push({ c:[0, y, lerp(base.c[2], z, t)], U:X, V:Z,
+        ru:lerp(base.ru, width, t), rv:lerp(base.rv, depth, t), e:lerp(base.e, 2.2, t),
+        mod:a => lerp(base.mod(a), 1 + .05 * gauss(wrapA(a-FRONT), .4), t) });
+    }
+    m.loft('skin', rings, {n:32, weights:(k,p,a) => p[1] < yN+.04 ? torsoW(p,a) : headW(p), tile:.5});
+  } else if (top === 'none') m.loft('skin', ys(waist - 0.01, yN + 0.035, contour ? .013 : .025).map((y) => ringAt(y, 1, 1, 0, torsoMod(y))), { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
   else {
     const rings = ys(hemY, shirtTop).map((y) => ringAt(y, 1.05, 1.06, 0.01, torsoMod(y, 0, shirtFolds)));
     rings.unshift({ ...ringAt(hemY, 1.08, 1.1, 0.012, torsoMod(hemY)), c: [0, hemY - 0.005, prof(hemY)[3]] });
@@ -266,20 +284,42 @@ function build(sp) {
     for (const sd of [1, -1]) m.capsule('belt', [sd * 0.02, yb - 0.02, zf], [sd * 0.07, yb - 0.24, zf + 0.025], 0.03, 0.026, { weights: (t) => [[BI.Hips, 1 - 0.6 * t], [BI['UpperLeg' + (sd > 0 ? 'L' : 'R')], 0.6 * t]], n: 10, caps: 2, rings: 5, ratio: 0.22, U: [1, 0, 0], V: [0, 0, 1] });
   }
   if (sp.harness) { // two leather straps crossing the chest and back with a metal ring where they meet
-    // Continuous yoke over each shoulder. Follow the rib surface so
-    // the straps stay on the body when the arms lift to guard.
-    const yc = lerp(ySh,waist,.5);
-    for (const sd of [-1,1]) {
-      for (const side of [FRONT,BACK]) {
-        const rr = ys(waist,ySh+.034,.013).map(y=>{
-          const u = (y-yc)/(ySh-yc), a = side + sd*u*.59;
-          const w = .126 + .043 * Math.abs(u);
-          return {...ringAt(y,1,1,.015+(sd===1?.003:0),torsoMod(y)),arc:[a-w,a+w]};
+    // Cross on the breastbone, then keep the leather a constant width as
+    // the shoulder turns over. Trace the outside of the trapezius at each
+    // vertex. The front and back meet on top with identical skin weights.
+    const yc = lerp(ySh, waist, .5);
+    for (const sd of [-1, 1]) {
+      const height = ySh + .006;
+      const offset = sd === 1 ? .015 : .011;
+      for (const side of [FRONT, BACK]) {
+        const rr = ys(waist, height, .009).map(y => {
+          const u = (y - yc) / (ySh - yc);
+          const a = side - Math.sign(side) * sd * u * .445;
+          const w = .115 + .048 * Math.abs(u);
+          return { ...ringAt(y, 1, 1, offset, torsoMod(y)), arc: [a-w, a+w] };
         });
-        m.loft('harness',rr,{n:6,weights:(k,p,a)=>torsoW(p,a),tile:.26});
+        const last = rr.at(-1);
+        const section = (r, a) => r.ru * Math.abs(Math.cos(a)) ** (2 / r.e) * r.mod(a);
+        for (let i = 1; i <= 14; i++) {
+          const t = i / 14;
+          const end = sd > 0 ? 0 : Math.sign(side) * PI;
+          const arc = last.arc.map(a => lerp(a, end, t * t));
+          const surface = (a, u) => {
+            const x = section(last, lerp(...last.arc, u));
+            let lo = height, hi = yN + .035;
+            for (let j = 0; j < 12; j++) {
+              const y = (lo + hi) / 2;
+              if (section(ringAt(y, 1, 1, offset, torsoMod(y)), a) > x) lo = y;
+              else hi = y;
+            }
+            const r = ringAt(lo, 1, 1, offset, torsoMod(lo));
+            const z = r.c[2] + Math.sign(side) * r.rv * Math.abs(Math.sin(a)) ** (2 / r.e) * r.mod(a);
+            return [sd*x, lo + .009*t, z];
+          };
+          rr.push({ ...last, arc, surface, c: [0, height + .10*t, 0] });
+        }
+        m.loft('harness', rr, { n: 8, arc: rr[0].arc, weights: (k,p,a) => torsoW(p,a), tile: .26 });
       }
-      m.capsule('harness',[sd*.136,ySh+.045,-.101],[sd*.136,ySh+.045,.108],.029,.029,
-                {U:X,V:Y,ratio:.46,n:10,caps:2,bone:BI.Chest});
     }
     const r = ringAt(yc,1,1,.019,torsoMod(yc));
     m.ellipsoid('metal',[0,yc,r.c[2]+r.rv*r.mod(FRONT)],.046,.045,.015,
@@ -386,11 +426,7 @@ function build(sp) {
   }
 
   // ── neck ──
-  const nr = 0.064 * (0.85 + 0.15 * W) * (sp.neck ?? 1);
-  // up into the head, kept inside the jaw and the back of the skull (a thick neck must not swallow the face)
-  const LH = faceLayout(world.Head, sp), yNT = LH.yE - 0.075 * LH.HS * LH.Fl;
-  const neckR = (y) => { const S = headSection(LH, y), k = ss(LH.yE - 0.135 * LH.HS, LH.yE - 0.1 * LH.HS, y); return [Math.min(nr * (1 + (contour ? 0.08 : 0.25) * ss(yN + 0.03, yN - 0.02, y)), lerp(1, 0.9 * S.w / nr, k) * nr), Math.min(nr * 0.95, lerp(nr * 0.95, 0.72 * S.d, k)), lerp(-0.008, S.cz - 0.2 * S.d, k)]; };
-  m.loft('skin', ys(yN - 0.02, yNT, 0.015).map((y) => ({ c: [0, y, neckR(y)[2]], U: X, V: Z, ru: neckR(y)[0], rv: neckR(y)[1], e: 2.2, mod: (a) => 1 + 0.06 * gauss(wrapA(a - FRONT), 0.4) * gauss(y - (yN + 0.06), 0.03) })), { n: 18, weights: (k, P) => (P[1] < yN + 0.02 ? torsoW(P, 0) : headW(P)), tile: 0.3 });
+  if (!bareNeck) m.loft('skin', ys(yN - 0.02, yNT, 0.015).map((y) => ({ c: [0, y, neckR(y)[2]], U: X, V: Z, ru: neckR(y)[0], rv: neckR(y)[1], e: 2.2, mod: (a) => 1 + 0.06 * gauss(wrapA(a - FRONT), 0.4) * gauss(y - (yN + 0.06), 0.03) })), { n: 18, weights: (k, P) => (P[1] < yN + 0.02 ? torsoW(P, 0) : headW(P)), tile: 0.3 });
 
   // ── head: a modelled face (facemesh.mjs): sockets, eyeballs, lids, brows, nose, lips, teeth, ears; the jaw, lids and brows move ──
   const head = buildHead({ m, BI, world, sp });
@@ -540,7 +576,7 @@ function build(sp) {
     for (let i=-5;i<=5;i++) {
       const x=i*.011, h=Math.abs(i)/5;
       const root=head.surf(x,head.layout.yE-.092+.028*h,-.004);
-      lock(root,add(root,[0,-.024,.022]),add(root,[-x*.42,-.07+.022*h,-.006]),.015,1.16,()=>[[BI.Jaw,1]]);
+      lock(root,add(root,[0,-.024,.022]),add(root,[-x*.32,-.058+.016*h+.002*Math.cos(4*i),-.006]),.015,1.16,()=>[[BI.Jaw,1]]);
     }
   }
   if (cardStyle) {

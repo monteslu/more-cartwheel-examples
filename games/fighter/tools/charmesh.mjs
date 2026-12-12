@@ -40,7 +40,8 @@ export class SkinMesh {
   tris() { let n = 0; for (const g of this.groups.values()) n += g.idx.length / 3; return n; }
   /**
    * rings: [{c, U, V, ru, rv, e, mod(a)}]: loops of superellipses; mod(a) multiplies the radius at angle a (0 along U,
-   * PI/2 along V). opts: n (points per ring), arc [a0, a1] (an open strip instead of a closed loop), tile (uv metres),
+   * PI/2 along V). A ring may supply surface(angle, fraction) to sample fitted cloth instead.
+   * opts: n (points per ring), arc [a0, a1] (an open strip instead of a closed loop), tile (uv metres),
    * weights(k, P, a) -> [[bone, w]...] or bone (one bone), uvFn(P, k, j, n, a) -> [u, v], flip
    */
   loft(mat, allRings, o = {}) {
@@ -63,7 +64,7 @@ export class SkinMesh {
         const a = b0 + (j / n) * (b1 - b0), e = r.e ?? 2;
         const m = r.mod ? r.mod(a) : 1;
         const sx = sp(Math.cos(a), e), sz = sp(Math.sin(a), e);
-        const p = add(r.c, add(mul(r.U, r.ru * sx * m), mul(r.V, r.rv * sz * m)));
+        const p = r.surface ? r.surface(a, j / n) : add(r.c, add(mul(r.U, r.ru * sx * m), mul(r.V, r.rv * sz * m)));
         P.push(p); A.push(a);
         UV.push(o.uvFn ? o.uvFn(p, k, j, n, a) : [(j / n) * perim / tile, dist / tile]);
       }
