@@ -25,7 +25,7 @@ const lit = (c, e) => [c[0] * e, c[1] * e, c[2] * e];
 const DEFS = {
   ground_alley: { set: 'ground_alley' }, ground_docks: { set: 'ground_docks' }, ground_arcade: { set: 'ground_arcade' }, ground_roof: { set: 'ground_roof' },
   pave_alley: { set: 'pave_alley' }, pave_docks: { set: 'pave_docks' }, pave_arcade: { set: 'pave_arcade' }, pave_roof: { set: 'pave_roof' },
-  facade_alley: { set: 'facade_alley', emissive: [1.15, 1.15, 1.15] }, facade_docks: { set: 'facade_docks', emissive: [1.1, 1.1, 1.1] },
+  facade_alley: { set: 'facade_tenement', emissive: [1.15, 1.15, 1.15] }, facade_docks: { set: 'facade_docks', emissive: [1.1, 1.1, 1.1] },
   facade_arcade: { set: 'facade_arcade', emissive: [1.5, 1.5, 1.5] }, facade_factory: { set: 'facade_factory', emissive: [1.3, 1.3, 1.3] },
   facade_far: { set: 'facade_alley', emissive: [0.9, 0.9, 0.9], tint: [0.55, 0.55, 0.65] },
   brick: { set: 'wall_brick' }, brick_dark: { set: 'wall_brick_dark' }, plaster: { set: 'wall_plaster', tint: [0.8, 0.78, 0.72] },
@@ -252,6 +252,25 @@ function writeProp(name, fn) {
   glb.write(join(OUT, `${name}.glb`));
   console.log(name);
 }
+// Street furniture outside the lightmapped shell. Continue the footway through
+// the alleys and build deep, ribbed door surrounds with a lit canopy.
+writeProp('stoops', m => {
+  const box = (mat, x, y, z, w, h, d) => m.box(mat, [x,y,z], [w,h,d], { uv: 1.6 });
+  box('steel_dark', (X0 + X1) / 2, .07, -11.15, X1 - X0, .19, 10.02);
+  for (const b of layout(0, THEMES[0])) {
+    if (b.door < 0) continue;
+    const x = b.x0 + (b.door + .5) * BAY, z = b.zf;
+    const paint = b.bi % 2 ? 'steel_green' : 'steel_red';
+    for (const side of [-1,1]) {
+      box('steel_dark', x + side * .71, 1.34, z + .26, .10, 2.36, .36);
+      box(paint, x + side * .69, 1.34, z + .46, .055, 2.36, .05);
+    }
+    for (let j = 0; j < 3; j++) box('steel_dark', x, .22 + j * .105, z + .62 - j * .16, 1.57, .105, .88 - j * .32);
+    box(paint, x, 2.64, z + .65, 1.85, .20, 1.22);
+    box('neon_amber', x, 2.535, z + 1.23, 1.52, .045, .07);
+    for (let i = -3; i <= 3; i++) box('steel_dark', x + i * .16, 1.91, z + .20, .039, .73, .045);
+  }
+});
 function crate(m) {
   m.box('wood', [0, 0, 0], [0.84, 0.84, 0.84], { uv: 0.84 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.box('wood_dark', [sx * 0.4, 0, sz * 0.4], [0.1, 0.9, 0.1], { uv: 0.6 });

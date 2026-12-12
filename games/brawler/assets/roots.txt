@@ -21,6 +21,7 @@ models/heckler.glb
 models/creep.glb
 models/dolly.glb
 models/stage0.glb
+models/stoops.glb
 models/stage1.glb
 models/stage2.glb
 models/stage3.glb
