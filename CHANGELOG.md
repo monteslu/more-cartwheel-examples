@@ -2,9 +2,9 @@
 
 ## 0.62.0
 
-- **Fighter** gets a new rooftop skyline, stage lighting and contact shadows. Fighters plant their feet and match their walking animation to their speed.
-- **Street Toughs** adds a ramen counter, awnings and iron balconies to the alley. Revised shadows and player markers make it easier to follow a crowded fight.
-- **Arena FPS** gets new steelwork and exposed light fittings in the Foundry. Cool daylight separates the upper structure from the warm work lights at exits.
+- **Fighter** gets a new rooftop skyline, stage lighting and contact shadows. All four fighters have new body shapes, faces, clothing and guards. Their shoulders and elbows bend with the guard, their feet plant, and their stride tracks their speed.
+- **Street Toughs** adds a ramen counter, awnings and iron balconies to the alley. Rook, Mika, Jet and Dolly have rebuilt silhouettes, clothing and footwear. The new guards, foot placement, punch recoveries, shadows and player markers make it easier to follow a crowded fight.
+- **Arena FPS** gets new steelwork and exposed light fittings in the Foundry. Cool daylight separates the upper structure from the warm work lights at exits. Both teams wear reshaped suits that flex through the torso. Players lean into changes of direction, and close chase views keep the detailed model.
 
 ## 0.61.0
 
