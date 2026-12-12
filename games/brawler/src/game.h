@@ -84,6 +84,7 @@ typedef struct ent {
   int buff; /* Arthur: ticks left on his theme (quicker to attack) */
   cw_node root, model, anim, wnode;
   const char *clipname;
+  float stride_yaw; /* presentation only, turn into lane changes */
   uint64_t agent;
   int fade;
   float hurtflash;

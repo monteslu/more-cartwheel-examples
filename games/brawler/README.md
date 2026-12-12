@@ -38,6 +38,11 @@ Rook (strong all-rounder), Mika (the quickest), Jet (reach and pace) and Dolly, 
 slowest and hardest to stop. She grabs from further off, holds on through a jab, throws hardest; a double-fist hammer ends her
 combo, she kicks with a headbutt, and her special is a running clothesline.
 
+The playable rigs have individual guard poses and strides. The character generator sets each walk and run cycle
+to cover the distance the fighter travels at full stick. At runtime, the feet speed up on a double tap and slow
+down with the stick. The fighter turns into lane changes and settles back into guard when you stop. Attacks keep
+their own timing.
+
 ## Who you fight
 
 - Thugs and punks swing and kick; runners charge from a distance; knifers stab.
