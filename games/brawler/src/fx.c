@@ -268,7 +268,7 @@ void fx_player_ring(int i, float x, float z, float k) {
     snprintf(nm, sizeof nm, "pring%d", i);
     d = pring[i] = cw_node_new("Decal3D", nm);
     cw_node_add_child(cw_node_get(tree_root(), "Fx"), d);
-    cw_node_set(d, "texture", cw_val_string("decals/ring.png"));
+    cw_node_set(d, "texture", cw_val_string("decals/player.png"));
     cw_node_set(d, "blend", cw_val_enum("ADD"));
     cw_node3d_set_rotation(d, (t3_vec3){ -1.5708f, 0, 0 });
     cw_node_set(d, "size", cw_val_vec3(1.1f, 0.72f, 0.5f));

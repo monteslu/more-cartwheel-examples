@@ -608,11 +608,58 @@ const burst = (u, v, o) => {
 };
 
 // ── the set ─────────────────────────────────────────────────────────────
+// Oil-dark stone carrying the club's old enamel sun. The emblem is baked
+// through the joints and scuffs, so a low camera never sees a floating decal.
+const roofSlabs = slabs({ base: [0.39, 0.42, 0.46], n: 14, seed: 61, vary: 1 });
+function roofCourt(u, v, o) {
+  roofSlabs(u, v, o);
+  const x = (u - 0.5) * 10.8, z = (v - 0.5) * 10.8;
+  const r = Math.hypot(x, z), angle = Math.atan2(z, x);
+  const wear = fbm(u, v, 42, 4, 761), dust = hash2(u * 1024, v * 1024, 37);
+  const damp = smooth(0.36, 0.78, fbm(u, v, 5, 5, 83));
+  mulc(o, 1 - 0.27 * damp);
+  o.ro = clamp(o.ro - 0.37 * damp, 0.32, 1);
+  // Broken outer lines, with four long needles and short intermediate rays.
+  const phase = Math.abs(Math.sin(angle * 12));
+  const cardinal = Math.abs(Math.sin(angle * 2));
+  const ring = Math.abs(r - 2.56) < 0.045 || Math.abs(r - 2.37) < 0.018 ||
+    (Math.abs(r - 2.68) < 0.032 && phase < 0.88);
+  const ray = r > 1.84 + 0.46 * phase && r < 2.30 && phase < 0.79;
+  const spoke = r > 2.78 && r < 3.55 && cardinal < 0.14 * (3.55 - r);
+  const disc = r < 1.05 && (z < -0.16 || (z + 2) % 0.16 < 0.116 - z * 0.05);
+  const orbit = Math.abs(r - 1.34) < 0.034 || Math.abs(r - 1.46) < 0.016;
+  if (ring || ray || spoke || disc || orbit) {
+    const coverage = smooth(0.22, 0.65, wear * 0.75 + dust * 0.25) * o.ao * o.ao;
+    mixc(o, disc ? [0.88, 0.31, 0.14] : [0.97, 0.69, 0.32], coverage * 0.89);
+    o.ro = lerp(o.ro, 0.44, coverage);
+    o.h += coverage * 0.05;
+  }
+}
+
+// A printed sunset over successive ridges on the illuminated sign.
+function skylinePoster(u, v, o) {
+  const x = 2 * (u - 0.25), y = v - 0.47, r = Math.hypot(x, y);
+  const glow = Math.exp(-r * 2.4), grain = hash2(u * 512, v * 256, 812);
+  let c = [0.10 + 0.61 * glow, 0.09 + 0.18 * v, 0.25 + 0.33 * glow];
+  if (r < 0.296 && (y < -0.06 || (v * 19) % 1 < 0.89 - y * 1.8))
+    c = [1, 0.83 - v * 0.67, 0.36 - v * 0.20];
+  if (Math.abs(r - 0.354) < 0.007) c = [1, 0.52, 0.28];
+  for (let layer = 0; layer < 3; layer++) {
+    const h = 0.51 + layer * 0.14 + 0.11 * Math.sin(7 * u + layer) + 0.5 * (fbm(u, 0.27, 7, 5, layer + 90) - 0.5);
+    if (v > h) c = v < h + 0.013 ? [0.27, 0.71, 0.83] : [0.22 - layer * 0.08, 0.18 - layer * 0.05, 0.43 - layer * 0.10];
+  }
+  if (v < 0.31 && grain > 0.997) c = [0.85, 0.88, 1];
+  o.em = true;
+  [o.er, o.eg, o.eb] = c.map(k => k * (0.94 + 0.06 * grain));
+  setc(o, c, 0.15);
+  o.ro = 0.47;
+}
+
 const jobs = {
   // rooftop at dusk
-  // nine slabs a side over three times the old span: the floor repeats every 5.4 m instead of 1.8, each slab its own;
-  // 1024 like the old one (a 2048 map cost GL 0.6 ms at Very Low and Low, tests/quality-range.mjs)
-  roof_deck: () => [bake(1024, slabs({ base: [0.5, 0.47, 0.44], n: 9, seed: 61, tint: [1.04, 1, 0.95], vary: 1 })), 5.4],
+  // Stay at 1024 to keep the existing Very Low and Low quality budget.
+  roof_deck: () => [bake(1024, roofCourt), 3.4],
+  skyline_poster: () => [bake(512, skylinePoster, 256), 1],
   roof_tar: () => [bake(512, asphalt({ base: [0.17, 0.165, 0.17], seed: 62, wet: 0.15 })), 2.0],
   concrete: () => [bake(512, plaster({ base: [0.52, 0.5, 0.47], seed: 63, stain: 0.45 })), 2.2],
   facade_dusk: () => [bake(1024, facade({ wall: brick({ seed: 64, rows: 24, nx: 8, soot: 0.45 }), seed: 64, lit: 0.42 })), 2.4],

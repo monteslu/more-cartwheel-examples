@@ -199,7 +199,7 @@ function tiles({ a = [0.08, 0.08, 0.1], b = [0.12, 0.1, 0.16], n = 4, seed = 8, 
   };
 }
 /** a building face: a wall with a 4 x 4 grid of windows, lit or dark, frames, sills, glass. style picks wall and look */
-function facade({ wall, cells: nc = 4, seed = 9, lit = 0.5, lamps = [[1, 0.78, 0.45], [1, 0.62, 0.3], [0.7, 0.85, 1]], glass = [0.04, 0.06, 0.09], frame = [0.18, 0.17, 0.17], win = [0.2, 0.16, 0.8, 0.84], neon = false, bars = false, slit = false }) {
+function facade({ wall, cells: nc = 4, seed = 9, lit = 0.5, lamps = [[1, 0.78, 0.45], [1, 0.62, 0.3], [0.7, 0.85, 1]], glass = [0.04, 0.06, 0.09], frame = [0.18, 0.17, 0.17], win = [0.2, 0.16, 0.8, 0.84], neon = false, bars = false, slit = false, blinds = false }) {
   return (u, v, o) => {
     wall(u, v, o);
     const cx = u * nc, cy = v * nc, ci = Math.floor(cx), cj = Math.floor(cy), fx = cx - ci, fy = cy - cj;
@@ -233,6 +233,13 @@ function facade({ wall, cells: nc = 4, seed = 9, lit = 0.5, lamps = [[1, 0.78, 0
       const curtain = (gx < 0.2 + 0.1 * hash2(ci, cj, seed + 6) || gx > 0.82 + 0.1 * hash2(ci, cj, seed + 7)) ? 0.55 : 1;
       const shape = gy > 0.75 && Math.abs(gx - (0.3 + 0.4 * hash2(ci, cj, seed + 8))) < 0.18 ? 0.35 : 1;
       k *= curtain * shape;
+      if (blinds) {
+        const drop = hash2(ci, cj, seed + 17);
+        if (gy < drop * .84) k *= (gy * 18) % 1 < .68 ? .21 : .76;
+        // Narrow cords and the bottom rail silhouette against each room.
+        if (gy < drop * .84 && (Math.abs(gx - .19) < .012 || Math.abs(gx - .81) < .012)) k *= .22;
+        if (Math.abs(gy - drop * .84) < .014) k *= .18;
+      }
       o.er = lc[0] * k; o.eg = lc[1] * k; o.eb = lc[2] * k; o.em = true;
       mixc(o, [lc[0] * 0.5, lc[1] * 0.5, lc[2] * 0.5], 0.5);
     }
@@ -640,7 +647,7 @@ function bloodShape(k, u, v) { // u, v in -1..1; returns [coverage 0..1, darknes
 // ── the set ─────────────────────────────────────────────────────────────
 const jobs = {
   // street grounds, one per stage
-  ground_alley: () => [bake(1024, asphalt({ base: [0.26, 0.255, 0.26], seed: 1, wet: 0.2, stripe: true })), 2.2],
+  ground_alley: () => [bake(1024, asphalt({ base: [0.26, 0.255, 0.26], seed: 1, wet: 0.62, stripe: true })), 2.2],
   ground_docks: () => [bake(1024, asphalt({ base: [0.22, 0.24, 0.26], seed: 21, wet: 1.0 })), 2.0],
   ground_arcade: () => [bake(1024, tiles({ a: [0.1, 0.1, 0.13], b: [0.14, 0.12, 0.19], n: 4, seed: 31 })), 1.6],
   ground_roof: () => [bake(1024, plate({ color: [0.34, 0.33, 0.33], seed: 41, rust: 0.16, diamonds: 10, panels: 2 })), 1.8],
@@ -659,6 +666,11 @@ const jobs = {
   wood_grey: () => [bake(512, planks({ color: [0.36, 0.33, 0.3], n: 8, seed: 17, grey: 0.5 })), 2.2],
   paint_metal: () => [bake(512, metalTex({ seed: 16, rust: 0.2 })), 2.0],
   // building faces with windows (4 x 4 cells per tile)
+  facade_tenement: () => [bake(1024, facade({
+    wall: brick({ seed: 3, rows: 40, nx: 16, soot: .72,
+      cols: [[.39,.24,.22],[.31,.20,.21],[.36,.22,.19]], mortar: [.23,.22,.23] }),
+    seed: 118, lit: .46, blinds: true, lamps: [[1,.61,.29],[.34,.71,.87],[1,.79,.48]],
+    frame: [.11,.14,.16], glass: [.07,.12,.16] })), 1.6],
   facade_alley: () => [bake(1024, facade({ wall: brick({ seed: 3, rows: 24, nx: 8, soot: 0.5 }), seed: 51, lit: 0.45 })), 2.4],
   facade_docks: () => [bake(1024, facade({ wall: corrugated({ color: [0.26, 0.34, 0.4], seed: 6, rust: 0.4, ribs: 32 }), seed: 52, lit: 0.35, lamps: [[0.6, 0.85, 1], [0.85, 0.95, 1], [1, 0.8, 0.5]], glass: [0.05, 0.08, 0.1], bars: true, win: [0.28, 0.3, 0.72, 0.62] })), 2.2],
   facade_arcade: () => [bake(1024, facade({ wall: neonStrips({ seed: 53 }), seed: 53, lit: 0.75, lamps: [[1, 0.25, 0.7], [0.25, 0.9, 1], [1, 0.7, 0.25], [0.6, 0.4, 1]], glass: [0.06, 0.05, 0.1], frame: [0.1, 0.1, 0.14], win: [0.14, 0.14, 0.86, 0.82] })), 1.6],
@@ -749,7 +761,17 @@ if (want('blood')) {
   save(`${OUT}/decal_blood.png`, W, H, 4, bytes);
   console.log('blood');
 }
+// Team markers leave the foot shadow clear. Split the outer stroke at
+// both ends of the ellipse to distinguish it from a solid danger ring.
 if (want('decals')) {
+  decalTex('decal_player', 256, (u, v, o) => {
+    const x = Math.abs(u - .5) * 2, y = Math.abs(v - .5) * 2;
+    const d = Math.hypot(x, y);
+    const line = smooth(.79, .83, d) * smooth(.91, .88, d);
+    const tip = smooth(.70, .8, x) * smooth(.98, .93, x) * smooth(.15, .11, y);
+    o.r = o.g = o.b = 1;
+    o.a = Math.max(tip, smooth(.2, .25, y) * (line + .18 * smooth(.15, 0, Math.abs(d - .85))));
+  });
   decalTex('decal_scuff1', 256, scuff(1)); decalTex('decal_scuff2', 256, scuff(2)); decalTex('decal_crack', 256, crack(3));
   decalTex('decal_blob', 128, blob); decalTex('decal_burst', 256, burst); decalTex('decal_ring', 256, ring);
   console.log('decals');

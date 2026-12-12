@@ -52,6 +52,8 @@ struct fighter_model {
   const spec *sp;
   cw_node node;
   t3_object *root, *bones[JN], *fing[2][NFING], *jaw_bone, *eye[2], *face_mesh;
+  t3_mesh *contact[3];
+  float walk, stride[2], lift[2];
   float jaw, xw[XN], showcase; /* expression now: jaw open, morph weights */
   t3_vec3 look;
   bool look_valid;
@@ -159,6 +161,52 @@ static void model_springs(fighter_model *m) {
   }
 }
 
+/* One shared unit disc for both soles and the softer body penumbra. Nested
+ * fans approximate a radial fade using the game's existing basic+trans draw
+ * state. All three meshes live under the fighter and follow its visibility. */
+static void contact_init(fighter_model *m) {
+  enum { SIDES = 20, BANDS = 12 };
+  t3_vec3 p[1 + SIDES * BANDS] = { { 0 } };
+  uint32_t ix[SIDES * BANDS * 3];
+  for (int j = 0; j < SIDES; j++) {
+    float sn, cs;
+    cw_sincos(j * (6.2831853f / SIDES), &sn, &cs);
+    for (int k = 0; k < BANDS; k++) {
+      float f = (k + 0.5f) / BANDS, r = 0.135f + f * (0.41f + 0.5f * f);
+      int v = k * SIDES + j;
+      p[v + 1] = (t3_vec3){ r * sn, 0, r * cs };
+      ix[3 * v] = 0;
+      ix[3 * v + 1] = v + 1;
+      ix[3 * v + 2] = k * SIDES + (j + 1) % SIDES + 1;
+    }
+  }
+  t3_geometry *geo = t3_geometry_new();
+  t3_attribute *a = t3_attribute_new(T3_FLOAT32, p, 1 + SIDES * BANDS, 3);
+  t3_geometry_set_attribute(geo, T3_ATTR_POSITION, a);
+  t3_release(a);
+  a = t3_attribute_new(T3_UINT32, ix, SIDES * BANDS * 3, 1);
+  t3_geometry_set_index(geo, a);
+  t3_release(a);
+  for (int i = 0; i < 3; i++) {
+    t3_material *mat = t3_mesh_basic_material_new(0x050610);
+    mat->transparent = true;
+    mat->depth_write = false;
+    t3_mesh *shade = m->contact[i] = t3_mesh_new(geo, mat);
+    t3_release(mat);
+    shade->base.visible = false;
+    t3_object_add(m->root, shade);
+    t3_release(shade);
+  }
+  t3_release(geo);
+}
+
+static void contact_place(t3_mesh *shade, t3_vec3 pos, float rx, float rz, float opacity) {
+  shade->base.visible = opacity > 0.0005f;
+  shade->base.position = pos;
+  shade->base.scale = (t3_vec3){ rx, 1, rz };
+  shade->materials[0]->opacity = opacity;
+}
+
 fighter_model *model_new(int def, cw_node parent) {
   if (!models_preload()) return NULL;
   fighter_model *m = calloc(1, sizeof *m);
@@ -178,6 +226,7 @@ fighter_model *model_new(int def, cw_node parent) {
   m->face_mesh = t3_object_get_by_name(m->root, "Face");
   shadows_on(m->root);
   char_shade(m->root);
+  contact_init(m);
   sb_bind(&m->springs, m->root);
   char nm[24];
   static int serial;
@@ -265,8 +314,8 @@ static void stance(pose *p, const spec *s, int nr, float t) {
   /* each fighter's own idle rhythm: a breath in the chest and a slow weight shift, at their own tempo (the heavy one slow
    * and deep, the light one quick and shallow) */
   float tempo = 0.7f + 0.25f * s->bounce, breath = (float)cw_sin(t * 0.05f * tempo), shift = (float)cw_sin(t * 0.021f * tempo + 1.3f);
-  leg(p, 1, nr, 0.35f, s->stance, 0.55f);
-  leg(p, 0, nr, -0.2f, s->stance, 0.45f);
+  leg(p, 1, nr, 0.48f, s->stance, 0.55f);
+  leg(p, 0, nr, -0.10f, s->stance, 0.45f);
   p->r[SPINE][0] = 0.08f; p->r[SPINE][1] = 0.22f;
   p->r[CHEST][0] = 0.06f; p->r[CHEST][1] = 0.1f;
   p->r[HEAD][0] = -0.1f; p->r[HEAD][1] = -0.28f;
@@ -382,11 +431,21 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     break;
   }
   case S_WALKF: case S_WALKB: {
-    float ph = (float)f->t * (f->state == S_WALKF ? 0.28f : 0.22f);
-    float sw = (float)cw_sin(ph), cs = (float)cw_cos(ph);
-    out->off[1] = base.off[1] + 0.025f * (float)cw_sin(ph * 2);
-    leg(out, 1, nr, 0.35f + 0.45f * sw, s->stance, 0.55f + 0.35f * (cs > 0 ? cs : 0));
-    leg(out, 0, nr, -0.2f - 0.45f * sw, s->stance, 0.45f + 0.35f * (cs < 0 ? -cs : 0));
+    /* Shuffle without crossing the ankles. While one sole travels back
+     * at the fighter's speed, the other lifts and passes it in an arc. */
+    bool forward = f->state == S_WALKF;
+    float length = 0.32f * s->scale;
+    float phase = (float)f->t * (forward ? d->walk : d->back) / (1000 * length);
+    int step = (int)phase;
+    float t01 = phase - step, arc = cw_sin(3.14159265f * t01);
+    out->off[1] = -0.105f + 0.026f * arc;
+    for (int i = 0; i < 2; i++) {
+      bool lead = i == nr;
+      bool swing = (step & 1) ? lead != forward : lead == forward;
+      float z = (swing ? sm(0, 1, t01) : 1 - t01) - 0.5f;
+      m->stride[i] = (lead ? 0.17f : -0.17f) * s->scale + (forward ? z : -z) * length;
+      m->lift[i] = swing ? 0.095f * arc * arc : 0;
+    }
     break;
   }
   case S_CROUCH: case S_PREJUMP: case S_LAND: {
@@ -588,6 +647,59 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
   for (int s = 0; s < 2; s++) if (m->eye[s]) { t3_quat q; float r[3] = { m->eye_pitch, m->eye_yaw, 0 }; quat_euler(r, &q); m->eye[s]->quaternion = q; }
 }
 
+/* The fighting surface in all three arenas is y=0. Solve from this frame's
+ * eased rotations in model space, before the root's yaw. Preserve the authored
+ * horizontal ankle position where reachable. During a kick only the support
+ * leg plants. Offsets on the hips and the contact frames in the sim stay put. */
+static void plant_feet(fighter_model *m, float elevation) {
+  t3_object *hips = m->bones[HIPS];
+  float upright = 1 - sm(0.03f, 0.36f, fabsf(m->tilt));
+  float air = sm(0, 1.65f, elevation);
+  float sc = m->sp->scale;
+  contact_place(m->contact[2], (t3_vec3){ hips->position.x, 0.003f - elevation, hips->position.z * upright },
+                (0.53f + air * 0.22f) * sc, (1.05f + air * 0.22f) * sc, 0.036f - 0.03f * air);
+  for (int i = 0; i < 2; i++) {
+    t3_object *thigh = m->bones[i ? THI_R : THI_L], *shin = m->bones[i ? SHI_R : SHI_L], *foot = m->bones[i ? FOO_R : FOO_L];
+    t3_vec3 hip = t3_vec3_add(hips->position, t3_vec3_apply_quat(thigh->position, hips->quaternion));
+    t3_quat upper = t3_quat_multiply(hips->quaternion, thigh->quaternion);
+    t3_quat lower = t3_quat_multiply(upper, shin->quaternion);
+    t3_vec3 reach = t3_vec3_add(t3_vec3_apply_quat(shin->position, upper), t3_vec3_apply_quat(foot->position, lower));
+    /* The sole in make-characters is 4 mm below the rest plane. */
+    float sole = 0.07f * sc + 0.004f, drop = hip.y + elevation - sole;
+    float clearance = drop + reach.y;
+    drop -= m->lift[i] * m->walk;
+    reach.z += (m->stride[i] - reach.z) * m->walk;
+    float plant = upright * (1 - sm(0.035f, 0.145f, clearance)) * (1 - sm(0, 0.08f, elevation));
+    if (plant > 0 && drop > 0.04f) {
+      /* The two bones are equal in length. The bend axis is local X;
+       * rotate the plane of flexion outwards for the stance width. */
+      float span = -shin->position.y - foot->position.y;
+      float across = cw_atan2(reach.x, drop);
+      float down = sqrtf(reach.x * reach.x + drop * drop);
+      float max_z = sqrtf(fmaxf(0, span * span - down * down));
+      float z = cw_clampf(reach.z, -max_z, max_z);
+      float half = cw_acos(sqrtf(down * down + z * z) / span);
+      float pitch = -cw_atan2(z, down) - half;
+      t3_quat roll = t3_quat_from_axis_angle((t3_vec3){ 0, 0, 1 }, across);
+      t3_quat bend = t3_quat_from_axis_angle((t3_vec3){ 1, 0, 0 }, pitch);
+      t3_quat knee = t3_quat_from_axis_angle((t3_vec3){ 1, 0, 0 }, 2 * half);
+      t3_quat up = t3_quat_multiply(roll, bend), low = t3_quat_multiply(up, knee);
+      t3_quat q = hips->quaternion;
+      t3_quat local = t3_quat_multiply((t3_quat){ -q.x, -q.y, -q.z, q.w }, up);
+      thigh->quaternion = t3_quat_slerp(thigh->quaternion, local, plant);
+      shin->quaternion = t3_quat_slerp(shin->quaternion, knee, plant);
+      foot->quaternion = t3_quat_slerp(foot->quaternion, (t3_quat){ -low.x, -low.y, -low.z, low.w }, plant);
+      upper = t3_quat_multiply(hips->quaternion, thigh->quaternion);
+      lower = t3_quat_multiply(upper, shin->quaternion);
+      reach = t3_vec3_add(t3_vec3_apply_quat(shin->position, upper), t3_vec3_apply_quat(foot->position, lower));
+    }
+    t3_vec3 ankle = t3_vec3_add(hip, reach);
+    float h = sm(0, 0.31f, ankle.y + elevation - sole);
+    contact_place(m->contact[i], (t3_vec3){ ankle.x, 0.004f - elevation, ankle.z + 0.07f },
+                  0.17f + h * 0.12f, 0.35f + h * 0.09f, 0.111f * (1 - h));
+  }
+}
+
 void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   if (!m) return;
   const ft_fighter *f = &g->f[who];
@@ -604,6 +716,8 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   for (int j = 0; j < JN; j++) for (int c = 0; c < 3; c++) m->cur[j][c] += (p.r[j][c] - m->cur[j][c]) * k;
   for (int c = 0; c < 3; c++) m->root_off[c] += (p.off[c] - m->root_off[c]) * k;
   for (int h = 0; h < 2; h++) { float kf = m->inited ? 1.0f - cw_exp(-dt * 30.0f) : 1.0f; m->fist[h] += (p.fist[h] - m->fist[h]) * kf; m->claw[h] += (p.claw[h] - m->claw[h]) * kf; }
+  float walking = f->state == S_WALKF || f->state == S_WALKB;
+  m->walk += (walking - m->walk) * k;
   m->yaw = p.yaw;
   m->tilt += (p.tilt - m->tilt) * k;
   bool first = !m->inited;
@@ -629,6 +743,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   t3_quat yq;
   quat_euler(yaw, &yq);
   t3_vec3 pos = { (float)f->x / 1000.0f, (float)f->y / 1000.0f, 0 };
+  plant_feet(m, pos.y);
   cw_node3d_set_quaternion(m->node, yq);
   cw_node3d_set_position(m->node, pos);
   /* the belly: a hit jolts it away from the attacker, then it follows the pose (hair and coat: model_springs) */

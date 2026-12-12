@@ -33,8 +33,8 @@ const DEFS = {
   bulb: { set: null, emissive: [9, 6.5, 3.6] }, bulb_warm: { set: null, emissive: [6, 3.6, 1.6] }, red_light: { set: null, emissive: [12, 0.6, 0.4] },
   neon_pink: { set: null, emissive: [5, 0.7, 2.6] }, neon_cyan: { set: null, emissive: [0.5, 3.6, 4.8] }, neon_amber: { set: null, emissive: [5, 2.8, 0.5] }, neon_violet: { set: null, emissive: [2.2, 0.7, 5] },
   lantern_red: { set: null, tint: [0.6, 0.08, 0.05], emissive: [3.2, 0.7, 0.25] }, paper_lamp: { set: null, tint: [0.9, 0.8, 0.6], emissive: [3.2, 2.0, 0.9] },
-  screen_ad: { set: null, tint: [0.05, 0.02, 0.06], emissive: [0.28, 0.08, 0.42] }, ad_can: { set: null, tint: [0.1, 0.03, 0.02], emissive: [2.6, 0.75, 0.18] },
-  ad_text: { set: null, tint: [0.1, 0.1, 0.1], emissive: [2.4, 2.2, 2.0] }, ad_band: { set: null, tint: [0.02, 0.06, 0.08], emissive: [0.2, 1.5, 2.2] }, screen_blue: { set: null, emissive: [0.5, 1.6, 2.8] }, vending: { set: null, tint: [0.05, 0.06, 0.08], emissive: [0.18, 0.26, 0.42] },
+  skyline_poster: { set: 'skyline_poster', emissive: [1.7, 1.55, 1.6] },
+  screen_blue: { set: null, emissive: [0.5, 1.6, 2.8] }, vending: { set: null, tint: [0.05, 0.06, 0.08], emissive: [0.18, 0.26, 0.42] },
   glass_dark: { set: null, tint: [0.02, 0.025, 0.03], rough: 0.08, metal: 0 },
 };
 class Mats {
@@ -84,7 +84,12 @@ function bulbString(m, a, b, sag, n, mat) {
   let prev = null;
   for (let i = 0; i <= n; i++) {
     const t = i / n, p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
-    if (prev) { const c = [(p[0] + prev[0]) / 2, (p[1] + prev[1]) / 2, (p[2] + prev[2]) / 2]; const L = Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]); m.box('steel_dark', c, [Math.max(0.012, Math.abs(p[0] - prev[0])), 0.012, Math.max(0.012, Math.abs(p[2] - prev[2]))], { uv: 1 }); void L; }
+    if (prev) {
+      const down = ([x, y, z]) => [x, y - 0.015, z];
+      const n = [prev[2] - p[2], 0, p[0] - prev[0]], l = Math.hypot(...n);
+      if (n[2] < 0) n[0] *= -1, n[2] *= -1;
+      m.quad('steel_dark', down(prev), down(p), p, prev, n.map(v => v / l), [0, 0], [1, 0], [1, 0.015], [0, 0.015]);
+    }
     if (i > 0 && i < n) m.sphere(mat, [p[0], p[1] - 0.08, p[2]], 0.05, 0.065, 0.05, { n: 8, rings: 6 });
     prev = p;
   }
@@ -101,7 +106,7 @@ function acUnit(st, m, x, y, z, i) {
 function stage1() {
   const st = new Stage(), m = st.m;
   // the roof: pavers where we fight, tar beyond, a parapet with a rail at the far edge and at the sides
-  m.box('roof_deck', [0, -0.15, 0.5], [32, 0.3, 11], { uv: 5.4 });
+  m.box('roof_deck', [0, -0.15, 0.5], [32, 0.3, 11], { uv: 10.8, ox: 0.5, oy: 0.5 });
   m.box('roof_tar', [0, -0.16, -7.5], [32, 0.3, 5], { uv: 2 });
   m.box({ all: 'concrete', top: 'concrete_dark' }, [0, 0.5, -10.2], [32, 1.0, 0.4], { uv: 2 });
   for (const sx of [-1, 1]) m.box({ all: 'concrete', top: 'concrete_dark' }, [sx * 15.8, 0.5, -2.5], [0.4, 1.0, 15.8], { uv: 2 });
@@ -135,18 +140,25 @@ function stage1() {
   for (let i = 0, x = -60; x < 60; i++) { const w = 10 + hf(i, 1) * 10, h = 30 + hf(i, 2) * 14; building(m, x + w / 2, -22 - hf(i, 3) * 6, w, 14, Y0, h, ['facade_dusk', 'facade_office', 'facade_tower'][i % 3], 'concrete_dark', 'concrete_dark', i); x += w + 3 + hf(i, 4) * 5; }
   for (let i = 0, x = -120; x < 120; i++) { const w = 14 + hf(i, 11) * 16, h = 40 + hf(i, 12) * 50; building(m, x + w / 2, -60 - hf(i, 13) * 25, w, 18, Y0, h, i % 2 ? 'facade_office' : 'facade_tower', 'concrete_dark', 'concrete_dark', i + 50, { tile: 9 }); x += w + 4 + hf(i, 14) * 10; }
   for (let i = 0, x = -260; x < 260; i++) { const w = 18 + hf(i, 21) * 22, h = 50 + hf(i, 22) * 90; building(m, x + w / 2, -150 - hf(i, 23) * 60, w, 20, Y0, h, i % 2 ? 'facade_far' : 'facade_far2', 'concrete_dark', 'concrete_dark', i + 100, { tile: 12, props: false }); if (h > 110) st.part('Blink' + (i + 1), [x + w / 2, Y0 + h + 1.2, -150 - hf(i, 23) * 60 - 10], (b) => b.sphere('red_light', [0, 0, 0], 0.6, 0.6, 0.6, { n: 8, rings: 6 })); x += w + 6 + hf(i, 24) * 12; }
-  // a billboard on a near building, lit from below
-  m.box('steel_dark', [14, 6, -24], [12, 6.5, 0.4], { uv: 1 });
-  m.box('screen_ad', [14, 6, -23.78], [11.2, 5.7, 0.05], { uv: 1 });
-  // what it advertises (a drink): the can on the left, a headline and two lines of copy, a band along the foot
-  m.cyl('ad_can', [10.6, 5.9, -23.6], 0.95, 3.4, { n: 20, uv: 1 });
-  m.cyl('ad_text', [10.6, 7.62, -23.6], 0.8, 0.08, { n: 20, uv: 1 });
-  m.box('ad_text', [15.6, 7.55, -23.72], [5.4, 0.75, 0.04], { uv: 1 });
-  m.box('ad_text', [15.1, 6.45, -23.72], [4.4, 0.36, 0.04], { uv: 1 });
-  m.box('ad_text', [14.7, 5.75, -23.72], [3.6, 0.28, 0.04], { uv: 1 });
-  m.box('ad_band', [14, 3.7, -23.72], [11.2, 0.42, 0.04], { uv: 1 });
-  m.box('ad_can', [17.9, 4.75, -23.72], [1.6, 0.8, 0.04], { uv: 1 });
-  for (const x of [9.5, 18.5]) m.box('steel_dark', [x, 1.5, -24.3], [0.4, 7, 0.4], { uv: 1 });
+  // A single backlit print on a steel frame. The sun sits at the end
+  // nearest the ring, visible even as the camera tightens on a throw.
+  m.box('steel_dark', [12.8, 5.35, -24], [11.8, 6.2, 0.4], { uv: 1 });
+  m.quad('skyline_poster', [7.2, 2.55, -23.79], [18.4, 2.55, -23.79],
+    [18.4, 8.15, -23.79], [7.2, 8.15, -23.79], [0, 0, 1],
+    [0.01, 0.985], [0.99, 0.985], [0.99, 0.015], [0.01, 0.015]);
+  for (const x of [8, 12.8, 17.6]) {
+    m.box('steel_dark', [x, 0.5, -24.3], [0.29, 6.5, 0.35], { uv: 1 });
+    m.box('steel', [x, 2.26, -23.62], [0.25, 0.18, 1.2], { uv: 1 });
+    m.box('steel_dark', [x, 2.4, -23.09], [0.86, 0.32, 0.32], { uv: 1 });
+  }
+  m.box('steel', [12.8, 2.18, -23.7], [11.9, 0.13, 1.02], { uv: 1 });
+  // Edge detail on the parapet and louvres on the ducts behind the spectators.
+  m.box('steel', [0, 1, -10.2], [32, 0.065, 0.52], { uv: 1 });
+  for (const [x, z] of [[-4.5, -8.6], [-2.9, -8.6], [5.5, -8.8]]) {
+    m.box('steel_dark', [x, 0.55, z + 0.559], [1.08, 0.78, 0.02], { uv: 1 });
+    for (let i = 0; i < 7; i++)
+      m.box('steel', [x, 0.245 + i * 0.102, z + 0.593], [1, 0.041, 0.06], { uv: 1 });
+  }
   st.write('stage1.glb');
 }
 

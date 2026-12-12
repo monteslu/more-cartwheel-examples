@@ -67,7 +67,7 @@ static float tune(const char *name, float def);
 #define LAMP_REACH_VL (tune("reach_vl", 0.55f))
 #define LAMP_REACH_LOW (tune("reach_low", 0.55f))
 /* the glow behind each arena's windows (linear) and the colour of its practical lamps (sRGB) */
-static const float WINDOW_GLOW[ARENAS][3] = { { 1.4f, 1.0f, 0.55f }, { 1.6f, 1.0f, 0.45f }, { 1.8f, 1.2f, 0.65f }, { 1.6f, 1.0f, 0.45f } };
+static const float WINDOW_GLOW[ARENAS][3] = { { .55f, 1.15f, 1.62f }, { 1.6f, 1.0f, 0.45f }, { 1.8f, 1.2f, 0.65f }, { 1.6f, 1.0f, 0.45f } };
 static const float LAMP_RGB[ARENAS][3] = { { 1.0f, 0.62f, 0.25f }, { 1.0f, 0.7f, 0.35f }, { 1.0f, 0.75f, 0.45f }, { 1.0f, 0.7f, 0.35f } };
 static mesh_build MB[K_KINDS];
 static float TINT[K_KINDS][3];
@@ -77,7 +77,7 @@ static float TINT[K_KINDS][3];
 typedef struct kmat { int tex; float uvm, rough, metal, normal; float tint[3]; } kmat;
 static const kmat KMAT[ARENAS][K_KINDS] = {
   { /* FOUNDRY: slab floor, board-formed concrete shell, blue-grey steel cladding, tread plate deck, hazard trims, red girders */
-    [K_FLOOR] = { TEX_SLAB, 4, 1, 0, 1, { 1, 1, 1 } },
+    [K_FLOOR] = { TEX_SLAB, 4, .78f, 0, .82f, { .85f, .91f, .96f } },
     [K_WALL] = { TEX_FORMED, 4, 1, 0, 1, { 0.95f, 0.93f, 0.9f } },
     [K_ACCENT] = { TEX_TREAD, 2, 1, 0.75f, 1, { 1, 1, 1 } },
     [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.85f, 1, { 0.75f, 0.76f, 0.8f } },
@@ -415,10 +415,12 @@ static void wall_lamps(float half, float y, float every, float offset, float ene
     if (!(walls_mask & (1 << w))) continue;
     wall_frame f = wall_of(w, half);
     for (float s = -half + offset; s < half - 0.5f; s += every) {
-      on_wall(&f, s, 0, y, 0.6f, 0.26f, 0.22f, K_METAL);
-      on_wall(&f, s, 0.22f, y + 0.04f, 0.5f, 0.12f, 0.04f, K_LAMP);
-      on_wall(&f, s, 0, y - 0.04f, 0.5f, 0.04f, 0.3f, K_LAMP);
-      if (tune("walllamps", 1) > 0.5f) accent_light(f.cx + f.tx * s + f.nx * 0.6f, y - 0.2f, f.cz + f.tz * s + f.nz * 0.6f, c[0], c[1], c[2], energy, range);
+      /* In the foundry each fitting sits on a 32 cm pilaster. */
+      float back = A.id == 0 ? .32f : 0;
+      on_wall(&f, s, back, y, 0.6f, 0.26f, 0.22f, K_METAL);
+      on_wall(&f, s, back + .22f, y + 0.04f, 0.5f, 0.12f, 0.04f, K_LAMP);
+      on_wall(&f, s, back, y - 0.04f, 0.5f, 0.04f, 0.3f, K_LAMP);
+      if (tune("walllamps", 1) > 0.5f) accent_light(f.cx + f.tx * s + f.nx * (.6f + back), y - 0.2f, f.cz + f.tz * s + f.nz * (.6f + back), c[0], c[1], c[2], energy, range);
     }
   }
 }
@@ -578,6 +580,15 @@ static void ceiling_lamp(float x, float y, float z, bool spawn) {
 
 /* a doorway's frame on both faces: two jambs and a lintel (axis 'x': the wall runs along z) */
 static void door_frame(float x, float z, float w, float h, char axis) {
+  if (A.id == 0) {
+    float yaw = axis == 'x' ? 1.5707963f : 0;
+    trim(x, h+.14f, z, w+.53f, .21f, .82f, K_METAL, yaw);
+    trim(x, h+.185f, z, w*.52f, .082f, .86f, K_LAMP, yaw);
+    for (int side = -1; side <= 1; side += 2) {
+      float off = side*(w/2+.235f);
+      trim(x+(axis=='x'?0:off), 0, z+(axis=='x'?off:0), .174f, h+.14f, .76f, K_GIRDER, yaw);
+    }
+  }
   const float T = 0.14f, D = 0.86f; /* trim width, depth across the wall (a 0.6 m wall plus a lip each side) */
   if (axis == 'x') {
     trim(x, 0, z - w / 2 - T / 2, D, h, T, K_TRIM, 0);
@@ -770,7 +781,29 @@ static void dress_foundry(const palette *p) {
   pipe_runs(H, 7.9f, 0xF);
   vents(H, 1.4f, 14);
   roof_girders(H, 9.0f, 8);
-  wall_lamps(H, 2.6f, 7, 3.5f, 18, 8, 0xF);
+  wall_lamps(H, 2.6f, 7, 3.5f, 14, 8, 0xF);
+  /* Suspended service rails over the covered perimeter. The gaps
+   * between cross ties follow the spacing of the wall bays. */
+  for (int i = 0; i < 4; i++) {
+    wall_frame f = wall_of(i, H);
+    for (int k = 0; k < 2; k++)
+      on_wall(&f, 0, .76f + k*.24f, 3.27f, 53.5f, .15f, .14f, k ? K_METAL : K_GIRDER);
+    for (int j = -7; j <= 7; j++) {
+      on_wall(&f, j*3.5f, .45f, 3.20f, .096f, .07f, .92f, K_METAL);
+      on_wall(&f, j*3.5f, 1.25f, 3.27f, .055f, .33f, .055f, K_METAL);
+    }
+  }
+  /* A continuous red overhead spine connects the spawn room exits.
+   * Stop each beam short of the lamp in the middle of the room. */
+  for (int i = 0; i < 4; i++) {
+    float x = (i & 1) ? 17.8f : -17.8f, z = (i & 2) ? 17.8f : -17.8f;
+    for (int s = -1; s <= 1; s += 2) {
+      trim(x+s*3, 3.36f, z, 4.38f, .24f, .24f, K_GIRDER, 0);
+      trim(x, 3.36f, z+s*3, .24f, .24f, 4.38f, K_GIRDER, 0);
+      trim(x+s*3, 3.32f, z, 4.38f, .04f, .36f, K_METAL, 0);
+      trim(x, 3.32f, z+s*3, .36f, .04f, 4.38f, K_METAL, 0);
+    }
+  }
   floodlight(0, 7.6f, -H + 0.2f, 3.14159265f, p->accent, 120);
   floodlight(0, 7.6f, H - 0.2f, 0, p->accent, 120);
   floodlight(-H + 0.2f, 7.6f, 0, -1.5708f, p->accent, 120);
@@ -782,6 +815,14 @@ static void dress_foundry(const palette *p) {
   for (int i = 0; i < 4; i++) {
     float sx = (i & 1) ? 1 : -1, sz = (i & 2) ? 1 : -1;
     trim(sx * 7, 0, sz * 7, 2.1f, 1.2f, 2.1f, K_TRIM, 0);
+    /* Steel collars, corner guards and ceramic work lights share the
+     * existing material batches around the four central piers. */
+    for (int j = 0; j < 3; j++)
+      trim(sx * 7, 1.22f + j * 2.85f, sz * 7, 2.14f, .13f, 2.14f, K_METAL, 0);
+    for (int side = -1; side <= 1; side += 2) {
+      trim(sx * 7 + side * .94f, 1.35f, sz * 7, .14f, 6.95f, 2.065f, K_GIRDER, 0);
+      trim(sx * 7 + sx * 1.03f, 2.85f, sz * 7 + side * .62f, .07f, 1.06f, .13f, K_LAMP, 0);
+    }
     trim(sx * 7, 8.3f, sz * 7, 2.5f, 0.7f, 2.5f, K_METAL, 0);
     strip(sx * 7 - 0.6f, 4.7f, sz * 7 + sz * 1.02f, 0.12f, 6.0f, 0.04f, p->trim, 3.0f);
   }
@@ -1357,7 +1398,7 @@ typedef struct mood {
 
 static const mood MOODS[ARENAS] = {
   /* FOUNDRY: late afternoon sun raking through the roof trusses, warm key, cool steel shadows, sodium lamps */
-  { 16.0f, 14, 20, 4.4f, 1.0f, 0.8f, 1.0f, 0.26f, 0.0025f, 0.12f, 0.45f, { 0.3f, 0.29f, 0.28f, 1 }, -0.1f, 0.3f, 1.6f, 1, "luts/foundry.cube", 0.12f, 1 },
+  { 16.0f, 14, 20, 4.4f, 1.0f, 0.8f, 1.0f, 0.39f, 0.0065f, 0.12f, 0.35f, { 0.12f, 0.25f, 0.42f, 1 }, -0.18f, 0.16f, 1.85f, 1, "luts/foundry.cube", 0.12f, 1 },
   /* COURTYARD: clear morning, crisp shadows, warm stone against a deep blue sky */
   { 9.6f, 20, 130, 4.6f, 1.1f, 0.6f, 1.0f, 0.1f, 0.0015f, 0.1f, 0.35f, { 0.45f, 0.5f, 0.58f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
   /* TERRACES: dusk, a low red sun, violet haze, the lamps coming on over wet slate */
@@ -1373,6 +1414,9 @@ void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_n
   cw_node_set(env, "sky_color", cw_val_color(p->sky_top.r, p->sky_top.g, p->sky_top.b, 1));
   cw_node_set(env, "ground_color", cw_val_color(p->floor.r * 0.5f, p->floor.g * 0.5f, p->floor.b * 0.5f, 1));
   cw_node_set(env, "ambient_energy", cw_val_float(tune("ambient", m->ambient)));
+  /* Cool skylight in the foundry balances the pools under the sodium lamps. */
+  cw_node_set(env, "ambient_color", id == 0 ? cw_val_color(.46f,.73f,1,1) : cw_val_color(1,1,1,1));
+  cw_node_set(env, "hemi_energy", cw_val_float(id == 0 ? .42f : 0));
   cw_node_set(sky, "time_of_day", cw_val_float(tune("tod", m->tod)));
   cw_node_set(sky, "declination", cw_val_float(m->decl));
   cw_node_set(sky, "north", cw_val_float(m->north));

@@ -33,12 +33,12 @@ typedef struct theme {
 
 static const theme THEMES[4] = {
   { "Back Alley", "luts/alley.cube",
-    { 0.07f, 0.05f, 0.09f }, { 0.45f, 0.42f, 0.62f }, { 0.16f, 0.1f, 0.08f }, 0.45f,
-    { 0.7f, -0.55f, 0.32f }, { 1.0f, 0.52f, 0.26f }, 4.2f,
-    { 0.38f, 0.5f, 0.85f }, 0.75f, { 0.9f, 0.45f, 0.7f }, 1.3f,
+    { 0.07f, 0.05f, 0.09f }, { 0.38f, 0.55f, 0.9f }, { 0.19f, 0.12f, 0.1f }, 0.74f,
+    { 0.7f, -0.55f, 0.32f }, { 1.0f, 0.59f, 0.34f }, 1.7f,
+    { 0.36f, 0.57f, 1.f }, 0.89f, { 1.f, 0.43f, 0.22f }, 2.5f,
     { 0.32f, 0.18f, 0.15f }, 0.014f, 0.06f,
-    { 1.0f, 0.62f, 0.3f }, 1.1f, 0.2f, 0.16f, 1.2f,
-    { { -7, 2.6f, -2.6f, { 1.0f, 0.35f, 0.18f }, 28, 9 }, { 6, 2.4f, -2.8f, { 0.25f, 0.5f, 1.0f }, 22, 9 }, { 0, 3.2f, 3.5f, { 1.0f, 0.7f, 0.4f }, 12, 10 } } },
+    { 1.0f, 0.54f, 0.22f }, 1.35f, 0.06f, 0.18f, 1.2f,
+    { { -3.4f, 2.9f, -1.65f, { 1.0f, 0.32f, 0.095f }, 30, 7 }, { 3.6f, 2.65f, -1.8f, { 0.11f, 0.46f, 1.0f }, 27, 7 }, { 0, 3.2f, 3.5f, { 1.0f, 0.7f, 0.4f }, 12, 10 } } },
   { "Foggy Docks", "luts/docks.cube",
     { 0.04f, 0.07f, 0.1f }, { 0.3f, 0.42f, 0.58f }, { 0.07f, 0.09f, 0.1f }, 0.5f,
     { -0.6f, -0.5f, 0.45f }, { 0.55f, 0.72f, 1.0f }, 3.0f,
@@ -445,6 +445,7 @@ void level_build(int stage) {
     }
     lm_root = s, lm_want = stage & 3, lm_pending = nm > 0;
   }
+  if ((stage & 3) == 0) spawn_glb(s, "models/stoops.glb", NULL, false);
   /* puddles (wet stages): glossy water blended over the street, many shapes, placed where water collects (make-world.mjs) */
   if ((stage & 3) != 2) {
     t3_gltf *pg = NULL;
