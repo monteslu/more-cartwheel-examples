@@ -761,7 +761,17 @@ if (want('blood')) {
   save(`${OUT}/decal_blood.png`, W, H, 4, bytes);
   console.log('blood');
 }
+// Team markers leave the foot shadow clear. Split the outer stroke at
+// both ends of the ellipse to distinguish it from a solid danger ring.
 if (want('decals')) {
+  decalTex('decal_player', 256, (u, v, o) => {
+    const x = Math.abs(u - .5) * 2, y = Math.abs(v - .5) * 2;
+    const d = Math.hypot(x, y);
+    const line = smooth(.79, .83, d) * smooth(.91, .88, d);
+    const tip = smooth(.70, .8, x) * smooth(.98, .93, x) * smooth(.15, .11, y);
+    o.r = o.g = o.b = 1;
+    o.a = Math.max(tip, smooth(.2, .25, y) * (line + .18 * smooth(.15, 0, Math.abs(d - .85))));
+  });
   decalTex('decal_scuff1', 256, scuff(1)); decalTex('decal_scuff2', 256, scuff(2)); decalTex('decal_crack', 256, crack(3));
   decalTex('decal_blob', 128, blob); decalTex('decal_burst', 256, burst); decalTex('decal_ring', 256, ring);
   console.log('decals');

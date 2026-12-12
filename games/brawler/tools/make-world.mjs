@@ -38,6 +38,7 @@ const DEFS = {
   bulb: { set: null, emissive: [7, 6, 4] },
   neon_pink: { set: null, emissive: [4, 0.6, 2.2] }, neon_cyan: { set: null, emissive: [0.5, 3, 4] }, neon_amber: { set: null, emissive: [4, 2.4, 0.5] },
   neon_violet: { set: null, emissive: [1.8, 0.6, 4] },
+  rice_paper: { set: null, tint: [.21,.075,.03], emissive: [.95,.33,.065] },
   glow_orange: { set: null, emissive: [3.5, 1.2, 0.3] },
   screen: { set: null, emissive: [0.6, 1.6, 2.4] },
   // pickups and weapons (small: plain PBR factors, no texture sets)
@@ -257,14 +258,62 @@ function writeProp(name, fn) {
 writeProp('stoops', m => {
   const box = (mat, x, y, z, w, h, d) => m.box(mat, [x,y,z], [w,h,d], { uv: 1.6 });
   box('steel_dark', (X0 + X1) / 2, .07, -11.15, X1 - X0, .19, 10.02);
+  // Fill the slivers of sky where the two rows' alley gaps line up.
+  box('steel_dark', (X0 + X1) / 2, 4, -24.2, X1 - X0, 8, .2);
+  let lastEdge = null;
   for (const b of layout(0, THEMES[0])) {
+    const left = b.cx - b.w / 2, gap = left - lastEdge;
+    if (lastEdge !== null && gap > 1.1) {
+      // An inset iron gate with a hooded strip light over the service lane.
+      // Front-only pickets share one material with the other ironwork.
+      const x = left - gap / 2, z = -7.58, n = Math.ceil(gap / .19);
+      box('steel_dark',x,2.72,z,gap+.08,.19,.42);
+      box('rice_paper',x,2.66,z+.22,Math.min(gap*.7,1.38),.052,.024);
+      for (const y of [.33,1.39,2.27]) box('steel_dark',x,y,z,gap,.063,.065);
+      for (let i=0; i<n; i++) {
+        const px=left-gap*(i+.5)/n, w=.022, f=z+.038;
+        m.quad('steel_dark',[px-w,.23,f],[px+w,.23,f],[px+w,2.42,f],[px-w,2.42,f],
+          [0,0,1],[0,1],[.04,1],[.04,0],[0,0]);
+      }
+      box('steel_dark',x,1.45,z+.07,.066,2.32,.074);
+      box('steel_red',x-.31,1.59,z+.083,.42,.26,.036);
+      box('label',x-.31,1.59,z+.11,.29,.054,.022);
+    }
+    lastEdge = b.cx + b.w / 2;
     // Narrow ramen shop under a striped canvas awning. Use the existing
     // facade grid to leave the doors and the upper flats accessible.
     if (b.bi === 4 || (b.bi > 6 && b.bi % 5 === 1 && b.n >= 3)) {
       const first = b.door === 0 ? 1 : 0;
       if (b.door < first || b.door > first+1) {
         const x = b.x0 + (first+1)*BAY, z = b.zf, w = 3.46;
-        box('steel_dark',x,1.49,z+.32,w,.1,.45);
+        // A lit serving hatch sits proud of the existing brick shell. The
+        // counter, bottles and stools share the awning's material groups.
+        box('steel_dark',x,1.22,z+.22,w,2.08,.16);
+        box('rice_paper',x,1.64,z+.315,w-.2,.89,.015);
+        for (let j=-4; j<=4; j++) box('steel_dark',x+j*.36,1.64,z+.36,.036,.91,.055);
+        for (const h of [1.51,1.85]) box('steel_dark',x,h,z+.37,w-.16,.033,.05);
+        box('steel_red',x,.68,z+.385,w,.95,.16);
+        for (let j=-10; j<=10; j++) box('steel_dark',x+j*.16,.7,z+.49,.041,.9,.05);
+        box('steel_dark',x,1.14,z+.69,w+.06,.115,.9);
+        box('label',x,1.16,z+1.14,w+.06,.024,.018);
+        for (const side of [-1,1]) {
+          box('steel_dark',x+side*1.65,1.25,z+.48,.14,2.14,.58);
+          for (let j=0; j<3; j++) {
+            const px=x+side*(.83+.13*j);
+            box(j===1?'steel_red':'steel_dark',px,1.29,z+.71,.092,.18,.09);
+            box('label',px,1.395,z+.71,.046,.035,.046);
+          }
+        }
+        for (let j=-1; j<=1; j++) {
+          const px=x+.87*j, pz=z+1.45;
+          for (const [h,r,d,mat] of [[.21,.22,.07,'steel_dark'],[.53,.044,.63,'steel_dark'],[.82,.212,.093,'steel_red']])
+            m.cyl(mat,[px,h,pz],r,d,{n:10,uv:1});
+        }
+        // Indigo noren hang in short panels below the awning.
+        for (let j=-2; j<=2; j++) {
+          box('steel_dark',x+j*.484,1.88,z+1.09,.46,.32,.038);
+          box('label',x+j*.484,1.752,z+1.112,.46,.02,.007);
+        }
         box('steel_green',x,2.72,z+.39,w+.1,.81,.39);
         for (const y of [2.38,3.06]) box('label',x,y,z+.595,w+.06,.035,.04);
         const glyphs = [
@@ -292,6 +341,7 @@ writeProp('stoops', m => {
           const px=x+side*1.47;
           m.cyl('glow_orange',[px,1.62,z+.96],.144,.46,{n:12,uv:1});
           for (const h of [1.39,1.85]) m.cyl('steel_dark',[px,h,z+.96],.115,.06,{n:12,uv:1});
+          for (const h of [1.48,1.61,1.74]) m.cyl('steel_red',[px,h,z+.96],.148,.019,{n:12,uv:1});
           box('steel_dark',px,1.97,z+.96,.024,.21,.024);
         }
       }

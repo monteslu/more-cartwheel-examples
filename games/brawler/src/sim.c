@@ -2319,7 +2319,8 @@ void char_sync(ent *e) {
     rig *r = &RIGS[rig_of[ent_index(e)]];
     float bs = 0.75f * BODY_SCALE[e->def] * (1.0f - 0.25f * cw_clampf(e->y, 0, 2) / 2.0f);
     cw_node3d_set_position(r->blob, (t3_vec3){ e->x, 0.03f, e->z });
-    cw_node3d_set_scale(r->blob, (t3_vec3){ bs, 1, bs });
+    /* A wide stance or a long step needs contact under both shoes. */
+    cw_node3d_set_scale(r->blob, (t3_vec3){ bs * 1.35f, 1, bs * 0.86f });
   }
   {
     rig *r = &RIGS[rig_of[ent_index(e)]];
