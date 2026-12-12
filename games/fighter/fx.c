@@ -355,7 +355,7 @@ void fx_event(const ft_game *g, const ft_event *e) {
       if (big && !(fx_hitfx_off & 16)) heavy_boom(p, true);
     }
     /* outside the budget: no light */
-    if (lit && !(fx_hitfx_off & 32)) light_raw(p, big ? 70 : light_hit ? 26 : 50, 1, light_hit ? 0.9f : 0.75f, light_hit ? 0.7f : 0.4f);
+    if (lit && !(fx_hitfx_off & 32)) light_raw(p, big ? 43 : light_hit ? 11 : 26, 1, light_hit ? 0.9f : 0.75f, light_hit ? 0.7f : 0.4f);
     /* the one hit: short and sharp on the light motor, a heavy hit (a launcher, a knockdown) with some weight under it */
     rumble(who, big ? 0.35f : 0.05f + 0.03f * k, big ? 0.85f : 0.35f + 0.1f * k, big ? 140 : 70 + 15 * (int)k);
     rumble(other, big ? 0.15f : 0, big ? 0.5f : 0.2f + 0.06f * k, big ? 80 : 50);

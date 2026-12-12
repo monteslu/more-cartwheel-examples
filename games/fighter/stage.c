@@ -215,17 +215,28 @@ void stage_frame(const ft_game *g, float dt) {
     if (!cw_node_valid(S.rim[i])) continue;
     const ft_fighter *f = &g->f[i];
     float fx = (float)f->x / 1000.0f, fc = (float)f->facing;
+    const float *base = S.rim_c[i];
     if (showcase) { /* a portrait: the rim behind and above the far shoulder, the key high in front on the side the face turns to */
       cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * 0.55f, 2.4f, -1.4f });
       cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * 1.3f));
+      cw_node_set(S.rim[i], "color", cw_val_color(base[0], base[1], base[2], 1));
       if (cw_node_valid(S.key[i])) { cw_node3d_set_position(S.key[i], (t3_vec3){ fx + fc * 1.5f, 2.55f, 1.1f }); cw_node_set(S.key[i], "energy", cw_val_float(9.0f)); }
     } else {
-      cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * 0.35f, 2.3f + (float)f->y / 1000.0f, -1.7f });
+      /* The sign at the right of the roof throws a cool edge on the
+       * shoulders. Mix by world position to keep the colours stable
+       * through a side swap and leave the super's colour cue intact. */
+      float blue = S.stage == 0 ? cw_clampf(0.48f + 0.58f * fx, 0, 1) : 0;
+      float red = base[0] + (0.08f - base[0]) * blue;
+      float green = base[1] + (0.65f - base[1]) * blue;
+      float sky = base[2] + (1.0f - base[2]) * blue;
+      float back = S.stage == 0 ? 0.9f : 0.35f;
+      float depth = S.stage == 0 ? -1.12f : -1.7f;
+      cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * back, 2.3f + (float)f->y / 1000.0f, depth });
       /* a super winding up: the attacker's rim swells to three times and takes their colour, then settles back */
       float w = super_cine_who == i ? super_cine_w : 0;
       const float *c = FIGHTER_COL[f->def & 3];
       cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * (1 + 2.0f * w)));
-      cw_node_set(S.rim[i], "color", cw_val_color(S.rim_c[i][0] + (c[0] - S.rim_c[i][0]) * w, S.rim_c[i][1] + (c[1] - S.rim_c[i][1]) * w, S.rim_c[i][2] + (c[2] - S.rim_c[i][2]) * w, 1));
+      cw_node_set(S.rim[i], "color", cw_val_color(red + (c[0] - red) * w, green + (c[1] - green) * w, sky + (c[2] - sky) * w, 1));
       /* Soft light from the rooftop sign reaches the face and hands.
        * Keep the source camera-side when a fighter changes direction. */
       if (cw_node_valid(S.key[i])) {
