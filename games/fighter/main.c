@@ -608,9 +608,32 @@ static void update_camera(float dt, float aspect) {
     if (who < 2) { pts[0] = (cw_frame_point){ (float)g->f[who].x / 1000.0f, 1.25f + (float)g->f[who].y / 1000.0f, 0, 0.55f }; npts = 1; }
     p.min_dist = 5.4f / g_cam[0]; p.margin = 0.02f; p.yaw = g_cam[2];
   }
+  /* A fast ascent can crest before the framing spring catches up. Lead
+   * the jumper by up to eight simulation ticks, stopping at the apex.
+   * Leave room for the health bars and keep the floor in the shot even
+   * on a simultaneous jump. Portraits, supers and debug cameras frame
+   * their own subjects. */
+  float rise = 0;
+  if (G.state == GS_MATCH && super_cine_who < 0 && g_cam[0] <= 0) {
+    for (int i = 0; i < 2; i++) {
+      const ft_fighter *f = &g->f[i];
+      int height = f->y, speed = f->vy;
+      for (int n = 0; n < 8 && speed > 0; n++) {
+        height += speed;
+        speed -= g->roster->d[f->def].grav;
+      }
+      rise = fmaxf(rise, (float)height * .001f);
+    }
+    if (rise > 0) {
+      pts[0].y = .95f;
+      pts[1].y = .95f + rise;
+      p.min_dist += 1.48f * rise;
+    }
+  }
   cw_frame_result fit, cam;
   if (!cw_frame_fit(&p, pts, npts, &fit)) return;
-  cw_frame_follow(&G.fs, &p, &fit, dt, 7.0f, &cam);
+  float follow = rise > 0 && fit.target[1] > G.fs.target[1] ? 16.0f : 7.0f;
+  cw_frame_follow(&G.fs, &p, &fit, dt, follow, &cam);
   /* a settled look-at a little above the fighters so the stage reads under them. The framing is the whole camera: it
    * never shakes (an impact is felt in the pads, fx.c) */
   float lift = g_cam[0] > 0 ? 0.45f / g_cam[0] : 0.45f;
