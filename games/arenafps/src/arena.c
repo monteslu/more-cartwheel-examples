@@ -415,10 +415,12 @@ static void wall_lamps(float half, float y, float every, float offset, float ene
     if (!(walls_mask & (1 << w))) continue;
     wall_frame f = wall_of(w, half);
     for (float s = -half + offset; s < half - 0.5f; s += every) {
-      on_wall(&f, s, 0, y, 0.6f, 0.26f, 0.22f, K_METAL);
-      on_wall(&f, s, 0.22f, y + 0.04f, 0.5f, 0.12f, 0.04f, K_LAMP);
-      on_wall(&f, s, 0, y - 0.04f, 0.5f, 0.04f, 0.3f, K_LAMP);
-      if (tune("walllamps", 1) > 0.5f) accent_light(f.cx + f.tx * s + f.nx * 0.6f, y - 0.2f, f.cz + f.tz * s + f.nz * 0.6f, c[0], c[1], c[2], energy, range);
+      /* In the foundry each fitting sits on a 32 cm pilaster. */
+      float back = A.id == 0 ? .32f : 0;
+      on_wall(&f, s, back, y, 0.6f, 0.26f, 0.22f, K_METAL);
+      on_wall(&f, s, back + .22f, y + 0.04f, 0.5f, 0.12f, 0.04f, K_LAMP);
+      on_wall(&f, s, back, y - 0.04f, 0.5f, 0.04f, 0.3f, K_LAMP);
+      if (tune("walllamps", 1) > 0.5f) accent_light(f.cx + f.tx * s + f.nx * (.6f + back), y - 0.2f, f.cz + f.tz * s + f.nz * (.6f + back), c[0], c[1], c[2], energy, range);
     }
   }
 }
@@ -578,6 +580,15 @@ static void ceiling_lamp(float x, float y, float z, bool spawn) {
 
 /* a doorway's frame on both faces: two jambs and a lintel (axis 'x': the wall runs along z) */
 static void door_frame(float x, float z, float w, float h, char axis) {
+  if (A.id == 0) {
+    float yaw = axis == 'x' ? 1.5707963f : 0;
+    trim(x, h+.14f, z, w+.53f, .21f, .82f, K_METAL, yaw);
+    trim(x, h+.185f, z, w*.52f, .082f, .86f, K_LAMP, yaw);
+    for (int side = -1; side <= 1; side += 2) {
+      float off = side*(w/2+.235f);
+      trim(x+(axis=='x'?0:off), 0, z+(axis=='x'?off:0), .174f, h+.14f, .76f, K_GIRDER, yaw);
+    }
+  }
   const float T = 0.14f, D = 0.86f; /* trim width, depth across the wall (a 0.6 m wall plus a lip each side) */
   if (axis == 'x') {
     trim(x, 0, z - w / 2 - T / 2, D, h, T, K_TRIM, 0);
@@ -770,7 +781,29 @@ static void dress_foundry(const palette *p) {
   pipe_runs(H, 7.9f, 0xF);
   vents(H, 1.4f, 14);
   roof_girders(H, 9.0f, 8);
-  wall_lamps(H, 2.6f, 7, 3.5f, 18, 8, 0xF);
+  wall_lamps(H, 2.6f, 7, 3.5f, 14, 8, 0xF);
+  /* Suspended service rails over the covered perimeter. The gaps
+   * between cross ties follow the spacing of the wall bays. */
+  for (int i = 0; i < 4; i++) {
+    wall_frame f = wall_of(i, H);
+    for (int k = 0; k < 2; k++)
+      on_wall(&f, 0, .76f + k*.24f, 3.27f, 53.5f, .15f, .14f, k ? K_METAL : K_GIRDER);
+    for (int j = -7; j <= 7; j++) {
+      on_wall(&f, j*3.5f, .45f, 3.20f, .096f, .07f, .92f, K_METAL);
+      on_wall(&f, j*3.5f, 1.25f, 3.27f, .055f, .33f, .055f, K_METAL);
+    }
+  }
+  /* A continuous red overhead spine connects the spawn room exits.
+   * Stop each beam short of the lamp in the middle of the room. */
+  for (int i = 0; i < 4; i++) {
+    float x = (i & 1) ? 17.8f : -17.8f, z = (i & 2) ? 17.8f : -17.8f;
+    for (int s = -1; s <= 1; s += 2) {
+      trim(x+s*3, 3.36f, z, 4.38f, .24f, .24f, K_GIRDER, 0);
+      trim(x, 3.36f, z+s*3, .24f, .24f, 4.38f, K_GIRDER, 0);
+      trim(x+s*3, 3.32f, z, 4.38f, .04f, .36f, K_METAL, 0);
+      trim(x, 3.32f, z+s*3, .36f, .04f, 4.38f, K_METAL, 0);
+    }
+  }
   floodlight(0, 7.6f, -H + 0.2f, 3.14159265f, p->accent, 120);
   floodlight(0, 7.6f, H - 0.2f, 0, p->accent, 120);
   floodlight(-H + 0.2f, 7.6f, 0, -1.5708f, p->accent, 120);
