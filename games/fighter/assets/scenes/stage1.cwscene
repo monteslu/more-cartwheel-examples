@@ -76,14 +76,14 @@ interpolate = false
 [node name="Warm1" parent="." type="OmniLight3D"]
 position = vec3(-5, 3.6, -5.6)
 color = color(1, 0.3424, 0.0835, 1)
-energy = 7
+energy = 8
 range = 12
 decay = 2
 
-[node name="Warm2" parent="." type="OmniLight3D"]
+[node name="SignWash" parent="." type="OmniLight3D"]
 position = vec3(4, 3.3, -5.4)
-color = color(1, 0.3424, 0.0835, 1)
-energy = 7
+color = color(0.1193, 0.4339, 1, 1)
+energy = 11
 range = 12
 decay = 2
 
@@ -103,16 +103,16 @@ decay = 2
 
 [node name="Rim0" parent="." type="OmniLight3D"]
 position = vec3(0, 2.4, -2.6)
-color = color(1, 0.448, 0.1706, 1)
-energy = 9
+color = color(1, 0.3672, 0.1065, 1)
+energy = 8
 range = 7
 decay = 2
 fog_energy = 0
 
 [node name="Rim1" parent="." type="OmniLight3D"]
 position = vec3(0, 2.4, -2.6)
-color = color(1, 0.448, 0.1706, 1)
-energy = 9
+color = color(1, 0.3672, 0.1065, 1)
+energy = 8
 range = 7
 decay = 2
 fog_energy = 0

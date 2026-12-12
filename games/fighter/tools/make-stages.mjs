@@ -37,8 +37,8 @@ class Scene {
 }
 
 // Rim0 and Rim1 are moved by the game to stand behind each fighter (a back light that outlines them against the stage).
-// Key0, Key1 and Fill0 are the portrait lights of the select and result screens (off in a fight: the game sets their
-// energy): a warm key high in front and to the side of each face, a soft cool fill from the other side.
+// Key0, Key1 and Fill0 are the portrait lights of the select and result screens.
+// The rooftop reuses the keys for a softer wash over the fighters in play.
 const rims = (s, c, e) => {
   for (let i = 0; i < 2; i++) s.omni(`Rim${i}`, [0, 2.4, -2.6], c, e, 7, { fog_energy: '0' });
   for (let i = 0; i < 2; i++) s.omni(`Key${i}`, [0, -40, 0], [1, 0.95, 0.9], 0, 6, { fog_energy: '0' });
@@ -52,21 +52,21 @@ const rims = (s, c, e) => {
 {
   const s = new Scene('Rooftop Dusk');
   s.node('Sky', 'ProceduralSky', { sun: '"../Sun"', time_of_day: '18.55', latitude: '35', declination: '15', north: '195', sun_energy: '7', sky_energy: '1.25',
-    mie: '2.8', sun_disk_intensity: '1.4', ground_color: col(lin([0.3, 0.2, 0.18])), env_update_angle: '2' });
+    mie: '2.8', sun_disk_intensity: '0.015', ground_color: col(lin([0.3, 0.2, 0.18])), env_update_angle: '2' });
   s.node('Sun', 'DirectionalLight3D', { shadow: 'true', shadow_size: '2048', shadow_extent: '14', shadow_far: '60', shadow_bias: '-0.0003', shadow_normal_bias: '0.03',
     shadow_cascades: '3', shadow_distance: '40' });
   s.node('Env', 'WorldEnvironment', { background: col(lin([0.1, 0.12, 0.25])), ambient_color: col(lin([0.6, 0.55, 0.75])), ambient_energy: '0.06',
-    sky_color: col(lin([0.55, 0.5, 0.75])), ground_color: col(lin([0.35, 0.22, 0.18])), hemi_energy: '0.45' });
-  s.node('Fog', 'HeightFog', { density: '0.0045', height_falloff: '0.02', base_height: '-34', use_sky_color: 'true', sun_scatter: '0.6', sun_g: '0.8', max_opacity: '0.85', start_distance: '14', sky_distance: '400' });
+    sky_color: col(lin([0.55, 0.5, 0.75])), ground_color: col(lin([0.35, 0.22, 0.18])), hemi_energy: '0.86' });
+  s.node('Fog', 'HeightFog', { density: '0.0045', height_falloff: '0.02', base_height: '-34', use_sky_color: 'false', color: col([0.26, 0.18, 0.38]), sun_scatter: '0.22', sun_g: '0.8', max_opacity: '0.85', start_distance: '14', sky_distance: '160' });
   s.node('Post', 'PostProcess', { tonemap: 'AGX', exposure: '1.05', bloom: 'true', bloom_intensity: '0.12', bloom_threshold: '1.0', bloom_knee: '0.6', ssao: 'true', ssao_radius: '0.7',
-    ssao_intensity: '1.0', aa: 'SMAA', vignette: 'true', vignette_intensity: '0.32', vignette_smoothness: '0.6', grade: 'true', lut: '"grades/dusk.cube"', grade_intensity: '0.85' });
+    ssao_intensity: '1.0', aa: 'SMAA', motion_blur: 'true', motion_blur_shutter: '0.3', vignette: 'true', vignette_intensity: '0.32', vignette_smoothness: '0.6', grade: 'true', lut: '"grades/dusk.cube"', grade_intensity: '0.61' });
   s.node('Camera', 'Camera3D', { position: v3([0, 1.6, 9]), fov: '34', near: '0.3', far: '700', interpolate: 'false' });
   // warm string lights over the back of the roof, the door lamp, a cool fill from the city
-  s.omni('Warm1', [-5, 3.6, -5.6], [1, 0.62, 0.32], 7, 12);
-  s.omni('Warm2', [4, 3.3, -5.4], [1, 0.62, 0.32], 7, 12);
+  s.omni('Warm1', [-5, 3.6, -5.6], [1, 0.62, 0.32], 8, 12);
+  s.omni('SignWash', [4, 3.3, -5.4], [0.38, 0.69, 1], 11, 12);
   s.omni('Door', [9.6, 2.1, -5.2], [1, 0.75, 0.45], 5, 7);
   s.omni('CityFill', [0, 4, 8], [0.45, 0.55, 1], 4, 22);
-  rims(s, [1, 0.7, 0.45], 9);
+  rims(s, [1, 0.64, 0.36], 8);
   s.flashes();
   s.write('stage1.cwscene');
 }
@@ -80,7 +80,7 @@ const rims = (s, c, e) => {
     sky_color: col(lin([0.12, 0.16, 0.4])), ground_color: col(lin([0.05, 0.04, 0.08])), hemi_energy: '0.8' });
   s.node('Fog', 'HeightFog', { density: '0.02', height_falloff: '0.16', base_height: '0', color: col(lin([0.12, 0.08, 0.22])), sun_scatter: '0.0', max_opacity: '0.75', start_distance: '7', sky_distance: '200' });
   s.node('Post', 'PostProcess', { tonemap: 'AGX', exposure: '1.5', bloom: 'true', bloom_intensity: '0.24', bloom_threshold: '0.85', bloom_knee: '0.6', ssao: 'true', ssao_radius: '0.8',
-    ssao_intensity: '1.0', aa: 'SMAA', vignette: 'true', vignette_intensity: '0.38', vignette_smoothness: '0.55', grade: 'true', lut: '"grades/neon.cube"', grade_intensity: '0.85',
+    ssao_intensity: '1.0', aa: 'SMAA', motion_blur: 'true', motion_blur_shutter: '0.3', vignette: 'true', vignette_intensity: '0.38', vignette_smoothness: '0.55', grade: 'true', lut: '"grades/neon.cube"', grade_intensity: '0.85',
     chromatic_aberration: 'false' });
   s.node('Camera', 'Camera3D', { position: v3([0, 1.6, 9]), fov: '34', near: '0.3', far: '300', interpolate: 'false' });
   // each neon sign lights the wet ground and the fighters in its colour; the lanterns glow red; the passage glows violet
@@ -105,7 +105,7 @@ const rims = (s, c, e) => {
     ground_color: col(lin([0.45, 0.38, 0.3])), hemi_energy: '0.55' });
   s.node('Fog', 'HeightFog', { density: '0.0035', height_falloff: '0.012', base_height: '-20', use_sky_color: 'true', sun_scatter: '0.35', sun_g: '0.7', max_opacity: '0.8', start_distance: '25', sky_distance: '500' });
   s.node('Post', 'PostProcess', { tonemap: 'AGX', exposure: '0.95', bloom: 'true', bloom_intensity: '0.08', bloom_threshold: '1.1', bloom_knee: '0.6', ssao: 'true', ssao_radius: '0.7',
-    ssao_intensity: '1.0', aa: 'SMAA', vignette: 'true', vignette_intensity: '0.22', vignette_smoothness: '0.6', grade: 'true', lut: '"grades/day.cube"', grade_intensity: '0.75' });
+    ssao_intensity: '1.0', aa: 'SMAA', motion_blur: 'true', motion_blur_shutter: '0.3', vignette: 'true', vignette_intensity: '0.22', vignette_smoothness: '0.6', grade: 'true', lut: '"grades/day.cube"', grade_intensity: '0.75' });
   s.node('Camera', 'Camera3D', { position: v3([0, 1.6, 9]), fov: '34', near: '0.3', far: '900', interpolate: 'false' });
   for (const x of [-7.6, 7.6]) s.omni(`LanternL${x > 0 ? 1 : 0}`, [x, 1.55, -4.4], [1, 0.7, 0.35], 3, 6);
   s.omni('Hall', [0, 2.5, -6.2], [1, 0.75, 0.45], 6, 10);
