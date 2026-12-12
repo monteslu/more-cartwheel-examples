@@ -258,6 +258,51 @@ writeProp('stoops', m => {
   const box = (mat, x, y, z, w, h, d) => m.box(mat, [x,y,z], [w,h,d], { uv: 1.6 });
   box('steel_dark', (X0 + X1) / 2, .07, -11.15, X1 - X0, .19, 10.02);
   for (const b of layout(0, THEMES[0])) {
+    // Narrow ramen shop under a striped canvas awning. Use the existing
+    // facade grid to leave the doors and the upper flats accessible.
+    if (b.bi === 4 || (b.bi > 6 && b.bi % 5 === 1 && b.n >= 3)) {
+      const first = b.door === 0 ? 1 : 0;
+      if (b.door < first || b.door > first+1) {
+        const x = b.x0 + (first+1)*BAY, z = b.zf, w = 3.46;
+        box('steel_dark',x,1.49,z+.32,w,.1,.45);
+        box('steel_green',x,2.72,z+.39,w+.1,.81,.39);
+        for (const y of [2.38,3.06]) box('label',x,y,z+.595,w+.06,.035,.04);
+        const glyphs = [
+          [[0,0,0,1],[0,1,.5,.45],[.5,.45,1,1],[1,1,1,0]],
+          [[.12,1,.88,1],[.5,1,.5,0],[.12,0,.88,0]],
+          [[1,1,0,1],[0,1,0,.52],[0,.52,1,.52],[1,.52,1,0],[1,0,0,0]],
+          [[0,0,0,1],[0,1,1,1],[1,1,1,0],[1,0,0,0]]
+        ];
+        glyphs.forEach((lines,i) => {
+          for (const [u,v,s,t] of lines) {
+            const a = x+(i-1.5)*.61+(u-.5)*.36, y = 2.49+v*.45;
+            const dx = (s-u)*.36, dy = (t-v)*.45, l = Math.hypot(dx,dy);
+            const p = (k,side) => [a+k*dx-side*.028*dy/l,y+k*dy+side*.028*dx/l,z+.62];
+            m.quad('neon_amber',p(-.05,-1),p(1.05,-1),p(1.05,1),p(-.05,1),[0,0,1],[0,0],[1,0],[1,1],[0,1]);
+          }
+        });
+        for (let i=0; i<13; i++) {
+          const left=x-w/2+i*w/13, right=left+w/13;
+          const mat=i%2?'steel_green':'label';
+          m.quad(mat,[left,2.33,z+.54],[right,2.33,z+.54],[right,2.09,z+1.19],[left,2.09,z+1.19],
+            [0,.938,.347],[0,0],[1,0],[1,1],[0,1]);
+          box(mat,(left+right)/2,2.02,z+1.19,w/13,.14,.03);
+        }
+        for (const side of [-1,1]) {
+          const px=x+side*1.47;
+          m.cyl('glow_orange',[px,1.62,z+.96],.144,.46,{n:12,uv:1});
+          for (const h of [1.39,1.85]) m.cyl('steel_dark',[px,h,z+.96],.115,.06,{n:12,uv:1});
+          box('steel_dark',px,1.97,z+.96,.024,.21,.024);
+        }
+      }
+    }
+    if (b.bi%3 === 0) {
+      const y=2.87, z=b.zf+1.13, w=b.w-.55;
+      box('steel_dark',b.cx,y,b.zf+.63,w,.12,1.08);
+      for (const h of [.38,.82]) box('steel_dark',b.cx,y+h,z,w,.043,.048);
+      const n=Math.ceil(w/.32);
+      for (let j=0;j<=n;j++) box('steel_dark',b.cx+w*(j/n-.5),y+.42,z,.036,.84,.043);
+    }
     if (b.door < 0) continue;
     const x = b.x0 + (b.door + .5) * BAY, z = b.zf;
     const paint = b.bi % 2 ? 'steel_green' : 'steel_red';
