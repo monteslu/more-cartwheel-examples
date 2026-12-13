@@ -116,6 +116,14 @@ def bake(i, matrix):
         reshape_axis(pos, norm, 0,
                      [-3.2,-2.15,-2.03,-1.04,-.49,1.99,2.34,3],
                      [-3.435,-2.385,-2.285,-1.295,-.235,2.245,2.575,3.235])
+        # Compress the hood crown above the lamps, fading into the cowl.
+        # Carry the same deformation across both sides of the hood seam.
+        x, y = pos[:, :2].T
+        blend = np.clip((x-1.18)/.52, 0, 1)
+        crown = np.maximum(y-1.34, 0)
+        norm[:, 1] /= 1 - .42*blend*(y>1.34)
+        norm[:, 0] += .42/.52*crown*((x>1.18) & (x<1.70))*norm[:, 1]
+        y -= .42*blend*crown
     norm /= np.maximum(np.linalg.norm(norm, axis=1, keepdims=True), 1e-8)
     x, y, z = pos.T
     idx = read(prim['indices']).reshape(-1, 3)
@@ -253,7 +261,7 @@ def fender_lips():
 def trim_panels():
     # Chamfered mouldings, built once into the existing trim batch. Each
     # local frame has an outward normal and two axes in the face plane.
-    def panel(center, face, width, height, depth, cut, color):
+    def panel(center, face, width, height, depth, cut, color, group='Trim'):
         n = np.array(face)
         v = np.array([0, 1, 0] if not n[1] else [0, 0, 1])
         u = np.cross(v, n)
@@ -268,6 +276,9 @@ def trim_panels():
             if n[0] == 1 and center[0] > 2 and center[1] > .8:
                 # Sweep the lamps back around the fender corners.
                 ring[:, 0] -= .014 + .365*np.maximum(abs(ring[:, 2])-.536, 0)
+            if n[2] and center[0] < -2.7:
+                # Turn the side lens inward to meet the tailgate lamp.
+                ring[:, 2] -= n[2]*.66*np.maximum(-ring[:, 0]-2.869, 0)
             return ring
         front = ring(bevel, 0)
         base = ring(0, -depth)
@@ -288,8 +299,11 @@ def trim_panels():
             for j in range(8):
                 polygon([a[j-1], a[j], b[j], b[j-1]])
         p = np.array(vertices)
-        uv = np.column_stack((.5+.14*(p@u), .78+.025*(p@v)))
-        parts['Trim'].append((p, normals, uv, np.tile(color, (len(p),1)), np.array(triangles)))
+        if group == 'Enamel':
+            uv = np.column_stack((.5+p[:,0]/6.2, .04+.2*(p[:,1]-.28)))
+        else:
+            uv = np.column_stack((.5+.14*(p@u), .78+.025*(p@v)))
+        parts[group].append((p, normals, uv, np.tile(color, (len(p),1)), np.array(triangles)))
 
     black, steel = [.018,.022,.028], [.18,.216,.235]
     chrome, ice = [.49,.54,.56], [.86,.97,1]
@@ -307,8 +321,18 @@ def trim_panels():
     panel((tail-2.774,1.167,0), rear, 1.408,.158,.103,.045,black)
     panel((tail-2.784,1.17,0), rear, .284,.072,.034,.021,steel)
     panel((tail-2.792,.539,0), rear, 1.84,.134,.213,.042,black)
+    # Driver-side filler door with a recessed perimeter and painted face.
+    panel((-.84,1.045,-.961), (0,0,-1), .224,.209,.056,.039,black)
+    panel((-.84,1.045,-.965), (0,0,-1), .211,.196,.017,.033,[1,1,1], 'Enamel')
+
     for sign in (-1,1):
         side = (0,0,sign)
+        # Return the vertical lenses around the bed corners.
+        panel((-2.835,1.011,.960*sign), side, .290,.484,.108,.038,black)
+        panel((-2.838,1.012,.972*sign), side, .259,.446,.033,.032,[.46,.009,.012])
+        for y in (.863,1.161):
+            panel((-2.816,y,.981*sign), side, .143,.055,.023,.016,[1,.032,.013])
+        panel((-2.829,.989,.982*sign), side, .112,.042,.019,.009,ice)
         # Door pulls, mirror housing with inset glass, and side repeater.
         panel((.213,1.221,.999*sign), side, .247,.095,.044,.034,black)
         panel((.218,1.232,1.016*sign), side, .194,.031,.029,.012,steel)

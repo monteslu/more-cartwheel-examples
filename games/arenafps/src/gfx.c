@@ -648,6 +648,18 @@ static void g_truck(float u,float v,texel *t) {
     t->rough=mixf(t->rough,.94f,dust);
     t->h+=mud*(.03f+.045f*grit);
     t->ao=1-.14f*mud;
+    /* Stamped sides. Follow the wheel openings with the lower fold,
+     * then let it die out before it meets the headlights. */
+    float body_y=y+.28f;
+    float rim=sqrtf(arch*arch+(body_y-.447f)*(body_y-.447f));
+    float flare=clamp01((.737f-rim)*14);
+    float sill=clamp01((body_y-.685f)*16);
+    float fold=fmaxf(flare,1-sill);
+    float shoulder=clamp01((body_y-1.238f)*14);
+    float press=clamp01((2.46f-fabsf(x))*6);
+    t->h+=press*(.16f*fold+.09f*shoulder);
+    tone*=1+press*(.13f*fold-.16f*clamp01(1-24*fabsf(rim-.735f))
+                   -.10f*clamp01(1-23*fabsf(body_y-1.237f)));
     rgb(t,tone,tone*(1-.09f*dust),tone*(1-.22f*dust));
     return;
   }
