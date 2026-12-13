@@ -25,7 +25,6 @@ static const char *const BONE[JN] = { "Hips", "Spine", "Chest", "Neck", "Head", 
   "UpperLegL", "LowerLegL", "FootL", "UpperLegR", "LowerLegR", "FootR" };
 /* the finger bones per hand (model left, model right): the knuckle and middle joint of the index, middle, ring and
  * little fingers, then the two of the thumb */
-enum { NFING = 10 };
 static const char *const FING[2][NFING] = {
   { "Index1L", "Index2L", "Middle1L", "Middle2L", "Ring1L", "Ring2L", "Pinky1L", "Pinky2L", "ThumbL", "Thumb2L" },
   { "Index1R", "Index2R", "Middle1R", "Middle2R", "Ring1R", "Ring2R", "Pinky1R", "Pinky2R", "ThumbR", "Thumb2R" } };
@@ -275,7 +274,7 @@ fighter_model *model_new(int def, cw_node parent, bool second_seat) {
     m->bones[j] = t3_object_get_by_name(m->root, BONE[j]);
     if (!m->bones[j]) { cw_error("fighter: %s has no bone %s", m->sp->name, BONE[j]); t3_release(m->root); free(m); return NULL; }
   }
-  for (int h = 0; h < 2; h++) for (int k = 0; k < NFING; k++) m->fing[h][k] = t3_object_get_by_name(m->root, FING[h][k]);
+  hand_bind(m->root, m->fing);
   m->hips_rest = m->bones[HIPS]->position;
   m->shoulder_rest[0] = m->bones[UAR_L]->position;
   m->shoulder_rest[1] = m->bones[UAR_R]->position;
@@ -876,7 +875,11 @@ static void quat_euler(const float r[3], t3_quat *q) {
 /* fingers: each finger curls at its knuckle and middle joint toward the palm (about the hand's front axis) and fans out
  * about the side axis; the thumb folds across. fist 1: a closed fist; 0: an open hand, relaxed and a little spread;
  * claw 1 (with an open hand): knuckles nearly straight, middle joints hooked hard, fingers spread (grabs) */
-static void pose_hand(fighter_model *m, int h, float fist, float claw) {
+void hand_bind(t3_object *root, t3_object *fing[2][NFING]) {
+  for (int h = 0; h < 2; h++) for (int k = 0; k < NFING; k++) fing[h][k] = t3_object_get_by_name(root, FING[h][k]);
+}
+
+void hand_pose(t3_object *fing[NFING], int h, float fist, float claw) {
   float sgn = h == 0 ? -1.0f : 1.0f; /* the left hand's palm faces -x */
   static const float FAN[4] = { 0.2f, 0.07f, -0.07f, -0.22f }, LAG[4] = { 0.0f, 0.04f, 0.08f, 0.14f };
   float open = 1.0f - fist, spread = open * (0.45f + 0.55f * claw);
@@ -884,15 +887,15 @@ static void pose_hand(fighter_model *m, int h, float fist, float claw) {
   for (int f = 0; f < 4; f++) {
     float k1 = 0.18f + LAG[f] + 1.35f * fist + 0.25f * claw * open, k2 = 0.22f + LAG[f] * 1.5f + 1.5f * fist + 1.2f * claw * open;
     float r1[3] = { -FAN[f] * spread + 0.04f * fist, 0, sgn * k1 }, r2[3] = { 0, 0, sgn * k2 };
-    if (m->fing[h][f * 2]) { quat_euler(r1, &q); m->fing[h][f * 2]->quaternion = q; }
-    if (m->fing[h][f * 2 + 1]) { quat_euler(r2, &q); m->fing[h][f * 2 + 1]->quaternion = q; }
+    if (fing[f * 2]) { quat_euler(r1, &q); fing[f * 2]->quaternion = q; }
+    if (fing[f * 2 + 1]) { quat_euler(r2, &q); fing[f * 2 + 1]->quaternion = q; }
   }
   /* the thumb: in a fist it swings down across the front of the curled fingers (mostly about the side axis), open it
    * stands away from the palm */
   float rt[3] = { 1.0f * fist - 0.15f * open, sgn * (0.15f * fist - 0.25f * open), sgn * (0.1f + 0.35f * fist + 0.2f * claw * open) };
   float rt2[3] = { 0.3f * fist, 0, sgn * (0.15f + 0.5f * fist + 0.4f * claw * open) };
-  if (m->fing[h][8]) { quat_euler(rt, &q); m->fing[h][8]->quaternion = q; }
-  if (m->fing[h][9]) { quat_euler(rt2, &q); m->fing[h][9]->quaternion = q; }
+  if (fing[8]) { quat_euler(rt, &q); fing[8]->quaternion = q; }
+  if (fing[9]) { quat_euler(rt2, &q); fing[9]->quaternion = q; }
 }
 
 /* the face, from the fight: blinks; a focused squint in the guard; a snarl winding up a heavy strike and a shout as it
@@ -1092,7 +1095,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
     pos.x *= 1 - .042f * reach;
     m->bones[j]->position = pos;
   }
-  for (int h = 0; h < 2; h++) pose_hand(m, h, m->fist[h], m->claw[h]);
+  for (int h = 0; h < 2; h++) hand_pose(m->fing[h], h, m->fist[h], m->claw[h]);
   pose_face(m, g, who, dt);
   /* hips carry the body's offset and lean (the knockdown pitch) */
   float sc = m->sp->scale;

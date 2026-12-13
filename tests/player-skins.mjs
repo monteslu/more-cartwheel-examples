@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const rosters = {
-  'fighter/assets': ['bolt', 'grit', 'mara', 'vex'],
+  'fighter/assets': ['bolt', 'grit', 'mara', 'vex', 'tempo', ...Array.from({length: 9}, (_, i) => 'crowd' + i)],
   'brawler/assets': ['dolly', 'jet', 'mika', 'rook'],
   arenafps: ['soldier_a', 'soldier_b']
 }

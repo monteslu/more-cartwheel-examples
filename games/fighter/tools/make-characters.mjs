@@ -172,7 +172,7 @@ function build(sp) {
     bolt: [1.05, 1.09, .92, .94], grit: [1.09, 1.14, .99, 1.03],
     vex: [.98, 1.01, .87, .89], mara: [1.01, 1.02, .85, .91],
     tempo: [1.055, 1.045, .91, .91]
-  }[sp.name];
+  }[sp.name] ?? (sp.lod ? [1.01,1,sp.bust ? .87 : .96,.96] : null);
   if (contour) for (const p of PROF) {
     const rib = ss(yS+.03, yC+.04, p[0]) * ss(yN+.01,ySh-.02,p[0]);
     const waist = gauss(p[0]-(yS+.03),.112);
@@ -260,7 +260,18 @@ function build(sp) {
   } else if (top === 'none') m.loft('skin', ys(waist - 0.01, yN + 0.035, contour ? .013 : .025).map((y) => ringAt(y, 1, 1, 0, torsoMod(y))), { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
   else {
     const rings = ys(hemY, shirtTop, contour ? .012 : .025).map((y) => ringAt(y, 1.05, 1.06, 0.01, torsoMod(y, 0, shirtFolds)));
+    // Allow for the thighs passing under an untucked shirt as the
+    // spectator shifts weight. Keep the side seam clear of both legs.
+    if (sp.lod && !tuck && !sp.outer) for (const ring of rings) {
+      const flare = ss(hemY+.128,hemY,ring.c[1]);
+      ring.ru += .013*flare;
+      ring.rv += .009*flare;
+    }
     rings.unshift({ ...ringAt(hemY, 1.08, 1.1, 0.012, torsoMod(hemY)), c: [0, hemY - 0.005, prof(hemY)[3]] });
+    if (sp.lod && !tuck && !sp.outer) {
+      rings[0].ru = rings[1].ru + .003;
+      rings[0].rv = rings[1].rv + .002;
+    }
     m.loft(shirtMat, rings, { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
     if (top === 'tank') { // straps over the shoulders and skin above
       m.loft('skin', ys(shirtTop - 0.02, yN + 0.035).map((y) => ringAt(y, 1, 1, 0, torsoMod(y))), { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
@@ -871,9 +882,9 @@ function build(sp) {
     }
     { // the deltoid: a rounded cap over the shoulder joint so the arm grows out of the torso instead of a flat ledge
       const dm = top === 'none' || top === 'tank' ? (outerSleeve ? 'outer' : 'skin') : outerSleeve ? 'outer' : shirtMat, th = dm === 'skin' ? 0 : dm === 'outer' ? 0.004 : 0.004;
-      m.ellipsoid(dm, [ax + sx * 0.012, ySh - 0.002, 0.004], armR * (dm === 'skin' ? 1.04 : 0.96) + th, 0.052 + th, armR * (dm === 'skin' ? 1.06 : 0.96) + th, { weights: (k, P) => { const t = ss(ySh + 0.07, ySh - 0.03, P[1]) * ss(sw - 0.06, sw + 0.03, Math.abs(P[0])); return [[BI.Chest, 1 - 0.7 * t], [BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 0.7 * t]]; }, steps: 7, n: 16, e: 2.2 });
+      m.ellipsoid(dm, [ax + sx * (sp.lod ? -.024 : .012), ySh - .002, .004], armR * (sp.lod ? 1.43 : dm === 'skin' ? 1.04 : 0.96) + th, 0.052 + th, armR * (dm === 'skin' ? 1.06 : 0.96) + th, { weights: (k, P) => { const t = ss(ySh + 0.07, ySh - 0.03, P[1]) * ss(sw - 0.06, sw + 0.03, Math.abs(P[0])); return [[BI.Chest, 1 - 0.7 * t], [BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 0.7 * t]]; }, steps: 7, n: 16, e: 2.2 });
     }
-    if (contour) {
+    if (contour && !sp.lod) {
       // Cuffs share the same bone blend as the sleeve they are sewn to.
       const binding = (mat, y, width, ease, flare=0) => {
         const rings = [0,.12,.86,1].map((t,i) =>
@@ -990,12 +1001,20 @@ function build(sp) {
                : .073 * tuckFold(y-yHip+.127,side-1.22,-.048));
     };
     const ringL = (y, k = 1, add = 0, fl = null) => { const [ru, rv] = legRad(y); const R = ru * k + add; return { c: [lx, y, 0.0], U: X, V: Z, ru: R, rv: rv * k + add, e: 2.1, mod: innerCap(R, fl ? (a) => legMod(y, sx)(a) + folds(y, a, fl) + (loosePants ? legFolds(y,a) : 0) : legMod(y, sx)) }; };
-    const yTop = yHip + 0.07;
+    // The pelvis panel closes the waistband. Terminate the leg inside
+    // that panel before it reaches the shirt or jacket.
+    const yTop = yHip + (sp.lod ? .022 : .07);
     const pFolds = [[yKn + 0.05, 0.05, 0.014, BACK, 0.8], [yKn - 0.01, 0.04, 0.012, BACK, 0.8], [yKn + 0.02, 0.035, 0.014, FRONT, 0.5], [yHip - 0.06, 0.03, 0.015, FRONT + sx * 0.5, 0.5],
       [pantsEnd + 0.05, 0.05, 0.012, null], [pantsEnd + 0.1, 0.04, 0.012, null], [pantsEnd + 0.16, 0.03, 0.015, FRONT, 1]];
     if (bottom === 'cargo') pFolds.push([yHip - 0.25, 0.06, 0.045, sx > 0 ? 0 : PI, 0.45]); // side pockets
     if (pantsEnd > yAn + 0.03) m.loft('skin', ys(yAn + 0.02, pantsEnd + 0.02, 0.025).reverse().map((y) => ringL(y)), { n: 20, weights: (k, P) => legW(P), tile: 0.3 });
     const rr = ys(pantsEnd, yTop, loosePants ? .012 : .022).reverse().map((y) => ringL(y, 1.05, loose + 0.01 * ss(yKn, yAn, y) * (bottom === 'jeans' ? 1 : 0), bottom === 'none' ? null : pFolds));
+    if (sp.lod) for (const ring of rr) {
+      const join = ss(yHip-.091,yTop,ring.c[1]);
+      ring.c[0] *= 1-.25*join;
+      ring.ru *= 1-.29*join;
+      ring.rv *= 1-.24*join;
+    }
     rr.push({ ...ringL(pantsEnd, 1.08, loose + 0.006), c: [lx, pantsEnd - 0.006, 0] });
     m.loft(bottom === 'none' ? 'skin' : 'pants', rr, { n: 24, weights: (k, P) => legW(P), tile: 0.5 });
     if (sp.name === 'tempo') {
@@ -1008,7 +1027,7 @@ function build(sp) {
         m.loft(mat,stripes,{arc:[side+a,side+b],n:5,weights:(k,p)=>legW(p),tile:.34});
       }
     } else if (bottom === 'joggers' || bottom === 'tight') m.loft('band', ys(yHip - 0.35, yHip - 0.02, 0.03).reverse().map((y) => ringL(y, 1.05, loose + 0.003)), { n: 4, arc: sx > 0 ? [-0.12, 0.12] : [PI - 0.12, PI + 0.12], weights: (k, P) => legW(P), tile: 0.3 }); // a side stripe
-    if (contour) {
+    if (contour && !sp.lod) {
       const band = (mat,top,height,ease,arc) =>
         m.loft(mat,[0,.14,.85,1].map((t,i)=>ringL(top-height*t,1.07,ease+(i === 1 || i === 2 ? .004 : 0),pFolds)),
                {n:arc?12:20,arc,weights:(k,p)=>legW(p),tile:.3});

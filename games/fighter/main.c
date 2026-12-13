@@ -1638,6 +1638,9 @@ static void init_rest(void) {
   cw_debug_u32("tex.hash", &tex_hash); cw_debug_f32_array("cam.pos", G.d_cam, 3); cw_debug_f32("fighter.spring", &G.d_spring);
   cw_debug_field("cam.offset", cam_offset, CW_DBG_I32, 3);
   cw_debug_field("rumble.sent", fx_rumble_sent, CW_DBG_I32, 2);
+#ifdef FIGHTER_AUTOPILOT
+  cw_debug_i32("crowd.drift_mm", &crowd_drift_mm);
+#endif
   cw_debug_i32("crowd.same", &crowd_same_max); cw_debug_i32("fx.flashes", &fx_flashes);
   cw_debug_field("arcade", G.d_arc, CW_DBG_I32, 4);
   cw_debug_i32("ko.slow", &G.d_slow); cw_debug_i32("music.tense", &G.d_tense); cw_debug_u32("ko.end_hash", &G.d_end_hash);

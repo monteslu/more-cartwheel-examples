@@ -58,13 +58,19 @@ t3_vec3 model_joint(fighter_model *m, int joint); /* world position of a joint, 
 float model_spring_speed(const fighter_model *m); /* summed spring tip speed (a probe for the secondary motion) */
 enum { J_HEAD, J_HAND_F, J_HAND_B, J_FOOT_F, J_CHEST, J_HIPS };
 
+/* The low detail spectators and the contestants share the same hand rig. */
+enum { NFING = 10 };
+void hand_bind(t3_object *root, t3_object *fing[2][NFING]);
+void hand_pose(t3_object *fing[NFING], int side, float fist, float claw);
+
 /* crowd.c: spectators around the stage, cheering from the sim's events */
 enum { CROWD_MAX = 10 };
 /* each spectator has their own excitement, reached by an event after a delay that grows with their distance from it,
  * and their own way of answering it (fists up, one fist pumping, pointing, clapping; a flinch on a big hit) */
-typedef struct crowd_member { t3_gltf *g; cw_node node; t3_object *b[10], *fing[2][3]; t3_vec3 hips; float x, z, phase, thr, cheer, clap, ex, flinch, rate, was_cheer; int kind; } crowd_member;
+typedef struct crowd_member { t3_gltf *g; cw_node node; t3_object *b[8], *fing[2][NFING], *leg[2][3]; t3_vec3 hips; float x, z, facing, gaze, phase, thr, cheer, clap, ex, flinch, rate, was_cheer; int kind; } crowd_member;
 typedef struct crowd_kick { uint32_t tick; float x, amount; uint8_t type, power; } crowd_kick;
 typedef struct crowd { int n; crowd_member m[CROWD_MAX]; float excite; uint32_t seen; crowd_kick k[16]; uint32_t nk, done[CROWD_MAX]; } crowd;
+extern int32_t crowd_drift_mm; /* peak spectator ankle error in the autopilot */
 extern int32_t crowd_same_max; /* debug crowd.same: the most spectators that threw their arms up on one frame */
 extern int crowd_sync;          /* test switch: the crowd as it was (every spectator hears an event at once, alike) */
 void crowd_load(crowd *c, int stage, cw_node parent);

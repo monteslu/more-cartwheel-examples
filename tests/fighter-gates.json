@@ -470,10 +470,12 @@
       "game.phase",
       "game.round",
       "sim.hash",
+      "crowd.drift_mm",
       "crowd.same",
       "fx.hits"
     ],
     "expect": {
+      "crowd.drift_mm": 0,
       "crowd.same": 2
     },
     "controlEnv": {
