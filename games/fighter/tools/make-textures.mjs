@@ -745,11 +745,34 @@ function skylinePoster(u, v, o) {
   o.ro = 0.47;
 }
 
+// The lower half of the sign atlas is a distant sunset. Place the brightest
+// opening to the left of centre, away from the clock and the sign.
+function duskAtlas(u, v, o) {
+  if (v < .5) return skylinePoster(u, 2*v, o);
+  v = 2*v-1;
+  const x = 2*(u-.441), y = v-.723;
+  const haze = Math.exp(-4.6*Math.hypot(x, y));
+  const low = smooth(.17,.76,v);
+  const warp = fbm(u,v*.48,9,4,32)-.5;
+  const f = fbm(u,v*1.6+.12*warp,10,6,452);
+  const wisps = fbm(u,v*3.7,19,4,124);
+  const density = f+.19*(wisps-.5)-.16*smooth(.65,.79,v);
+  const cloud = smooth(.45,.66,density);
+  const edge = smooth(.43,.52,density)*(1-smooth(.52,.65,density));
+  const glow = Math.exp(-19*Math.hypot(x,y));
+  const sky = [.13+.52*low+.36*haze,.16+.19*low+.31*haze,.36+.098*low-.095*haze];
+  const shade = [.22+.23*haze,.12+.13*haze,.26+.044*haze];
+  const rim = [.39,.23,.1], light = [.86,.62,.26];
+  [o.er,o.eg,o.eb] = sky.map((c,i) => clamp(lerp(c,shade[i],cloud)+
+    rim[i]*edge*haze+light[i]*glow*(1-cloud)));
+  o.em = true;
+}
+
 const jobs = {
   // rooftop at dusk
   // Stay at 1024 to keep the existing Very Low and Low quality budget.
   roof_deck: () => [bake(1024, roofCourt), 3.4],
-  skyline_poster: () => [bake(512, skylinePoster, 256), 1],
+  skyline_poster: () => [bake(512, duskAtlas), 1],
   roof_tar: () => [bake(512, asphalt({ base: [0.17, 0.165, 0.17], seed: 62, wet: 0.15 })), 2.0],
   concrete: () => [bake(512, plaster({ base: [0.52, 0.5, 0.47], seed: 63, stain: 0.45 })), 2.2],
   facade_dusk: () => [bake(1024, facade({ wall: brick({ seed: 64, rows: 24, nx: 8, soot: 0.45 }), seed: 64, lit: 0.42 })), 2.4],

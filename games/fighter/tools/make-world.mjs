@@ -139,17 +139,74 @@ function stage1() {
   // string lights from the hut to the water tower over the back of the roof
   bulbString(m, [-8.6, 4.2, -6.4], [8.7, 3.2, -5.8], 0.9, 26, 'bulb_warm');
   bulbString(m, [-8.6, 4.2, -6.4], [-15.8, 2.4, 1.0], 0.6, 14, 'bulb_warm');
-  // the city: three rings of buildings below and beyond the roof (street level is 34 m down)
+  // The camera looks almost level across the ring. Keep a low band of
+  // buildings below the parapet so the harbour opens up behind the fighters.
   const Y0 = -34;
-  for (let i = 0, x = -60; x < 60; i++) { const w = 10 + hf(i, 1) * 10, h = 30 + hf(i, 2) * 14; building(m, x + w / 2, -22 - hf(i, 3) * 6, w, 14, Y0, h, ['facade_dusk', 'facade_office', 'facade_tower'][i % 3], 'concrete_dark', 'concrete_dark', i); x += w + 3 + hf(i, 4) * 5; }
-  for (let i = 0, x = -120; x < 120; i++) { const w = 14 + hf(i, 11) * 16, h = 40 + hf(i, 12) * 50; building(m, x + w / 2, -60 - hf(i, 13) * 25, w, 18, Y0, h, i % 2 ? 'facade_office' : 'facade_tower', 'concrete_dark', 'concrete_dark', i + 50, { tile: 9 }); x += w + 4 + hf(i, 14) * 10; }
-  for (let i = 0, x = -260; x < 260; i++) { const w = 18 + hf(i, 21) * 22, h = 50 + hf(i, 22) * 90; building(m, x + w / 2, -150 - hf(i, 23) * 60, w, 20, Y0, h, i % 2 ? 'facade_far' : 'facade_far2', 'concrete_dark', 'concrete_dark', i + 100, { tile: 12, props: false }); if (h > 110) st.part('Blink' + (i + 1), [x + w / 2, Y0 + h + 1.2, -150 - hf(i, 23) * 60 - 10], (b) => b.sphere('red_light', [0, 0, 0], 0.6, 0.6, 0.6, { n: 8, rings: 6 })); x += w + 6 + hf(i, 24) * 12; }
+  for (let i = 0, x = -60; x < 60; i++) {
+    const w = 10 + hf(i, 1)*10, mid = x+w/2;
+    const roof = Math.abs(mid) < 26 ? -8+hf(i, 2)*4 : 2+hf(i, 2)*9;
+    building(m, mid, -22-hf(i, 3)*6, w, 14, Y0, roof-Y0,
+      ['facade_dusk', 'facade_office', 'facade_tower'][i%3], 'concrete_dark', 'concrete_dark', i);
+    x += w+3+hf(i, 4)*5;
+  }
+  // The far bank. Use narrower, stepped crowns on the skyline, leaving
+  // space between districts for the sunset to come through.
+  for (let row = 0; row < 2; row++) {
+    const span = row ? 176 : 90;
+    for (let i = 0, x = -span; x < span; i++) {
+      const seed = 50+row*100+i, w = 5+hf(seed, 11)*(row ? 12 : 6);
+      const mid = x+w/2, z = row ? -162-hf(i, 23)*36 : -87-hf(i, 13)*24;
+      const edge = Math.min(1, Math.abs(mid/z)*2.6);
+      const roof = (row ? 1 : -3)+(row ? 24 : 14)*edge*hf(seed, 12)+hf(seed, 9)*4;
+      const facade = row ? (i%2 ? 'facade_far' : 'facade_far2') : (i%2 ? 'facade_office' : 'facade_tower');
+      building(m, mid, z, w, 11, Y0, roof-Y0, facade, 'concrete_dark', 'concrete_dark', seed, {tile: 8, props:false});
+      if (i%3 !== 0) {
+        m.box(facade, [mid, roof+1.25, z-5], [w*.68, 1.8, 8], {uv:8});
+        if (i%4 === 1) {
+          m.box('steel_dark', [mid, roof+4, z-5], [.22,4,.22], {uv:1});
+          m.box('red_light', [mid, roof+6, z-5], [.32,.32,.32]);
+        }
+      }
+      x += w+1+hf(seed, 14)*4;
+    }
+  }
+  // Suspension bridge. Flat ribbons for the distant cables and hangers
+  // share the rail material. The lamps follow the sag of the main cable.
+  const deck = -1.6, z = -57, crown = 8.45;
+  m.box('steel_dark', [0, deck-.36, z], [104,.72,4], {uv:3});
+  for (const x of [-13, 27]) {
+    for (const side of [-1,1]) {
+      const px = x+side*.92;
+      m.box('concrete_dark', [px, (crown+Y0)/2, z], [.78,crown-Y0,4.8], {uv:2});
+      m.box('steel', [px,crown,z], [.98,.55,5], {uv:1});
+      m.box('red_light', [px,crown+.44,z], [.22,.36,.22]);
+    }
+    for (const y of [deck-1,2.8,crown-1.4]) m.box('steel', [x,y,z], [1.5,.65,4], {uv:1});
+  }
+  const ribbon = (x,y,u,v,width,mat,depth = z+2.1) => {
+    const d = Math.hypot(v-y,u-x), dx = (v-y)*width/d, dy = (x-u)*width/d;
+    m.quad(mat,[x+dx,y+dy,depth],[u+dx,v+dy,depth],[u-dx,v-dy,depth],[x-dx,y-dy,depth],
+      [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+  };
+  const height = t => .42+(crown-.65)*(1-Math.abs(t%20)/10)**2;
+  for (let i = -19; i < 32; i++) {
+    const x = -13+i*2;
+    const y = height(i);
+    ribbon(x,y,x+2,height(i+1),.095,'steel_dark');
+    if (i%20) ribbon(x,deck,x,y,.044,'steel_dark');
+    ribbon(x-.106,y,x+.106,y,.106,'bulb_warm',z+2.23);
+  }
+  // Same material as the print. Leave several texels on both sides
+  // of the atlas seam for bilinear filtering and lower mip levels.
+  m.quad('skyline_poster', [-210,-25,-235], [210,-25,-235],
+    [210,95,-235], [-210,95,-235], [0,0,1],
+    [.01,.985], [.99,.985], [.99,.515], [.01,.515]);
   // A single backlit print on a steel frame. The sun sits at the end
   // nearest the ring, visible even as the camera tightens on a throw.
   m.box('steel_dark', [12.8, 5.35, -24], [11.8, 6.2, 0.4], { uv: 1 });
   m.quad('skyline_poster', [7.2, 2.55, -23.79], [18.4, 2.55, -23.79],
     [18.4, 8.15, -23.79], [7.2, 8.15, -23.79], [0, 0, 1],
-    [0.01, 0.985], [0.99, 0.985], [0.99, 0.015], [0.01, 0.015]);
+    [0.01, 0.4925], [0.99, 0.4925], [0.99, 0.0075], [0.01, 0.0075]);
   for (const x of [8, 12.8, 17.6]) {
     m.box('steel_dark', [x, 0.5, -24.3], [0.29, 6.5, 0.35], { uv: 1 });
     m.box('steel', [x, 2.26, -23.62], [0.25, 0.18, 1.2], { uv: 1 });
