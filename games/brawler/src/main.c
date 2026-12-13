@@ -132,7 +132,7 @@ static void pick_open(void) {
   memset(&g_pick, 0, sizeof g_pick);
   g_pick.on = true;
   g_freeze = true; /* the fighters stand and turn to the camera (sim.c ent_yaw) */
-  { extern float g_freeze_yaw; g_freeze_yaw = ui_pick_portrait() ? 0.73f : 0.3f; }
+  { extern float g_freeze_yaw; g_freeze_yaw = ui_pick_portrait() ? 0.96f : 0.3f; }
   for (int i = 0; i < W.players; i++) /* each seat starts on a hero nobody else holds */
     if (hero_taken(i, g_heroes[i]))
       for (int k = 0; k < NHEROES; k++) if (!hero_taken(i, HEROES[k])) { sim_set_hero(i, HEROES[k]); break; }
