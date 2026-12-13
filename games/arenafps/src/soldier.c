@@ -852,7 +852,7 @@ void soldier_tick(fighter *fs, int nf, const t3_vec3 *eyes, int neyes, bool own_
   memcpy(SOLDIER_ST.us, us, sizeof us);
   crowded = nf > 16;
   double t0 = sol_now();
-  if (rag_live > 0) cw_world3d_step(A.world, TICK_DT); /* only the ragdolls move in the level's world */
+  if (rag_live > 0 && !A.truck_step) cw_world3d_step(A.world, TICK_DT);
   double t1 = sol_now();
   for (int i = 0; i < nf; i++)
     if (fs[i].active && B[i].made && B[i].inst) tick_body(i, &fs[i], &B[i], eyes, neyes, own_hidden);

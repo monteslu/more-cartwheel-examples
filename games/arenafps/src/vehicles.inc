@@ -1,4 +1,4 @@
-/* Parked vehicles share the arena's paint and steel batches. Local +X
+/* Road vehicles have independent chassis and wheel transforms. Local +X
  * points forward, +Z runs along the axles. Dimensions are in metres. */
 typedef struct { float x,y,z,c,s; t3_quat q; mesh_build *moving; } vehicle;
 static const float
@@ -82,19 +82,43 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
       a.y+=ground[i]*.25f;
     }
   }
+  road_vehicle *t=&A.trucks[A.ntrucks++];
+  t->home=t->pose=(cw_xform3){v3(x,a.y,z),a.q};
+  t->driver=-1;
+  t->van=van;
+  cw_body3d_def bd=cw_body3d_default_def();
+  bd.type=CW_BODY_STATIC; /* parked until the first driver gets in */
+  bd.position=t->home.p;
+  bd.rotation=t->home.q;
+  cw_body3d chassis=cw_body3d_create(A.world,&bd);
+  cw_vehicle3d_def def=cw_vehicle3d_default_def();
+  def.forward=v3(1,0,0);
+  def.roll_influence=.29f;
+  def.drag=.009f;
+  def.mask=~(1u<<2);
+  mesh_build shell={0};
+  a=vehicle_at(0,0,0,0);
+  a.moving=&shell;
   panel_box(a,0,.46f,0,4.48f,.32f,1.36f,tyre);
   for(int i=0;i<4;i++){
     int side=i&2 ? 1 : -1;
     float axle=i&1 ? 1.47f : -1.47f;
-    wheel(a,axle,ground[i]-a.y+.382f,side);
+    int k=cw_vehicle3d_def_add_wheel(&def,v3(axle,.552f,side*.83f),i&1 ? 0 : 1);
+    cw_wheel3d_def *w=&def.wheels[k];
+    w->radius=.39f;
+    w->travel=.24f;
+    w->grip=1.55f;
+    w->hertz=1.96f;
+    w->damping_ratio=.82f;
+    w->handbrake=!(i&1);
     /* Rolled mudguard, with a dark return inside the wheel arch. */
     for(int j=0;j<10;j++){
       float angle=(j+.5f)*.31415927f;
       t3_quat q=t3_quat_multiply(a.q,t3_quat_from_axis_angle(v3(0,0,1),angle));
       float cx=cosf(angle),cy=sinf(angle);
-      mb_box(&MB[K_PAINT],vp(a,axle+.433f*cx,.408f+.433f*cy,side*.922f),
+      mb_box(&shell,vp(a,axle+.433f*cx,.408f+.433f*cy,side*.922f),
              q,v3(.066f,.145f,.206f),1,paint);
-      mb_box(&MB[K_PAINT],vp(a,axle+.399f*cx,.408f+.399f*cy,side*.966f),
+      mb_box(&shell,vp(a,axle+.399f*cx,.408f+.399f*cy,side*.966f),
              q,v3(.026f,.128f,.124f),1,tyre);
     }
   }
@@ -111,10 +135,10 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
     /* Follow the outward slope of the doors, then turn in at the glass. */
     t3_quat door=t3_quat_multiply(a.q,t3_quat_from_axis_angle(v3(1,0,0),side*.151f));
     for(int end=0;end<2;end++)
-      mb_box(&MB[K_PAINT],vp(a,end ? .966f : -.616f,.837f,side*.874f),
+      mb_box(&shell,vp(a,end ? .966f : -.616f,.837f,side*.874f),
              door,v3(.018f,.55f,.018f),1,tyre);
     t3_quat vent=t3_quat_multiply(a.q,t3_quat_from_axis_angle(v3(1,0,0),-side*.224f));
-    mb_box(&MB[K_PAINT],vp(a,.556f,1.486f,side*.826f),vent,v3(.044f,.625f,.031f),1,tyre);
+    mb_box(&shell,vp(a,.556f,1.486f,side*.826f),vent,v3(.044f,.625f,.031f),1,tyre);
     panel_box(a,.168f,1.19f,side*.891f,1.46f,.029f,.032f,tyre);
     panel_box(a,-.479f,1.027f,side*.907f,.249f,.076f,.032f,tyre);
     panel_box(a,.84f,1.353f,side*1.074f,.099f,.131f,.132f,alloy);
@@ -127,7 +151,7 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
       t3_vec3 d=v3sub(t,b);
       t3_quat tilt=t3_quat_from_axis_angle(v3(1,0,0),-side*.219f);
       t3_quat roll=t3_quat_from_axis_angle(v3(0,0,1),i ? .586f : -.121f);
-      mb_box(&MB[K_PAINT],v3add(b,v3scale(d,.5f)),t3_quat_multiply(a.q,t3_quat_multiply(tilt,roll)),
+      mb_box(&shell,v3add(b,v3scale(d,.5f)),t3_quat_multiply(a.q,t3_quat_multiply(tilt,roll)),
              v3(.084f,i ? .753f : .635f,.064f),1,ivory);
     }
     panel_box(a,2.272f,.9f,side*.63f,.078f,.208f,.324f,ivory);
@@ -172,10 +196,39 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
     panel_box(a,-2.209f,1.183f,0,.09f,.21f,1.625f,paint);
     for(int i=-3;i<=3;i++) panel_box(a,-1.47f,1.143f,i*.21f,1.44f,.023f,.047f,navy);
   }
-  body_box(vp(a,0,.528f,0),v3(4.59f,1.2f,1.834f),a.q);
-  body_box(vp(a,.139f,1.495f,0),v3(1.47f,.76f,1.602f),a.q);
-  float cargo = van ? 1.03f : A.id==0 ? .57f : .15f;
-  body_box(vp(a,-1.46f,1.125f+cargo*.5f,0),v3(1.65f,cargo,1.78f),a.q);
+  /* The chassis clears the ground at full compression. Keep the heavier
+   * frame below the cab so the suspension can absorb off-road landings. */
+  float cargo=van ? 1.03f : A.id==0 ? .57f : .15f;
+  cw_shape3d_def sd=cw_shape3d_default_def();
+  sd.density=172;
+  cw_shape3d_box(chassis,&sd,v3(2.295f,.405f,.917f),(cw_xform3){v3(0,.723f,0),QI});
+  sd.density=36;
+  cw_shape3d_box(chassis,&sd,v3(.735f,.38f,.801f),(cw_xform3){v3(.139f,1.495f,0),QI});
+  cw_shape3d_box(chassis,&sd,v3(.825f,cargo*.5f,.89f),(cw_xform3){v3(-1.46f,1.125f+cargo*.5f,0),QI});
+  cw_vehicle3d_init(&t->car,chassis,&def);
+  t3_material *m=t3_mesh_physical_material_new(0xffffff);
+  m->vertex_colors=true;
+  m->roughness=.59f;
+  m->metalness=.2f;
+  tex_apply(m,KM[K_PAINT].tex,1,KM[K_PAINT].normal*tune("normal",1),1);
+  int left;
+  mb_separate_coplanar(&shell,1,.005f,&left);
+  t->body=ab_draw_mesh(&shell,m);
+  cw_node3d_set_position(t->body,t->pose.p);
+  cw_node3d_set_quaternion(t->body,t->pose.q);
+  for(int i=0;i<4;i++){
+    int side=i&2 ? 1 : -1;
+    mesh_build rim={0};
+    vehicle local=vehicle_at(0,0,-side*.83f,0);
+    local.moving=&rim;
+    wheel(local,0,0,side);
+    t->wheels[i]=ab_draw_mesh(&rim,m);
+    t3_vec3 hub=def.wheels[i].anchor;
+    hub.y=ground[i]-t->pose.p.y+.382f;
+    cw_node3d_set_position(t->wheels[i],v3add(t->pose.p,t3_vec3_apply_quat(hub,t->pose.q)));
+    cw_node3d_set_quaternion(t->wheels[i],t->pose.q);
+  }
+  t3_release(m);
 }
 
 /* Return over the gunwale into the hull so the seats span an open well. */
@@ -290,8 +343,8 @@ static void outdoor_vehicles(int id) {
       break;
     case ARENA_BATTLE:
       if(!bg_have) break;
-      truck(-85,14,.67f,vermilion,false);
-      truck(85,-14,3.81159f,lagoon,false);
+      truck(-85,14,1.13f,vermilion,false);
+      truck(85,-14,4.27159f,lagoon,false);
       truck(5.15f,-5.36f,-.74f,ochre,false);
       truck(-35,-59,.43f,navy,true);
       truck(35,59,3.57159f,vermilion,true);

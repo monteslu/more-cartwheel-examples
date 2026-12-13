@@ -275,6 +275,40 @@ SND(bounce, 0.14f, tone_into(p, n, rate, 2100, 1900, 0.05f, 0.35f, 20, 1); tone_
 SND(power, 1.1f, tone_into(p, n, rate, 110, 220, 0.1f, 0.6f, 2.2f, 1);
     for (int k = 0; k < 3; k++) { int off = k * (int)(0.11f * (float)rate); tone_into(p + off, n - off, rate, k == 0 ? 523 : k == 1 ? 659 : 784, k == 0 ? 523 : k == 1 ? 659 : 784, 0, 0.32f, 3.5f, 1); })
 
+/* One second of integer harmonics. Modulate the firing pulse gently at
+ * idle and keep both ends phase matched when the sample loops. */
+static void motor_loop(float *p,int n) {
+  for(int i=0;i<n;i++){
+    float phase=6.2831853f*i/n;
+    float crank=phase*24+.10f*sinf(3*phase)+.035f*sinf(11*phase);
+    float pulse=.55f+.27f*sinf(crank)+.16f*sinf(2*crank);
+    p[i]=.31f*sinf(2*crank)+.19f*sinf(4*crank)+pulse*(.21f*sinf(6*crank)+.13f*sinf(9*crank)+.08f*sinf(14*crank));
+  }
+}
+void fx_motor(road_vehicle *t) {
+  if(t->driver<0){
+    if(t->motor.id) cw_voice_stop(t->motor,.22f);
+    t->motor=(cw_voice){0};
+    t->rpm=0;
+    return;
+  }
+  float speed=fabsf(t->car.speed);
+  float load=t->brake ? 0 : fabsf(t->throttle);
+  float ratio=speed<9 ? .122f : speed<17 ? .077f : .056f;
+  float target=.83f+speed*ratio+.44f*load;
+  t->rpm+=(target-t->rpm)*.12f;
+  float gain=.24f+.18f*load;
+  float pitch=(t->van ? .87f : 1)*fmaxf(t->rpm,.6f);
+  if(!cw_voice_is_playing(t->motor)){
+    cw_voice_3d sp={.position=t->pose.p,.model=CW_ATTEN_INVERSE,.ref_distance=7,.max_distance=72,.rolloff=1};
+    t->motor=cw_audio_play(S[SND_MOTOR],&(cw_play_desc){.bus=cw_shell_sfx_bus(),.loop=true,.volume=gain,.pitch=pitch,.spatial=true,.space=sp});
+  }else{
+    cw_voice_set_position(t->motor,t->pose.p,v3(0,0,0));
+    cw_voice_set_pitch(t->motor,pitch);
+    cw_voice_set_volume(t->motor,gain);
+  }
+}
+
 void fx_init(cw_node root) {
   ROOT = root;
   cw_rng_seed(&R, 99);
@@ -298,6 +332,7 @@ void fx_init(cw_node root) {
   static bool snd_done;
   if (!snd_done) {
     snd_done = true;
+    S[SND_MOTOR]=make_snd(1,motor_loop);
     S[SND_RIFLE] = rifle_m(), S[SND_SCATTER] = scatter_m(), S[SND_ROCKET] = rocket_m(), S[SND_BOOM] = boom_m();
     S[SND_RAIL] = rail_m(), S[SND_HIT] = hit_m(), S[SND_HURT] = hurt_m(), S[SND_PICKUP] = pickup_m();
     S[SND_DIE] = die_m(), S[SND_CLICK] = click_m(), S[SND_SPAWN] = spawn_m(), S[SND_STEP] = step_m();
@@ -308,6 +343,7 @@ void fx_init(cw_node root) {
 }
 
 void fx_reset(void) {
+  for(int i=0;i<A.ntrucks;i++) if(A.trucks[i].motor.id) cw_voice_stop(A.trucks[i].motor,.08f);
   /* the pools' nodes belong to the level root and were freed with it: fx_init again */
   memset(&P_SPARK, 0, sizeof P_SPARK), memset(&P_HIT, 0, sizeof P_HIT), memset(&P_DUST, 0, sizeof P_DUST);
   memset(&P_BOOM, 0, sizeof P_BOOM), memset(&P_TRAIL, 0, sizeof P_TRAIL);

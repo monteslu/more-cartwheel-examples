@@ -17,6 +17,7 @@
 #include "cartwheel/nav.h"
 #include "cartwheel/physics.h"
 #include "cartwheel/physics3d.h"
+#include "cartwheel/vehicle3d.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/project.h"
@@ -139,7 +140,23 @@ typedef struct arena_info {
 #define ARENA_BATTLE 3 /* FARMLANDS, the open-country map with command posts (levels/battle.lvl: its "post" lines) */
 extern const arena_info ARENA_INFO[ARENAS];
 
+typedef struct road_vehicle {
+  cw_vehicle3d car;
+  cw_xform3 home, pose;
+  cw_node body, wheels[4];
+  int driver, tipped, parked;
+  bool van, rolling, brake;
+  float steering, throttle, orbit, tilt, rpm, camera_yaw, arm;
+  cw_voice motor;
+} road_vehicle;
+
 typedef struct arena {
+  road_vehicle trucks[5];
+  int ntrucks, use_after[MAXH];
+#ifdef ARENA_AUTOPILOT
+  unsigned test_pads;
+#endif
+  bool truck_step;
   int id;
   cw_world3d world;
   cw_navmesh nav;

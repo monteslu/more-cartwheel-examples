@@ -58,8 +58,24 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
 
-Stationary vehicles in `src/vehicles.inc` share the arena’s static paint and metal batches.
-The pickups, delivery vans and skiffs have collision baked into bot navigation.
+### Driving
+
+Farmlands has five drivable pickups and vans, Courtyard has four and Foundry has two.
+Walk up to one and click the right stick to get in. Push the left stick forward to
+accelerate, back to brake and reverse, and sideways to steer. Hold South to brake.
+Use the right stick to look around. Click it again to get out by a clear door.
+If no exit is clear, move away from the obstruction and try again.
+
+Each truck carries one player. Split-screen players can drive separate vehicles.
+The trucks use Cartwheel’s four-wheel suspension and tire physics. Parked trucks
+stop simulating when they settle. The navigation mesh uses their starting positions.
+Bots stay on foot and the skiffs on Terraces remain scenery.
+
+Run the controller test after building `arenafps_auto` with
+`node deps/cartwheel-engine/tools/with-gpu-suite.mjs driving node tests/arenafps-driving.mjs`.
+
+### Cable cars
+
 Skyvault’s two cable cars run in opposite directions outside the playable area.
 Each cabin uses one mesh pivoted at the cables. The cars cross in 20 seconds
 and stop for two seconds at either end. The match clock drives both cars.

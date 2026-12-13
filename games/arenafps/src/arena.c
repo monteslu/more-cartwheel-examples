@@ -1887,7 +1887,7 @@ static void ab_head(int id, cw_node world_root) {
       break;
   }
   if (tune("skyline", 1) > 0.5f && id != ARENA_BATTLE) { if (id == 0) skyline_foundry(); else skyline(id); } /* ARENA_T_skyline=0 (autopilot): the void, for before and after */
-  outdoor_vehicles(id);
+  if(id==2 || id==ARENA_SKYVAULT) outdoor_vehicles(id);
   AB.sep_on = tune("separate", 1) > 0.5f;
 }
 
@@ -2005,6 +2005,7 @@ static void ab_mesh(int k) {
 
 static void ab_extras(void) {
   CW_PROFILE_SCOPE("arena.extras");
+  if(A.id!=2 && A.id!=ARENA_SKYVAULT) outdoor_vehicles(A.id);
   if (A.id == ARENA_SKYVAULT) build_cabins();
   int id = A.id;
   /* a reflection probe over the whole arena: shiny surfaces reflect the walls instead of open sky, and (ambient) the fill light
