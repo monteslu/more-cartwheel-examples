@@ -1325,7 +1325,7 @@ function build(sp) {
     }
   }
   if (hairCut === 'ponytail') { // swept back over the scalp to a tie at the crown, the tail on its spring bones
-    slick();
+    hairCap(m,'hair',M,hairEdge,{bone:BI.Head,lift:.0035,cols:36,rows:12});
     if (hero) {
       // Lay the fringe over the wrap, then turn it back toward the ear.
       // Follow the skull in angle and height so the locks hold in profile.
@@ -1351,16 +1351,45 @@ function build(sp) {
       lock(-1,.47,.56,-.34,.013,.001);
       lock(-1,.47,.81,-.07,.009,0);
     }
-    const tie = add(hc, [0, HY * 0.5, -RZ * 1.03]);
+    const tie = add(hc, [0, HY * 0.5, -RZ * .98]);
     m.capsule('band', add(tie, [0, 0.008, 0.012]), add(tie, [0, -0.006, -0.01]), 0.02 * HS, 0.02 * HS, { bone: BI.Head, n: 12, caps: 2 });
-    for (let i = 0; i < 110; i++) {
-      const t = lerp(0.3, 0.98, Math.pow(rnd(), 0.7)), a = PI / 2 + (rnd() * 2 - 1) * PI * 0.97;
-      if (t < hairEdge(((a % (2 * PI)) + 2 * PI) % (2 * PI)) + 0.06) continue;
-      const [p] = scalpPt(t, a, 0.0012 + 0.003 * rnd());
-      const to = sub(tie, p), L0 = Math.hypot(...to);
-      if (L0 < 0.03) continue;
-      const pts = growS(p, to, L0 * 0.98, 6, (k, q, d) => add(d, mul(norm(sub(tie, q)), 0.35)), 0.002 + 0.003 * rnd());
-      card(pts, 0.042 * HS, 0.036 * HS, 0, onHead);
+    // Sweep from the front of the wrap to the tie. A family of arcs
+    // follows the skull over the crown, with the outer locks lying lower.
+    // Narrow strands disappear into the wrap at both ends.
+    for (let j=-15;j<=15;j++) {
+      const lane=(j+.28*rnd())/16, side=Math.sign(lane);
+      const spread=Math.abs(lane), high=.998-.438*spread**1.8;
+      const lift=.005+.002*rnd()+.0015*Math.cos(lane*19);
+      const pts=[];
+      for (let i=0;i<=12;i++) {
+        const u=i/12, t=PI*u;
+        const y=lerp(.61,.51,u)+(high-.56)*Math.sin(t);
+        const across=lane*(1.09+.61*Math.sin(t))+.09*Math.sin(t*2);
+        const a=Math.atan2(Math.cos(t),across);
+        const height=lift*Math.sin(t)**.7-.0015+.002*side*Math.sin(t*3);
+        pts.push(scalpPt(Math.min(.999,y),a,height)[0]);
+      }
+      if ([-14,-11,-9,-5,-2,2,6,9,13].includes(j)) {
+        const rings=pts.map((p,i)=>{
+          const u=i/12, taper=Math.sin(PI*u)*(1+.14*Math.sin(j+u*6));
+          const tangent=norm(sub(pts[Math.min(i+1,12)],pts[Math.max(i-1,0)]));
+          const U=norm(crossv(tangent,sub(p,hcC))), V=norm(crossv(U,tangent));
+          return {c:add(p,mul(V,-.0045)),U,V,ru:.002+.011*taper,rv:.0015+.0035*taper};
+        });
+        m.loft('hair',rings,{n:6,bone:BI.Head,tile:.16});
+      }
+      card(pts,.008,.004,.16*Math.sin(j),onHead,{uw:.24});
+    }
+    // Shorter locks run up from the nape and duck under the headband.
+    for (const side of [-1,1]) for (let j=0;j<16;j++) {
+      const a=PI/2+side*(1.16+.124*j);
+      const start=hairEdge((a+2*PI)%(2*PI))+.12;
+      const pts=Array.from({length:7},(_,i)=>{
+        const u=i/6;
+        return scalpPt(lerp(start,.525,u),a+side*.23*u,
+          .005*Math.sin(PI*u)-.0015)[0];
+      });
+      card(pts,.001,.012,side*.1,onHead,{uw:.31});
     }
     const tw = (sv) => (sv < 0.4 ? [[BI.Head, 1 - sv / 0.4], [BI.HairA, sv / 0.4]] : [[BI.HairA, 1 - (sv - 0.4) / 0.6], [BI.HairB, (sv - 0.4) / 0.6]]);
     // The opaque core and fine strands follow one spring-weighted curve.
@@ -1368,8 +1397,8 @@ function build(sp) {
     const tail = (t,a,r) => {
       const fan = Math.sin(PI*t*.9);
       return add(tie,[Math.cos(a)*r*(.29+fan)+.011*Math.sin(6*t),
-        -.285*t+.034*Math.sin(t*PI*1.42)+Math.sin(a)*r*.5*(1-t),
-        -.009-.103*Math.sin(2.61*t)-.024*t+Math.sin(a)*r*fan]);
+        -.285*t+.034*Math.sin(t*PI*1.42)+Math.sin(a)*r*.5*(1-t)*ss(0,.23,t),
+        -.006-.103*Math.sin(2.61*t)-.024*t+Math.sin(a)*r*fan]);
     };
     const core = Array.from({length:15},(_,i)=>{
       const t = i/14, w = (.019+.024*Math.sin(PI*t))*(1-.86*ss(.57,1,t));
@@ -1526,7 +1555,28 @@ function build(sp) {
       dy:a=>.006*Math.cos(a)-.009*Math.cos(a*2)+.002*Math.sin(4*a)
     })),{n:38,bone:BI.Head,tile:.24});
   }
-  if (sp.headband) { const a = add(hc, [0, HY * 0.66, -RZ * 0.95]); m.capsule('band', a, add(a, [0.03, -0.14, -0.05]), 0.012, 0.008, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 6, caps: 2, ratio: 0.4 }); m.capsule('band', a, add(a, [-0.04, -0.12, -0.04]), 0.012, 0.008, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 6, caps: 2, ratio: 0.4 }); }
+  if (hairCut === 'ponytail' && sp.headband) {
+    // Folded fabric tied below the ponytail. Keep the knot fixed and
+    // let the ends trail along the existing hair spring.
+    const knot=add(hc,[0,HY*.46,-RZ*1.01]);
+    m.ellipsoid('band',knot,.023,.015,.018,{bone:BI.Head,n:10,steps:5});
+    for (const side of [-1,1]) {
+      const rings=Array.from({length:10},(_,i)=>{
+        const u=i/9, turn=side*(.14+.8*Math.sin(PI*u));
+        const c=add(knot,[side*(.012+.047*u+.009*Math.sin(PI*u)),
+          -(side>0?.128:.095)*u,-.014-.038*u-.016*Math.sin(PI*u*1.6)]);
+        const U=[Math.cos(turn),0,Math.sin(turn)];
+        const V=[-Math.sin(turn),0,Math.cos(turn)];
+        return {c,U,V,ru:.009+.005*Math.sin(PI*u),rv:.002,e:3,
+          shape:(p,a)=>{
+            const fold=.0025*Math.cos(a*2);
+            p[0]+=V[0]*fold; p[2]+=V[2]*fold;
+            p[1]+=side*.009*u**5*Math.cos(a);
+          }};
+      });
+      m.loft('band',rings,{n:8,tile:.13,weights:i=>[[BI.Head,1-i/12],[BI.HairA,i/12]]});
+    }
+  } else if (sp.headband) { const a = add(hc, [0, HY * 0.66, -RZ * 0.95]); m.capsule('band', a, add(a, [0.03, -0.14, -0.05]), 0.012, 0.008, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 6, caps: 2, ratio: 0.4 }); m.capsule('band', a, add(a, [-0.04, -0.12, -0.04]), 0.012, 0.008, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 6, caps: 2, ratio: 0.4 }); }
 
   // ── arms: deltoid, biceps and triceps, elbow, forearm, wrist; sleeves are a layer over them ──
   m.lod = bodyLod;
