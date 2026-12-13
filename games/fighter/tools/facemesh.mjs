@@ -145,8 +145,8 @@ function features(x, y, phi, L) {
   {
     const M = lipMasks(x, y, L);
     if (M.su >= 0 && M.su < 1.6) { const s = Math.min(1, M.su); dz += 0.0034 * L.lips * Math.sqrt(Math.max(0, M.q)) * Math.pow(Math.sin(PI * (0.12 + 0.88 * s)), 0.7) * ss(1.5, 1.0, M.su); dz += 0.0005 * G(M.su - 1, 0.12) * M.q; }
-    if (M.sl >= 0 && M.sl < 1.6) { const s = Math.min(1, M.sl); dz += 0.0052 * L.lips * Math.sqrt(Math.max(0, M.q)) * Math.pow(Math.sin(PI * (0.1 + 0.9 * s)), 0.6) * ss(1.5, 1.0, M.sl); }
-    dz -= 0.0065 * G((y - M.yl) / 0.0015, 1) * Math.sqrt(M.q);
+    if (M.sl >= 0 && M.sl < 1.6) { const s = Math.min(1, M.sl); dz += 0.0036 * L.lips * Math.sqrt(Math.max(0, M.q)) * Math.pow(Math.sin(PI * (0.1 + 0.9 * s)), 0.6) * ss(1.5, 1.0, M.sl); }
+    dz -= 0.0035 * G((y - M.yl) / 0.0012, 1) * Math.sqrt(M.q);
     dz -= 0.0014 * G(ax - mw * 1.02, 0.0028) * G(y - M.yl, 0.003); // the corners
   }
   // under the lower lip, the chin
@@ -298,9 +298,12 @@ export function buildHead(ctx) {
     rings.reverse();
     m.loft('eye_' + sp.name, rings, { n: hi ? 24 : 10, bone: eyeB, tag: 'eye', uvFn: (p) => [0.5 + (p[0] - ec[0]) / (2.2 * er), 0.5 - (p[1] - ec[1]) / (2.2 * er)] });
     // upper lid: a shell over the eyeball with a rounded margin just over the iris; blink turns it down (morph)
+    // Set the lash line on the rounded margin. The pupil needs to stay
+    // visible under brow pinch and squint, including in three-quarter view.
     const lidR = er * 1.1, upR = [];
+    const lidAngle = u => hi ? .427 - .074 * u * u + .054 * sx * u : .3 + .24*u*u - .05*u*sx;
     for (let i = 0; i <= 10; i++) {
-      const u = -1 + (2 * i) / 10, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a0 = 0.3 + 0.24 * u * u - 0.05 * u * sx;
+      const u = -1 + (2 * i) / 10, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a0 = lidAngle(u);
       upR.push({ c: add(ec, [u * er * 1.28, 0, 0]), U: [0, 0, 1], V: [0, 1, 0], ru: lidR * w, rv: lidR * w, arc: [a0 - 0.12, 2.25], mod: (an) => 1 + 0.09 * G(an - a0 + 0.02, 0.07) - 0.03 * G(an - a0 - 0.1, 0.05) + 0.04 * G(an - (a0 + 0.62), 0.12) });
     }
     tagLoft('face', upR, { n: hi ? 12 : 6, arc: [0.18, 2.25], bone: headB, tag: 'lidU' + sd, uvFn: ufrom });
@@ -312,8 +315,8 @@ export function buildHead(ctx) {
     if (hi) {
       const lashR = [];
       for (let i = 0; i <= 12; i++) {
-        const u = -1 + (2 * i) / 12, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a0 = 0.3 + 0.24 * u * u - 0.05 * u * sx, L0 = 0.0042 * (1 - 0.5 * u * u) * (1 + 0.4 * u * sx);
-        const base = add(ec, [u * er * 1.28, Math.sin(a0) * lidR * w * 1.07, Math.cos(a0) * lidR * w * 1.07]);
+        const u = -1 + (2 * i) / 12, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a0 = lidAngle(u), L0 = 0.0042 * (1 - 0.5 * u * u) * (1 + 0.4 * u * sx);
+        const base = add(ec, [u * er * 1.28, Math.sin(a0 - .092) * lidR * w * 1.065, Math.cos(a0 - .092) * lidR * w * 1.065]);
         const out = norm([u * 0.3 * sx * 0 + u * 0.25, Math.sin(a0) + 0.4, Math.cos(a0)]);
         lashR.push([base, add(base, mul(out, L0))]);
       }
@@ -331,11 +334,11 @@ export function buildHead(ctx) {
         const u = Math.pow(rnd(), 0.85), xb = 0.0105 + 0.0445 * u;
         const yc = 0.0175 + (0.0075 * Math.sin(Math.min(1, u * 1.15) * PI * 0.82) * arch) - 0.0035 * u * u;
         const band = (0.0058 - 0.0034 * u) * thick, yb = yc + (rnd() - 0.5) * band;
-        const ang = lerp(1.25, 0.05, Math.min(1, u * 1.6)) - 0.35 * ss(0.6, 1, u) + (rnd() - 0.5) * 0.25; // from the horizontal, toward the tail
+        const ang = lerp(.86, 0.05, Math.min(1, u * 1.6)) - 0.35 * ss(0.6, 1, u) + (rnd() - 0.5) * 0.25; // from the horizontal, toward the tail
         const len = (0.0062 + 0.003 * rnd()) * (u < 0.15 ? 0.8 : 1);
         const lift = 0.0005 + 0.0012 * rnd(), s0 = surfAt(sx * xb, yb, L, lift * 0.5), s1 = surfAt(sx * (xb + Math.cos(ang) * len), yb + Math.sin(ang) * len, L, lift + 0.0006);
         const a = W(s0.p), b = W(s1.p), up = norm(cross(norm(sub(b, a)), s0.n));
-        m.cone('brow', a, b, (0.00085 + 0.0003 * rnd()) * L.HS, { ratio: 0.55, U: up, V: s0.n, bone: headB, n: 4, rings: 2, tag: 'brow' + sd, pow: 1 });
+        m.cone('brow', a, b, (0.00065 + 0.00029 * rnd()) * L.HS, { ratio: 0.55, U: up, V: s0.n, bone: headB, n: 4, rings: 2, tag: 'brow' + sd, pow: 1 });
       }
     }
   }
@@ -532,17 +535,17 @@ export function eyePixel(iris, seed = 1) {
     const rim = ss(0.45, 1.0, r); o.r -= 0.16 * rim; o.g -= 0.18 * rim; o.b -= 0.16 * rim; // the eyeball darkens toward the lids (they shadow it)
     const vein = Math.pow(Math.abs(Math.sin(a * 17 + seed + 3 * Math.sin(r * 9 + a * 3))), 40) * ss(0.6, 0.95, r);
     o.r -= 0.02 * vein; o.g -= 0.12 * vein; o.b -= 0.1 * vein;
-    const ir = 0.49;
+    const ir = .472;
     if (r < ir * 1.08) {
       const limb = ss(ir * 0.82, ir * 1.04, r), fib = 0.72 + 0.28 * Math.sin(a * 57 + seed) * Math.sin(a * 11 + r * 30);
       const crypt = 0.85 + 0.15 * Math.sin(a * 23 + seed * 2) * Math.sin(r * 55), coll = 1 + 0.35 * G(r - ir * 0.52, ir * 0.09);
-      const k = (0.84 + 0.58 * (1 - r / ir) + .22 * y / ir) * fib * crypt * coll * (1 - 0.75 * limb);
+      const k = (.99 + .7 * (1 - r / ir) + .22 * y / ir) * fib * crypt * coll * (1 - 0.75 * limb);
       const m = ss(ir * 1.08, ir * 1.0, r);
       o.r = lerp(o.r, iris[0] * k, m); o.g = lerp(o.g, iris[1] * k, m); o.b = lerp(o.b, iris[2] * k, m); o.h = -0.15 * m;
-      const pr = ir * 0.38, pm = ss(pr * 1.06, pr * 0.94, r);
+      const pr = ir * .43, pm = ss(pr * 1.06, pr * 0.94, r);
       o.r = lerp(o.r, 0.012, pm); o.g = lerp(o.g, 0.012, pm); o.b = lerp(o.b, 0.015, pm);
       // Preserve a small soft catchlight as the corneal highlight falls below one pixel.
-      const glint = .92 * G(x+.15,.091)*G(y+.14,.08) + .46*G(x-.22,.046)*G(y-.17,.048);
+      const glint = 1.18 * G(x+.15,.111)*G(y+.103,.105) + .46*G(x-.22,.046)*G(y-.17,.048);
       o.r += glint; o.g += glint; o.b += glint;
     }
   };

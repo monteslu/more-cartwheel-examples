@@ -516,12 +516,14 @@ export function faceSkin(spec) {
         mulc(o, 1 - .25*smooth(.91,.99,fleck)*near(.029,-.025,.035,.011));
       }
       const hollow = near(.055, -.048 + .45 * (ax - .05), .024, .019);
-      mulc(o, 1 - .27 * socket - .13 * hollow - .09 * near(.011, -.037, .011, .007));
+      mulc(o, 1 - .18 * socket - .14 * hollow - .09 * near(.011, -.037, .011, .007));
       if (spec.stubble) {
         const edge = -.071 + .036 * smooth(.024, .078, ax);
-        const cut = smooth(edge + .006, edge - .004, y) * smooth(1.85, 1.15, aphi);
+        const tip = edge + .0035 * (fine - .5);
+        const fade = spec.role === 'grit' ? .029 : .013;
+        const cut = smooth(tip + fade, tip - .009, y) * smooth(1.85, 1.15, aphi);
         const moustache = near(.017, -.052 - ax * .17, .014, .005);
-        const t = spec.role === 'grit' ? .89 : .29;
+        const t = spec.role === 'grit' ? .84 : .23;
         mixc(o, [.13, .09, .077], Math.max(cut, moustache) * t * (.72 + .48 * fine));
       }
     }
@@ -537,7 +539,8 @@ export function faceSkin(spec) {
     if (lipm > 0) {
       const edge = M.up > M.lo ? 1 - Math.min(1, M.su) : 1 - Math.min(1, M.sl);
       const lc = lipCol.map((c, i) => c * (0.85 + 0.15 * (1 - edge)) * (1 - 0.12 * edge * edge));
-      mixc(o, lc, lipm * 0.9);
+      mixc(o, lc, lipm * .83);
+      mulc(o, 1 - .43 * G(y-M.yl,.0012) * M.q * smooth(.2,.6,front));
       o.ro = lerp(o.ro, 0.36, lipm); o.h += lipm * (0.12 * Math.pow(Math.abs(Math.sin(x * 2600 + 2 * fine)), 3) - 0.06);
     }
     // brows: a dense underlay along the brow so skin never shows between the strands
@@ -551,13 +554,17 @@ export function faceSkin(spec) {
     if (spec.hair && spec.hairline) {
       let hl;
       if (spec.hairline === 'mohawk') { const line = (spec.role === 'vex' ? 0.046 : 0.062) - (spec.role === 'vex' ? 0.065 : 0.07) * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); const scalp = smooth(line - 0.002, line + 0.006, y); const d = hash2(Math.floor(u * W * 0.5), Math.floor(v * H * 0.5), 9) > 0.5 ? 1 : 0.4; hl = scalp * (spec.role === 'vex' ? 0.7 + 0.28*d : 0.45 + 0.4*d); }
-      else { const line = 0.066 - 0.012 * G(P.phi / 0.5, 1) * 0 + 0.004 * Math.cos(P.phi * 2) - 0.07 * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); hl = smooth(line - 0.003, line + 0.006, y) * (1 - smooth(1.3, 1.48, aphi) * G(y + 0.015, 0.03)); }
+      else { const line = 0.063 - 0.012 * G(P.phi / 0.42, 1) + 0.004 * Math.cos(P.phi * 2) - 0.07 * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); hl = smooth(line - 0.003, line + 0.006, y) * (1 - smooth(1.3, 1.48, aphi) * G(y + 0.015, 0.03)); }
       const strand = 0.55 + 0.45 * fbm(u * 3, v * 0.2, 60, 3, seed + 30);
       if (hl > 0) { mixc(o, spec.hair.map((c) => c * strand), hl * (spec.hairline === 'mohawk' ? 0.85 : 0.95)); o.ro = lerp(o.ro, 0.6, hl); o.h += hl * 0.2 * strand; }
     }
     // stubble: dots of hair over the beard zone (and the scalp on a shaved head)
     if (spec.stubble) {
       const d = hash2(Math.floor(u * W * 0.5), Math.floor(v * H * 0.5), 3), s = d > 0.55 ? 1 : 0, lipClear = 1 - smooth(0.0, 0.3, lipm);
+      if (spec.role === 'grit' && front > .3) {
+        const chin = smooth(.074,.056,ax) * smooth(-.078+.021*ax/.065,-.102+.021*ax/.065,y);
+        mixc(o,[.065,.044,.036],chin*lipClear*(.66+.2*s));
+      }
       const k = beard * lipClear * (spec.stubble === true ? 1 : spec.stubble);
       mixc(o, [0.06, 0.045, 0.035], (0.18 + 0.4 * s) * k); o.h += 0.25 * s * k; o.ro = lerp(o.ro, 0.62, k * 0.5);
     }

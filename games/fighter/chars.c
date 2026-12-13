@@ -342,10 +342,12 @@ static void guard_motion(pose *p, const spec *s, int nr, float t) {
   p->r[CHEST][1] += lead * 0.11f * trail;
   p->r[HEAD][1] -= lead * 0.11f * trail;
   p->r[HEAD][0] += 0.08f - 0.05f * load;
+  // Turn the lead knuckles into the guard, leaving the rear palm inward.
+  p->r[nr ? FAR_R : FAR_L][1] = lead * (s->kind == 3 ? -.29f : .48f + .09f * trail);
   switch (s->kind) {
   case 0: /* Bolt measures distance with his lead fist, the other at his chin. */
     arm(p, 1, nr, 1.19f + .13f * load, .16f, 1.13f - .16f * load, .06f);
-    arm(p, 0, nr, .80f + .045f * trail, .20f, 1.98f, -.14f);
+    arm(p, 0, nr, .89f + .045f * trail, .18f, 1.98f, -.10f);
     break;
   case 1: /* Grit sits low with both hands open for the clinch. */
     p->off[1] -= .073f;
@@ -353,9 +355,9 @@ static void guard_motion(pose *p, const spec *s, int nr, float t) {
     p->r[HEAD][0] -= .13f;
     leg(p, 1, nr, .79f, .20f, .89f);
     leg(p, 0, nr, .06f, .23f, .83f);
-    arm(p, 1, nr, 1.29f + .08f * load, .42f, .97f, -.16f);
-    arm(p, 0, nr, .85f + .09f * trail, .51f, 1.22f, -.17f);
-    hands(p, .34f + .12f * trail);
+    arm(p, 1, nr, 1.42f + .08f * load, .38f, .69f, -.06f);
+    arm(p, 0, nr, .93f + .09f * trail, .37f, 1.57f, -.12f);
+    hands(p, .23f + .12f * trail);
     claws(p, .53f);
     break;
   case 2: /* Vex feints with a low lead hand and a quick shoulder roll. */
@@ -695,11 +697,12 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
   default: break;
   }
   if (m->showcase > 0 && f->state != S_WIN) {
+    jaw = 0;
     float breath = .5f + .5f * cw_sin((float)g->tick * .047f + who);
     switch (m->sp->kind) {
     case 0: w[X_SMILE] = .38f + .26f * breath; w[X_BROWUP] = .21f; break;
-    case 1: w[X_BROWDOWN] = .68f; w[X_BROWPINCH] = .42f; w[X_SQUINT] = .28f + .15f * breath; break;
-    case 2: w[X_SMILE] = .65f; w[X_BROWUP] = .34f; jaw = .035f + .04f * breath; break;
+    case 1: w[X_BROWDOWN] = .68f; w[X_BROWPINCH] = .42f; w[X_SQUINT] = .16f + .10f * breath; break;
+    case 2: w[X_SMILE] = .65f; w[X_BROWUP] = .34f; jaw = .012f * breath; break;
     default: w[X_BROWDOWN] = .36f; w[X_SQUINT] = .22f; w[X_SMILE] = .24f * breath; break;
     }
   }
@@ -722,6 +725,10 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
       l3[c] = l > 1e-6f ? (d.x * ax + d.y * ay + d.z * az) / l : 0;
     }
     if (l3[2] > 0.01f) { ey = cw_clampf(atan2f(l3[0], l3[2]), -0.55f, 0.55f); ep = cw_clampf(-atan2f(l3[1], sqrtf(l3[0] * l3[0] + l3[2] * l3[2])), -0.3f, 0.3f); }
+  }
+  if (m->showcase > 0) {
+    ey = cw_clampf(ey, -.32f, .32f);
+    ep = cw_clampf(ep, -.16f, .16f);
   }
   float ke = 1.0f - cw_exp(-dt * 18.0f);
   m->eye_yaw += (ey - m->eye_yaw) * ke; m->eye_pitch += (ep - m->eye_pitch) * ke;
@@ -790,6 +797,9 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
     int nr = f->facing > 0;
     float t = .046f * (float)g->tick + who * 1.7f;
     float lift = cw_sin(t), follow = cw_sin(t - .86f);
+    p.r[nr ? FAR_R : FAR_L][1] *= .28f;
+    p.r[CHEST][2] *= .3f;
+    p.r[HEAD][0] -= .085f;
     p.r[HEAD][2] += (nr ? 1 : -1) * .05f * follow;
     switch (m->sp->kind) {
     case 0: /* Bolt rolls his lead shoulder and keeps the rear fist high. */
@@ -797,7 +807,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
       arm(&p, 0, nr, .76f + .06f * follow, .34f, 2.02f, -.15f);
       break;
     case 1: /* Grit opens and closes his grip. */
-      arm(&p, 1, nr, .85f + .08f * lift, .43f, 1.64f, -.18f);
+      arm(&p, 1, nr, 1.02f + .08f * lift, .41f, 1.64f, -.18f);
       arm(&p, 0, nr, .66f + .05f * follow, .51f, 1.65f, -.20f);
       hands(&p, .43f + .28f * follow);
       break;
@@ -806,9 +816,10 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
       arm(&p, 0, nr, .96f + .06f * follow, .32f, 1.94f, -.18f);
       break;
     default: /* Mara leads with an open hand. */
-      arm(&p, 1, nr, .91f + .06f * lift, .41f, 1.52f, -.28f);
+      arm(&p, 1, nr, 1.05f + .06f * lift, .34f, 1.17f, -.08f);
       arm(&p, 0, nr, .55f + .08f * follow, .38f, 1.82f, -.08f);
-      hand(&p, 1, nr, .14f + .08f * follow);
+      p.r[nr ? HAND_R : HAND_L][0] = -.29f;
+      hand(&p, 1, nr, .28f + .06f * follow);
       break;
     }
   }
