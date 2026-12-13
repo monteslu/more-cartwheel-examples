@@ -328,6 +328,18 @@ void model_set_visible(fighter_model *m, bool v) { if (m) { cw_node_set(m->node,
 void model_park(fighter_model *m) { if (m) { cw_node3d_set_position(m->node, (t3_vec3){ 0, -80, 0 }); model_set_visible(m, true); } }
 void model_set_showcase(fighter_model *m, float turn) { if (m) m->showcase = turn; }
 #ifdef FIGHTER_SCRIPTED
+/* Sample the underside of both shoes after posing, from the matrices
+ * sent to the renderer. Report the lower edge of each contact patch. */
+void model_soles(const fighter_model *m, float out[4]) {
+  float length = m->def == TEMPO ? 1.14f : 1.12f;
+  float sole = .07f*m->sp->scale+.004f;
+  for (int i=0;i<2;i++) {
+    const float *w = m->bones[i ? FOO_L : FOO_R]->matrix_world.e;
+    float y = w[13]-sole*w[5], side = fabsf(w[1]);
+    out[2*i] = fminf(y-.083f*length*w[9]-.05f*side, y-.104f*length*w[9]+.009f*w[5]);
+    out[2*i+1] = fminf(y+.198f*length*w[9]-.05f*side, y+.232f*length*w[9]+.010f*w[5]);
+  }
+}
 /* Measure the rendered optical axes, including all parent transforms. */
 void model_gaze(const fighter_model *m, float out[6]) {
   for (int i=0; i<2; i++) {
@@ -1073,6 +1085,12 @@ static void tempo_special(pose *out, const pose *base, int nr, int move, const f
       float angle = lead ? -.96f * extend : .97f + 1.64f * extend;
       float radius = lead ? -.119f : .264f;
       float height = radius*cw_sin(angle) + (angle > pi*.5f ? .024f : .075f)*cw_cos(angle);
+      /* Leave clearance for the toe cap as the trailing shoe rolls
+       * through vertical between the rear plant and the split. */
+      if (!lead) {
+        float edge = cw_sin(angle);
+        height += .026f*edge*edge*edge*edge;
+      }
       float down = .93f + out->off[1] - height;
       float half = cw_acos(cw_clampf(sqrtf(down*down + reach*reach) / .86f, 0, 1));
       float pitch = cw_atan2(lead ? reach : -reach, down);
@@ -2050,6 +2068,35 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
       shoe_pitch = -(f->def == TEMPO ? .32f : .14f)*extend;
       plant = 1;
     }
+    if (dance) {
+      /* Tempo's authored floor poses have their own heel/toe pivots.
+       * Catch the return to guard before the shoe pitches through the
+       * mat. Let go as the leg folds under the inverted torso. */
+      bool lead = i == (f->facing > 0);
+      float height = hip.y + elevation + reach.y;
+      float lift = fmaxf(0, height-sole);
+      if (f->mv == M_SP1 && !lead) {
+        // Rise onto the ball of the rear shoe as the hips drive up.
+        shoe_pitch = 1.06f*sm(0,.19f,lift);
+        plant = 1;
+      } else if (f->mv == M_SP2 || f->mv == M_SP3) {
+        // Preserve the fully extended split and its inverted trailing foot.
+        plant = sm(.32f,.54f,hip.y);
+        if (lead) shoe_pitch = -.45f*sm(.005f,.065f,lift);
+        else shoe_pitch = .97f*sm(.015f,.195f,lift);
+      } else {
+        plant = 1-sm(.11f,.19f,height);
+      }
+      if (shoe_pitch != 0) {
+        // The bevel becomes the lowest point as weight rolls off the tread.
+        float sn, cs;
+        cw_sincos(shoe_pitch,&sn,&cs);
+        float patch = (lead ? -.083f : .198f)*1.14f*sn + sole*cs;
+        float tip = (lead ? -.104f : .232f)*1.14f*sn + (sole-(lead ? .009f : .010f))*cs;
+        lift = fmaxf(lift,fmaxf(patch,tip)-sole);
+      }
+      drop -= lift;
+    }
     if (plant > 0 && drop > 0.04f) {
       /* The two bones are equal in length. The bend axis is local X;
        * rotate the plane of flexion outwards for the stance width. */
@@ -2077,9 +2124,24 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
     }
     t3_vec3 ankle = t3_vec3_add(hip, reach);
     m->ankle_z[i] = ankle.z;
-    float h = sm(0, 0.31f, ankle.y + elevation - sole);
-    contact_place(m->contact[i], (t3_vec3){ ankle.x, 0.004f - elevation, ankle.z + 0.07f },
-                  0.17f + h * 0.12f, 0.35f + h * 0.09f, 0.111f * (1 - h));
+    /* Project the actual sole into the mat plane. The loaded end carries
+     * the contact through heel strike, toe-off and Tempo's split. */
+    t3_quat shoe_q = t3_quat_multiply(lower, foot->quaternion);
+    float length = f->def == TEMPO ? 1.14f : 1.12f;
+    t3_vec3 heel = t3_vec3_add(ankle,t3_vec3_apply_quat((t3_vec3){0,-sole,-.083f*length},shoe_q));
+    t3_vec3 toe = t3_vec3_add(ankle,t3_vec3_apply_quat((t3_vec3){0,-sole,.198f*length},shoe_q));
+    float h = sm(0, .31f, fminf(heel.y,toe.y)+elevation);
+    float roll_off = sm(0,.16f,fabsf(heel.y-toe.y));
+    float t = .5f + (heel.y > toe.y ? .42f : -.42f)*roll_off;
+    float dx = toe.x-heel.x, dz = toe.z-heel.z;
+    t3_mesh *shade = m->contact[i];
+    contact_place(shade, (t3_vec3){heel.x+t*dx, .004f-elevation, heel.z+t*dz},
+                  .145f+.12f*h, .31f-.17f*roll_off+.09f*h, .119f*(1-h));
+    if (shade->base.visible) {
+      float yaw = dx*dx + dz*dz > 1e-6f ? cw_atan2(dx,dz) : 0;
+      shade->base.quaternion = t3_quat_from_axis_angle((t3_vec3){0,1,0},yaw);
+      shade->base.matrix_world_needs_update = true;
+    }
   }
 }
 

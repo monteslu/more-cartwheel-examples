@@ -18,6 +18,10 @@ const cases = [
   ['Flip',3,'28','south',12,7],
   ['Leap',2,'214','west',13,17],
   ['Flurry',2,'236236','west',14,8],
+  ['Toe Snap',4,'236','south',11,8],
+  ['Split Drop',4,'214','west',12,11],
+  ['Floor Spin',4,'214','south',13,13],
+  ['Windmill',4,'236236','west',14,9],
   ['Spin',0,'214','south',13,13],
 ];
 
@@ -28,7 +32,7 @@ function perform(motion,button) {
     const [slot,tick] = fields['fighter.move'];
     const x = fields['sim.pos'][0]/1000;
     const joints = [...fields['fighter.pose'],...fields['fighter.feet']].map((v,i)=>i%2 ? v : v-x);
-    rows.push([slot,tick,...joints,x]);
+    rows.push([slot,tick,...joints,x,...fields['fighter.soles']]);
     if (f === (motion.length === 6 ? 105 : 62)) return {stop:true,result:rows};
     const j = Math.floor(f/2), d = motion[j];
     return {ports:[{left:'14'.includes(d),right:'36'.includes(d),down:'123'.includes(d),
@@ -36,7 +40,7 @@ function perform(motion,button) {
   };
 }
 
-function check(name,rows,slot,first) {
+function check(name,rows,slot,first,hero) {
   const active = rows.filter(r=>r[0]===slot);
   const at = t => active.find(r=>r[1]===t)?.slice(2);
   assert.ok(at(first),name);
@@ -122,12 +126,38 @@ function check(name,rows,slot,first) {
         support(i,from,to);
       }
       break;
+    case 'Toe Snap':
+      assert.ok(at(4)[11] > at(4)[13] && footX>.78 && footY>1.4 && at(11)[13]>footY+.04);
+      for (let t=8;t<=11;t++) assert.ok(Math.abs(at(t)[20])<.006,'lost rear toe support');
+      break;
+    case 'Split Drop':
+      for (let t=11;t<=14;t++) {
+        const pose = at(t);
+        assert.ok(pose[12]-pose[14]>1.65 && pose[9]<.19 && pose[2]>.72 && pose[3]<.52);
+      }
+      break;
+    case 'Floor Spin':
+      assert.ok(footX>.8 && at(21)[14]>.8 && Math.abs(at(17)[12])<.2);
+      for (let t=13;t<=23;t++) assert.ok(at(t)[9]<.25 && at(t)[13]<.18 && at(t)[15]<.18);
+      break;
+    case 'Windmill':
+      // Every half turn brings the other foot through at shoulder level.
+      for (let t=9;t<=34;t+=5) {
+        const pose = at(t), lead = (t-9)%10 ? 14 : 12;
+        assert.ok(pose[lead]>.82 && pose[lead+1]>.7 && pose[1]<.2 && pose[7]<.3);
+      }
+      break;
     case 'Spin':
       assert.ok(footX > .70 && at(15)[12] < -.45 && at(18)[12] > .70);
       for (let t=24; t<=33; t++) assert.ok(at(t)[12] > 0,'spin reversed in recovery');
       break;
   }
   for (const r of active) assert.ok(r[15] > .045 && r[17] > .045,name+' below mat at '+r[1]);
+  if (hero===4) for (const r of active) {
+    // Probe the heel and toe edges of both shoes including the recovery.
+    const clearance = Math.min(...r.slice(19,23));
+    assert.ok(clearance>-.003,name+' shoe below mat at '+r[1]+': '+clearance);
+  }
   console.log(name,'passed');
 }
 try {
@@ -139,8 +169,8 @@ try {
       await rd.step(175);
       if (name === 'Sonic Blade') await rd.seq([[{left:true},37]]);
       if (name === 'Flip') await rd.seq([[{down:true},37]]);
-      const {result} = await rd.policy(perform,{fields:['fighter.move','fighter.pose','fighter.feet','sim.pos'],every:1,maxFrames:108},motion,button);
-      check(name,result,slot,first);
+      const {result} = await rd.policy(perform,{fields:['fighter.move','fighter.pose','fighter.feet','sim.pos','fighter.soles'],every:1,maxFrames:108},motion,button);
+      check(name,result,slot,first,p);
       for (const key of ['cw.three.undrawn','cw.three.missing']) assert.equal(+await rd.read(key),0);
     }
   }

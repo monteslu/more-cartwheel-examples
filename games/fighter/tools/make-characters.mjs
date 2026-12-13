@@ -1135,13 +1135,72 @@ function build(sp) {
         band('wrap',pantsEnd-.017,.021,loose+.016);
       }
       if (sp.boots) {
-        band('shoe',yAn+.247,.064,.025);
-        band('metal',yAn+.236,.013,.031);
-        band('belt',yAn+.087,.029,.026);
+        // Roll the opening back into the calf. An exposed edge here
+        // reads as a floating hoop when the shin leans forward.
+        const shaft = [[.237,-.007],[.245,.003],[.244,.012],[.239,.016],
+                       [.218,.016],[.207,.012],[.175,.014],[.145,.014]];
+        m.loft('shoe',shaft.map(([y,ease])=>ringL(yAn+y,1.03,ease)),
+               {n:20,weights:(k,p)=>legW(p),tile:.27});
+        band('metal',yAn+.232,.011,.018);
       }
     }
     // footwear: a loft heel to toe with a thick sole, boots with a shaft
     const f = B('Foot' + (sx > 0 ? 'L' : 'R')), F = BI['Foot' + (sx > 0 ? 'L' : 'R')], fs = sp.foot ?? 1.12, wsh = (0.82 + 0.18 * W) * fs;
+    if (!sp.lod && contour) {
+      const bolt = sp.name === 'bolt', grit = sp.name === 'grit', vex = sp.name === 'vex';
+      const tempo = sp.name === 'tempo', boot = sp.boots;
+      // The ankle sits 4 mm above its bind height in plant_feet. Keep
+      // the heel and ball on that plane and bevel only the ends.
+      const rubber = grit ? .033 : boot ? .024 : bolt ? .013 : .018;
+      const waistLift = boot ? .019 : bolt ? .004 : .009;
+      const trim = vex ? 'trim' : tempo ? 'belt' : boot ? 'metal' : 'band';
+      const width = wsh * (grit ? 1.05 : boot || bolt ? .93 : 1);
+      const sections = [ // z, half width, height above mat, top of upper
+        [-.104,.001,.009,.052],[-.099,.038,.003,.088],[-.083,.054,0,.112],
+        [-.042,.059,0,.133],[.015,.055,waistLift,.147],[.061,.056,waistLift*.62,.126],
+        [.108,.062,0,.102],[.165,.059,0,.080],[.198,.049,0,.069],
+        [.218,.035,.004,.061],[.232,.001,.010,.046]
+      ];
+      const layer = (mat,base,thickness,k) => m.loft(mat,sections.map(([z,w,h])=>({
+        c:[lx,h+base+thickness/2,z*fs],U:X,V:Y,ru:w*width*k,rv:thickness/2,e:4
+      })),{n:12,bone:F,tile:.28});
+      layer('sole',-.004,rubber,1.07);
+      layer(tempo ? 'wrap' : boot ? 'belt' : trim,rubber-.007,tempo ? .021 : .011,1.085);
+      m.loft('shoe',sections.map(([z,w,h,top])=>{
+        const base = h+rubber-.005;
+        const height = Math.max(.007,top-base-(bolt ? .015 : 0));
+        return {c:[lx,base+height/2,z*fs],U:X,V:Y,ru:w*width,rv:height/2,e:2.65};
+      }),{n:16,bone:F,tile:.31});
+      // Back of the boot follows the shin. The heel cup stays with the
+      // foot through plantar flexion, including the inverted split.
+      const top = bolt ? .118 : boot ? yAn+.183 : tempo ? .173 : .198;
+      const collar = [[.042,.057,.085,.013],[.086,.064,.096,.006],
+                      [top-.022,.062,.071,0],[top,.057,.067,0]];
+      m.loft('shoe',collar.map(([y,ru,rv,z])=>({
+        c:[lx,y,z],U:X,V:Z,ru:ru*width,rv,e:2.55
+      })),{n:16,weights:(k,p)=>legW(p),tile:.27});
+      // Side panels stay inside the heel at either end. The profiles
+      // distinguish the slip-on, plated boots and two high tops.
+      const panel = bolt ? [[-.075,.03,.048],[-.034,.064,.069],[.028,.061,.048],[.085,.036,.042]]
+        : boot ? [[-.082,.03,.063],[-.045,.062,.081],[.015,.058,.082],[.071,.034,.099]]
+        : vex ? [[-.085,.028,.063],[-.057,.061,.090],[.025,.059,.055],[.086,.062,.082],[.143,.03,.06]]
+        : [[-.083,.018,.063],[-.065,.049,.080],[-.044,.061,.086],[.021,.058,.062],[.067,.059,.073],[.10,.056,.068],[.135,.021,.050]];
+      for (const side of [-1,1]) {
+        m.loft(tempo ? 'hat' : trim,panel.map(([z,x,y])=>({
+          c:[lx+side*x*width,y,z*fs],U:X,V:Y,ru:.007,rv:boot ? .006 : tempo ? .018 : .01,e:3
+        })),{bone:F,n:8,tile:.22});
+        if (boot) m.ellipsoid('metal',[lx+side*.062*width,.081,-.022],.008,.014,.014,
+                              {bone:F,n:8,steps:4,e:3});
+      }
+      if (!bolt) for (let j=0;j<4;j++) {
+        const z = .061+.022*j;
+        m.loft(vex ? 'glow' : 'belt',[-1,-.62,0,.62,1].map(x=>({
+          c:[lx+x*.052*width,.128-.011*j-.032*x*x,z*fs+(j%2 ? 1 : -1)*.009*x],
+          U:Y,V:Z,ru:.004,rv:vex ? .004 : .006,e:2.7
+        })),{bone:F,n:6,tile:.15});
+      }
+      continue;
+    }
     const sh = [[-0.1, 0.034, 0.03], [-0.09, 0.05, 0.06], [-0.04, 0.055, 0.072], [0.03, 0.057, 0.062], [0.1, 0.058, 0.052], [0.16, 0.052, 0.042], [0.2, 0.038, 0.032], [0.225, 0.016, 0.018]];
     m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.022 + h * 0.5, f[2] + z * fs], U: X, V: Y, ru: w * wsh, rv: h * 0.55 * fs, e: 2.6 })), { n: 18, weights: (k, P) => (P[1] > yAn + 0.0 ? [[F, 0.6], [BI['LowerLeg' + (sx > 0 ? 'L' : 'R')], 0.4]] : [[F, 1]]), tile: 0.3 });
     m.loft('sole', [[-0.104, 0.05], [-0.06, 0.06], [0.12, 0.064], [0.2, 0.046], [0.232, 0.02]].map(([z, w]) => ({ c: [f[0], 0.014, f[2] + z * fs], U: X, V: Y, ru: w * wsh * 1.06, rv: 0.016 * fs, e: 3.2 })), { n: 14, bone: F, tile: 0.3 });

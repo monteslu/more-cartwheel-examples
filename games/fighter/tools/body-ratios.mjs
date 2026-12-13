@@ -28,7 +28,7 @@ import { join, basename } from 'node:path';
 const CT = { 5120: 'Int8', 5121: 'Uint8', 5122: 'Int16', 5123: 'Uint16', 5125: 'Uint32', 5126: 'Float32' };
 const SZ = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const NC = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
-function readGlb(file) {
+export function readGlb(file) {
   const b = readFileSync(file);
   if (b.readUInt32LE(0) !== 0x46546c67) throw new Error(file + ': not a glb');
   let off = 12, json = null, bin = null;
