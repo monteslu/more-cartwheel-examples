@@ -1132,8 +1132,55 @@ static void player_start_attack_ground(ent *e, const inputs *in) {
   if (in->kick) start_attack(e, A_KICK);
 }
 
+static const char land[] = "land";
+
+/* Animation follows the part of the requested step that fits inside the
+ * street. Leave the simulation's collision and attack order unchanged. */
+static void player_stride(ent *e, float x0, float z0) {
+  static const char shuffle[] = "shuffle", walk[] = "walk", run[] = "run", side[] = "sidestep";
+  float z = clampf(e->z, -LANE_Z, LANE_Z);
+  float hw = view_halfw(z, 1.0f) - .6f;
+  float dx = clampf(e->x, W.cam_x - hw, W.cam_x + hw) - x0;
+  float dz = z - z0;
+  float speed = TPS * sqrtf(dx*dx + dz*dz);
+  if (speed <= .025f) {
+    if (e->clipname != land || cw_anim_player_position(e->anim) >= 16.0f / TPS)
+      char_play(e, idle_clip(e), .12f);
+    e->stride_yaw *= .68f;
+    if (fabsf(e->stride_yaw) < .001f) e->stride_yaw = 0;
+    return;
+  }
+
+  /* A sidestep travels along local X while the guard faces the opponent.
+   * Use separate entry and exit angles so a wavering stick holds its gait.
+   * The other three cycles travel along local Z, including small backwards
+   * nudges below the gameplay threshold for turning around. */
+  bool lateral = fabsf(dz) > fabsf(dx) * (e->clipname == side ? 1.04f : 1.35f);
+  const char *gait = lateral ? side : speed > (e->clipname == run ? 2.10f : 2.45f) ? run :
+                     speed > (e->clipname == shuffle ? 1.15f : .95f) ? walk : shuffle;
+  bool pivot = false;
+  if (e->anim.id && e != g_pose_e && gait != e->clipname &&
+      (e->clipname == side || e->clipname == walk || e->clipname == run || e->clipname == shuffle)) {
+    /* All cycles start on the left foot. Carry phase through a blend. */
+    pivot = (e->clipname == side) != lateral;
+    float from = cw_anim_length(cw_anim_player_get(e->anim, e->clipname));
+    float to = cw_anim_length(cw_anim_player_get(e->anim, gait));
+    float phase = from > 0 ? (float)cw_anim_player_position(e->anim) / from : 0;
+    char_play(e, gait, .09f);
+    cw_anim_player_seek(e->anim, phase * to, false);
+  } else char_play(e, gait, .12f);
+  if (e->anim.id && e != g_pose_e) {
+    float axis = lateral ? -dz : dx;
+    float sign = axis < 0 ? -1 : 1;
+    float turn = cw_atan2(-sign * (lateral ? dx : dz), fabsf(axis));
+    cw_node_set(e->anim, "speed_scale", cw_val_float(e->face * sign * speed / DEFS[e->def].speed));
+    /* The first blended frame still shows the departing pose. Hold its
+     * heading for that tick so the planted foot doesn't swing around. */
+    if (!pivot) e->stride_yaw += (turn - e->stride_yaw) * .38f;
+  }
+}
+
 static void player_update(int pi, const inputs *in) {
-  static const char land[] = "land", shuffle[] = "shuffle", walk[] = "walk", run[] = "run";
   ent *e = &W.p[pi];
   if (!e->used) return;
   apply_invuln(e);
@@ -1180,43 +1227,13 @@ static void player_update(int pi, const inputs *in) {
     if (e->dash) spd *= 1.75f;
     if ((mx > 0.2f && e->face < 0) || (mx < -0.2f && e->face > 0)) e->back_face = 10; /* the stick turned it round: a blow in the next 10 ticks is the backfist */
     else if (e->back_face > 0) e->back_face--;
+    float x0 = e->x, z0 = e->z;
     e->x += mx * spd / TPS, e->z += mz * spd * 0.8f / TPS;
     if (mx > 0.2f) e->face = 1;
     if (mx < -0.2f) e->face = -1;
     bool mv = mx * mx + mz * mz > 0.04f;
     e->st = mv ? S_WALK : S_IDLE;
-    float depth = mz * .8f, distance = sqrtf(mx * mx + depth * depth);
-    /* Tiny inputs already move the root below the gameplay walk
-     * threshold. Animate those steps without changing attack rules. */
-    float speed = spd * distance;
-    if (speed > .025f) {
-      /* Pick the gait from travel speed, including the slower depth axis.
-       * Keep the current gait near the crossover to prevent stick jitter
-       * from continually restarting the blend. All cycles start on the
-       * left heel, so carry the foot phase across a change in cadence. */
-      const char *gait = speed > (e->clipname == run ? 2.10f : 2.45f) ? run :
-                         speed > (e->clipname == shuffle ? 1.15f : .95f) ? walk : shuffle;
-      if (e->anim.id && e != g_pose_e && gait != e->clipname && (e->clipname == walk || e->clipname == run || e->clipname == shuffle)) {
-        float from = cw_anim_length(cw_anim_player_get(e->anim, e->clipname));
-        float to = cw_anim_length(cw_anim_player_get(e->anim, gait));
-        float phase = from > 0 ? (float)cw_anim_player_position(e->anim) / from : 0;
-        char_play(e, gait, .09f);
-        cw_anim_player_seek(e->anim, phase * to, false);
-      } else char_play(e, gait, .12f);
-      if (e->anim.id && e != g_pose_e) {
-        /* A small backward nudge preserves facing. Reverse the shuffle
-         * as well, so the contact foot still moves against the street. */
-        float direction = e->face * mx < -fabsf(depth) ? -1 : 1;
-        cw_node_set(e->anim, "speed_scale", cw_val_float(direction * speed / DEFS[e->def].speed));
-        float turn = -direction * e->face * 1.15f * depth / distance;
-        e->stride_yaw += (turn - e->stride_yaw) * 0.32f;
-      }
-    } else {
-      if (e->clipname != land || cw_anim_player_position(e->anim) >= 16.0f / TPS)
-        char_play(e, idle_clip(e), .12f);
-      e->stride_yaw *= .68f;
-      if (fabsf(e->stride_yaw) < .001f) e->stride_yaw = 0;
-    }
+    player_stride(e, x0, z0);
     if (in->jump) { e->st = S_JUMP, e->vy = 6.8f, e->vx = mx * spd, e->t = 0; char_restart(e, "jump", 0.05f); break; }
     if (in->grab) { /* grab a body in front, or a weapon underfoot */
       int best = -1;
@@ -2364,6 +2381,9 @@ static void hold_in_hand(ent *e, rig *r, int kind) {
   }
 }
 static const float HAND_OFF[3] = { 0, -0.05f, 0.05f };
+/* Render probe for player one, each heel and toe in street space. */
+float g_soles[12];
+
 void char_sync(ent *e) {
   if (!e->root.id) return;
   cw_node3d_set_position(e->root, (t3_vec3){ e->x, e->y, e->z });
@@ -2378,12 +2398,22 @@ void char_sync(ent *e) {
     float bs = 0.75f * BODY_SCALE[e->def] * (1.0f - 0.25f * cw_clampf(e->y, 0, 2) / 2.0f);
     cw_node3d_set_position(r->blob, (t3_vec3){ e->x, 0.03f, e->z });
     /* Separate sole shadows follow the foot roll from heel to toe.
-       The ankle's bind height is 4 cm. Shrink away on the upswing. */
+       Use the same contact points as the exported stride. */
     if (r->contact[0].id) for (int k = 0; k < 2; k++) {
       cw_node n = r->contact[k];
       const char *bone = k ? "FootR" : "FootL";
-      t3_vec3 heel = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -0.04f, -0.056f });
-      t3_vec3 toe = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -0.04f, 0.168f });
+      t3_vec3 heel = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -.044f, -.086f });
+      t3_vec3 toe = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -.044f, .195f });
+      if (e == W.p) {
+        float yaw = ent_yaw(e), c = cw_cos(yaw), s = cw_sin(yaw);
+        for (int j = 0; j < 2; j++) {
+          t3_vec3 p = j ? toe : heel;
+          float *v = g_soles + 6*k + 3*j;
+          v[0] = e->x + c*p.x + s*p.z;
+          v[1] = e->y + p.y;
+          v[2] = e->z - s*p.x + c*p.z;
+        }
+      }
       float a = cw_clampf(0.5f + (heel.y - toe.y) * 3, 0, 1);
       float f = cw_clampf(1 - (e->y + fminf(heel.y, toe.y)) * 5, 0, 1);
       bool show = f > 0.05f && e->st != S_GRABBED && e->st != S_DEAD;

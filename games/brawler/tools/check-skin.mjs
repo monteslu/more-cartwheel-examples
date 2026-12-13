@@ -63,7 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, shuffle: .62, walk: .54, run: .36 };
+const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -149,8 +149,9 @@ for (const name of names.length ? names : ALL) {
             const pivot = m[9] < 0 ? .195 : -.086;
             const yaw = k ? -.072 : .072;
             const scale = Math.hypot(m[0],m[1],m[2]);
-            points[k].push([m[12] - .044*m[4] + pivot*(m[8] - scale*Math.sin(yaw)),
-              m[14] - .044*m[6] + pivot*(m[10] - scale*Math.cos(yaw)) + phase*len*speed[name]]);
+            const travel = phase*len*speed[name], sideways = an.name === 'sidestep';
+            points[k].push([m[12] - .044*m[4] + pivot*(m[8] - scale*Math.sin(yaw)) + (sideways ? travel : 0),
+              m[14] - .044*m[6] + pivot*(m[10] - scale*Math.cos(yaw)) + (sideways ? 0 : travel)]);
           }
         }
         if (f % 8) continue;

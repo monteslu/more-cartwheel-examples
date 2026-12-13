@@ -300,6 +300,7 @@ const walkPose = (t, period, run) => {
     UpperArmR: { r: [-S(ph) * (run ? 0.85 : 0.5) + (run ? -0.3 : 0), 0, run ? -0.2 : -0.14] }, LowerArmR: { r: [-(run ? 1.7 : 0.35) - Math.max(0, S(ph)) * 0.4, 0, 0] },
   });
 };
+clip('sidestep', 1, true, t => walkPose(t, 1, false), ['rook','mika','jet','dolly']);
 clip('shuffle', 1, true, t => walkPose(t, 1, false), ['rook','mika','jet','dolly']);
 clip('walk', 1, true, (t) => {
   const p = walkPose(t, 1, false);
@@ -1888,6 +1889,7 @@ function faceHands(name, u, hero) {
 // The travel distance of a planted foot fixes the duration of one
 // stride at full stick. Other clips keep the gameplay event timings.
 const stride = {
+  sidestep: { step: .20, contact: .30, lift: .105 },
   shuffle: { step: .144, contact: .62, lift: .048 },
   walk: { step: .358, contact: .54, lift: .077 },
   run: { step: .406, contact: .36, lift: .215 },
@@ -1930,11 +1932,18 @@ function legTo(sp, p, side, s, z, lift, toe, spread, yaw, highKick = false) {
 function travelPose(sp, p, u, gait) {
   const { step, contact, lift } = stride[gait];
   const run = gait === 'run', shuffle = gait === 'shuffle';
+  const lateral = gait === 'sidestep';
   // Settle onto the loaded foot, then extend through push-off.
   // The walk has a brief double support, the run a flight phase.
   const dy = shuffle ? -styles[sp.name][0]-.009*C(4*PI*u) : run ? -.118-.035*C(4*PI*(u-.115)) : -.084-.021*C(4*PI*(u-.025));
   const load = S(2*PI*(u + (run ? .078 : 0)));
   p.Hips = {p:[(run ? .022 : .034)*load,dy,0],r:[0,shuffle ? -.046 : -.115*C(2*PI*u),.037*load]};
+  if (lateral) {
+    // Drive from the trailing leg, keeping the shoulders in guard.
+    // The forward stagger leaves room for both knees on the catch.
+    const load = C(2*PI*(u-.15));
+    p.Hips = {p:[.028*load,-.143-.025*C(4*PI*(u-.13)),0],r:[0,-.045,.044*load]};
+  }
   for (const [side,s] of [['L',1],['R',-1]]) {
     const f = (u+(s < 0 ? .5 : 0))%1;
     let z, toe, height;
@@ -1950,6 +1959,12 @@ function travelPose(sp, p, u, gait) {
       z = step*(2*ss(0,1,q)-1) - 2*step*(1-contact)/contact*q*(1-q)*(1-2*q);
       toe = .39 + (run ? .49 : .11)*S(PI*q) - .545*ss(.28,.88,q);
       height = lift*S(PI*q)*(1+.24*C(PI*q))*(run ? .72 : .84);
+    }
+    if (lateral) {
+      // In this cycle the travel axis is the character's local X.
+      // Keep both soles level through the lateral push and landing.
+      legTo(sp,p,side,s,s*.174,height,.23*S(PI*ss(contact,1,f)),.16+s*z,s*.072);
+      continue;
     }
     // Rotating the sole around the ankle would drag its contact patch.
     // Offset the ankle along the turned-out shoe about heel, then toe.
@@ -2060,7 +2075,7 @@ function fighterPose(sp, clip, t, pose) {
     if (Math.abs(pose['Fing'+sd+'1'].r[2]) === FIST[0])
       pose['Thumb'+sd] = foldedThumb(s);
   }
-  const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle';
+  const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
   const walk = shuffle || name === 'walk', run = name === 'run';
   const [drop,lead,trail,reach,lean,turn] = styles[sp.name];
   const u = t/clip.len, w = 2*PI*u;

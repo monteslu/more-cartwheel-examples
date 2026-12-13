@@ -560,6 +560,8 @@ static void init(void *user) {
   cw_debug_i32("game.weapon", &d_weapon);       /* player 1's weapon (0 none, 1 bat, 2 pipe, 3 knife) */
   cw_debug_i32("game.rigs", &d_rigs);           /* live characters with a valid rig node (a new game from the title must keep them) */
   cw_debug_field("game.hp", d_hp, CW_DBG_F32, MAXP);
+  extern float g_soles[12];
+  cw_debug_field("game.soles", g_soles, CW_DBG_F32, 12);
   cw_debug_field("game.px", d_px, CW_DBG_F32, MAXP);
   cw_debug_field("game.py", d_py, CW_DBG_I32, MAXP);
   cw_debug_i32("game.air_max", &d_air_max);
