@@ -53,6 +53,12 @@ for (const [dir, names] of Object.entries(rosters)) for (const name of names) {
   for (const node of gltf.nodes) {
     if (node.mesh == null) continue
     const bones = gltf.skins[node.skin].joints
+    // The outer chains of Mara's open coat never cross the body's midline.
+    // A wrapped angle can pin the narrow trim to the opposite hip.
+    const hemSide = name === 'mara' && bones.map(id => {
+      const joint = gltf.nodes[id].name
+      return /^Skirt0_/.test(joint) ? -1 : /^Skirt4_/.test(joint) ? 1 : 0
+    })
     assert.equal(gltf.accessors[gltf.skins[node.skin].inverseBindMatrices].count, bones.length)
     for (const { attributes: a } of gltf.meshes[node.mesh].primitives) {
       const p = data(a.POSITION, 5126, 3)
@@ -65,6 +71,9 @@ for (const [dir, names] of Object.entries(rosters)) for (const name of names) {
         let sum = 0, active = 0
         for (let k = i; k < i + 4; k++) {
           assert.ok(j[k] < bones.length && w[k] >= 0 && w[k] <= 1, name)
+          if (hemSide && w[k] > .01 && hemSide[j[k]]) {
+            assert.ok(p[i / 4 * 3] * hemSide[j[k]] > 0, 'coat edge weighted to the opposite hip')
+          }
           sum += w[k]
           if (w[k] > 0.01) active++
         }

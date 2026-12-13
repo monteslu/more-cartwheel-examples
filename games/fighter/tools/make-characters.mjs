@@ -484,7 +484,8 @@ function build(sp) {
       if (kind === 'tailcoat') { m.loft('outer', rr, { n: 12, arc: [BACK + 0.06, BACK + 1.6], weights: (k, P) => tailW(P), tile: 0.5 }); m.loft('outer', rr, { n: 12, arc: [BACK - 1.6, BACK - 0.06], weights: (k, P) => tailW(P), tile: 0.5 }); }
       else if (sp.lod) { m.loft('outer', rr, { n: 18, arc: [FRONT + open + 0.15, FRONT + PI - 0.03], weights: (k, P) => tailW(P), tile: 0.5 }); m.loft('outer', rr, { n: 18, arc: [FRONT + PI + 0.03, FRONT + 2 * PI - open - 0.15], weights: (k, P) => tailW(P), tile: 0.5 }); }
       else { // the skirt on its chains: roots 6 cm above the hip joints and 3 cm out from the cloth (clear of the thighs' reach), joints down the cloth to the hem
-        const aS = FRONT + open + 0.15, aE = FRONT + 2 * PI - open - 0.15, NC = SKIRT_CHAINS, NB = SKIRT_BONES;
+        // Cut the riding coat back to the hip seams so a lifted thigh clears the braid.
+        const aS = PI + .09, aE = 2 * PI - .09, NC = SKIRT_CHAINS, NB = SKIRT_BONES;
         const yR = Math.min(waist - 0.02, yHip + 0.06), ringOf = (y) => rr.reduce((b, r) => (Math.abs(r.c[1] - y) < Math.abs(b.c[1] - y) ? r : b));
         const on = (r, a, out) => { const e = r.e ?? 2, mm = r.mod ? r.mod(a) : 1, sx = Math.sign(Math.cos(a)) * Math.pow(Math.abs(Math.cos(a)), 2 / e), sz = Math.sign(Math.sin(a)) * Math.pow(Math.abs(Math.sin(a)), 2 / e);
           return [r.c[0] + (r.ru * mm + out) * sx, r.c[1], r.c[2] + (r.rv * mm + out) * sz]; };
@@ -498,7 +499,8 @@ function build(sp) {
         }
         SKIRT_AT.set(sp.name, at);
         const skirtW = (P, a) => { // across between the two nearest chains by angle, down along the bone the vertex lies on
-          let s = (((a - aS) % (2 * PI)) + 2 * PI) % (2 * PI); s = Math.min(NC - 1, Math.max(0, (s / (aE - aS)) * (NC - 1)));
+          // The braid extends past each open edge. Clamp it to the adjacent chain.
+          const s = Math.min(NC - 1, Math.max(0, (a - aS) / (aE - aS) * (NC - 1)));
           const i = Math.min(NC - 2, Math.floor(s)), u = s - i;
           const v = Math.min(NB - 1e-4, ((yR - P[1]) / (yR - yb)) * NB);
           let down; // [bone index (-1: the hips), weight]
@@ -515,8 +517,8 @@ function build(sp) {
         }
         const hem = rr.slice(-2).map(r=>({...r,ru:r.ru+.005,rv:r.rv+.005}));
         m.loft('band',hem,{n:36,arc:[aS,aE],weights:(k,p,a)=>skirtW(p,a),tile:.2});
-        m.loft('outer', rr, { n: 18, arc: [FRONT + open + 0.15, FRONT + PI - 0.03], weights: (k, P, a) => skirtW(P, a), tile: 0.5 });
-        m.loft('outer', rr, { n: 18, arc: [FRONT + PI + 0.03, FRONT + 2 * PI - open - 0.15], weights: (k, P, a) => skirtW(P, a), tile: 0.5 });
+        m.loft('outer', rr, { n: 18, arc: [aS, FRONT + PI - 0.03], weights: (k, P, a) => skirtW(P, a), tile: 0.5 });
+        m.loft('outer', rr, { n: 18, arc: [FRONT + PI + 0.03, aE], weights: (k, P, a) => skirtW(P, a), tile: 0.5 });
       }
     }
   }
