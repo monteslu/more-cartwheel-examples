@@ -73,6 +73,7 @@ int ft_advantage(const ft_move *m, bool blocked);
  * until held FT_DRIFT_JUMP (up: then that jump) or FT_DRIFT_CROUCH (down: then a crouch) frames. Presses are
  * buffered FT_BUFFER frames, so one made during recovery comes out on the first free frame. */
 #define FT_PREJUMP 4
+#define FT_PUSH_GAP 560 /* minimum separation of grounded fighters, mm */
 #define FT_DASH_TRAVEL 12
 #define FT_DASH_F 18
 #define FT_DASH_B 22

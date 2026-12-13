@@ -77,6 +77,11 @@ struct fighter_model {
   t3_object *root, *bones[JN], *fing[2][NFING], *jaw_bone, *eye[2], *face_mesh;
   t3_mesh *contact[3];
   float walk, stride[2], lift[2];
+  float ankle_z[2], start_z[2];
+  int settling;
+  int step_origin, last_x, step_tick;
+  bool walking;
+  float dash_span, dash_offset, dash_weight;
   float jaw, xw[XN], showcase; /* expression now: jaw open, morph weights */
   t3_vec3 look;
   bool look_valid;
@@ -322,7 +327,7 @@ void model_park(fighter_model *m) { if (m) { cw_node3d_set_position(m->node, (t3
 void model_set_showcase(fighter_model *m, float turn) { if (m) m->showcase = turn; }
 void model_look_at(fighter_model *m, t3_vec3 p) { if (m) { m->look = p; m->look_valid = true; } }
 t3_vec3 model_joint(fighter_model *m, int j) {
-  static const int MAP[] = { [J_HEAD] = HEAD, [J_HAND_F] = HAND_R, [J_HAND_B] = HAND_L, [J_FOOT_F] = FOO_R, [J_CHEST] = CHEST, [J_HIPS] = HIPS };
+  static const int MAP[] = { [J_HEAD] = HEAD, [J_HAND_F] = HAND_R, [J_HAND_B] = HAND_L, [J_FOOT_F] = FOO_R, [J_FOOT_B] = FOO_L, [J_CHEST] = CHEST, [J_HIPS] = HIPS };
   const t3_mat4 *w = &m->bones[MAP[j]]->matrix_world;
   return (t3_vec3){ w->e[12], w->e[13], w->e[14] };
 }
@@ -773,6 +778,51 @@ static void recover(pose *p, const pose *guard, const spec *s, int nr, int state
   if (rising) blend(p, p, guard, sm(13, 20, t));
 }
 
+/* Track the translation the sim actually allowed. Tick zero can be
+ * skipped when several fixed updates precede a draw. Keep the pose
+ * stable when a second draw or hitstop repeats the same tick. */
+static void step_motion(fighter_model *m, const ft_game *g, int who) {
+  const ft_fighter *f = &g->f[who], *other = &g->f[1-who];
+  const ft_def *d = &g->roster->d[f->def];
+  bool start = !m->inited || m->last_state != f->state || f->t < m->step_tick;
+  bool walk = f->state == S_WALKF || f->state == S_WALKB;
+  if (start) {
+    m->step_origin = m->inited ? m->last_x : f->x;
+    if (m->inited) memcpy(m->start_z, m->ankle_z, sizeof m->start_z);
+    else for (int i = 0; i < 2; i++) m->start_z[i] = (i == (f->facing > 0) ? .17f : -.17f)*m->sp->scale;
+  }
+  if (start || f->t != m->step_tick)
+    m->walking = walk && m->inited && (f->x - m->last_x) * f->facing * (f->state == S_WALKF ? 1 : -1) > 0;
+  if (!m->inited) m->walk = 0;
+  if (!m->walking && m->walk == 1 && (walk || f->state == S_IDLE)) {
+    if (start || m->step_tick != f->t) m->settling++;
+  } else m->settling = 0;
+  m->last_x = f->x;
+  m->step_tick = f->t;
+  if (f->state != S_DASHF && f->state != S_DASHB) return;
+
+  bool forward = f->state == S_DASHF;
+  int sign = forward ? f->facing : -f->facing;
+  int speed = forward ? d->dash : d->dash_back;
+  int full = ft_dash_distance(speed, FT_DASH_TRAVEL);
+  int done = ft_dash_distance(speed, f->t);
+  if (start && !m->inited) m->step_origin = f->x - sign*done;
+  int travelled = sign * (f->x - m->step_origin);
+  int left = full - done, room = FT_WALL - sign*f->x;
+  /* Until touchdown, predict the landing against a stationary body.
+   * The push boxes share the overlap until the far fighter hits the
+   * wall. Re-evaluate as the opponent moves or leaves the ground. */
+  int gap = sign * (other->x - f->x);
+  if (gap > 0 && !other->y && other->state != S_KD) {
+    room -= FT_PUSH_GAP;
+    if (gap < left + FT_PUSH_GAP) left = (left + gap - FT_PUSH_GAP)/2;
+  }
+  int target = travelled + CW_MAX(0, CW_MIN(room, left));
+  if (start || f->t <= 9) m->dash_span = cw_clampf(target, 0, full);
+  m->dash_offset = travelled;
+  m->dash_weight = sm(0, .64f*full, m->dash_span);
+}
+
 static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   const ft_fighter *f = &g->f[who];
   const spec *s = m->sp;
@@ -811,19 +861,34 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
      * at the fighter's speed, the other lifts and passes it in an arc. */
     bool forward = f->state == S_WALKF;
     float length = 0.32f * s->scale;
-    float phase = (float)f->t * (forward ? d->walk : d->back) / (1000 * length);
+    if (!m->walking) break;
+    /* Start halfway into the cycle so the planted leg can push off
+     * from guard without having to reach a whole step behind the hip. */
+    float distance = abs(f->x-m->step_origin)*.001f;
+    float phase = .5f + distance / length;
     int step = (int)phase;
     float t01 = phase - step, arc = cw_sin(3.14159265f * t01);
-    out->off[1] = base.off[1] - .032f + .026f * arc;
+    /* Lower the hips on the first push to keep the rear heel within
+     * reach until the front foot has taken the weight. */
+    float push = forward ? 1-sm(.9f,1.42f,phase) : 0;
+    out->off[1] = base.off[1] - .032f + .026f * arc - .064f*push;
     float twist = (step & 1 ? -.12f : .12f) * arc * (nr ? 1 : -1);
     out->r[CHEST][1] += twist;
     out->r[HEAD][1] -= twist;
     for (int i = 0; i < 2; i++) {
       bool lead = i == nr;
       bool swing = (step & 1) ? lead != forward : lead == forward;
-      float z = (swing ? sm(0, 1, t01) : 1 - t01) - 0.5f;
-      m->stride[i] = (lead ? 0.17f : -0.17f) * s->scale + (forward ? z : -z) * length;
-      m->lift[i] = swing ? 0.095f * arc * arc : 0;
+      /* The first swing of either leg starts where that shoe was
+       * standing. Later swings span two steps in stage space. */
+      float sign = forward ? 1 : -1;
+      float center = (lead ? .17f : -.17f)*s->scale;
+      float goal = center + sign*(step + (swing ? 1 : 0))*length;
+      float from = step < 2 ? m->start_z[i] : goal - sign*2*length;
+      float u = step ? t01 : 2*t01-1;
+      float at = swing ? from + (goal-from)*sm(.08f,.92f,u) : step ? goal : from;
+      m->stride[i] = at - sign*distance;
+      float lift = cw_sin(3.14159265f*u);
+      m->lift[i] = swing ? (step ? .095f : .064f)*lift*lift : 0;
     }
     break;
   }
@@ -865,12 +930,12 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
      * going out. Let the chest lead and the hips sink on the catch. */
     bool forward = f->state == S_DASHF;
     float frame = f->t, end = forward ? FT_DASH_F : FT_DASH_B;
-    float drive = sm(0,4,frame) * (1-sm(7,14,frame));
+    float drive = sm(0,4,frame) * (1-sm(7,14,frame)) * (.23f+.77f*m->dash_weight);
     float load = sm(0,2,frame) * (1-sm(2,6,frame));
     float catch = sm(7,11,frame) * (1-sm(11,end,frame));
     float twist = (nr ? 1 : -1) * (forward ? 1 : -1) * (.21f*drive-.13f*catch);
     float lean = (forward ? .34f : -.28f)*drive + .13f*load + .09f*catch;
-    out->off[1] -= .105f*load + .126f*catch + .026f*drive;
+    out->off[1] -= (.105f*load + .126f*catch)*(.44f+.56f*m->dash_weight) + .026f*drive;
     out->off[2] += (forward ? 1 : -1)*(.065f*drive-.028f*catch);
     out->r[SPINE][0] += lean;
     out->r[CHEST][1] += twist;
@@ -1120,7 +1185,7 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
  * eased rotations in model space, before the root's yaw. Preserve the authored
  * horizontal ankle position where reachable. During a kick only the support
  * leg plants. Offsets on the hips and the contact frames in the sim stay put. */
-static void plant_feet(fighter_model *m, float elevation, bool dance, int support, const ft_fighter *f, const ft_def *d) {
+static void plant_feet(fighter_model *m, float elevation, bool dance, int support, const ft_fighter *f) {
   t3_object *hips = m->bones[HIPS];
   float upright = 1 - sm(0.03f, 0.36f, fabsf(m->tilt));
   float air = sm(0, 1.65f, elevation);
@@ -1137,8 +1202,22 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
     /* The sole in make-characters is 4 mm below the rest plane. */
     float sole = 0.07f * sc + 0.004f, drop = hip.y + elevation - sole;
     float clearance = drop + reach.y;
-    drop -= m->lift[i] * m->walk;
-    reach.z += (m->stride[i] - reach.z) * m->walk;
+    /* Absorb the last few centimetres of hip travel on recovery and
+     * let Tempo rock over his feet without carrying them along. */
+    if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB)
+      reach.z -= cw_clampf(hip.z, -.05f, .05f);
+    float weight = m->walk;
+    if (m->settling) {
+      /* Finish the raised foot first. Recover the other with a short
+       * step instead of dragging both soles into guard together. */
+      int delay = (i == (m->lift[1] > m->lift[0])) ? 0 : 5;
+      float u = sm(delay, delay+5, m->settling);
+      float shift = fabsf(m->stride[i] - hip.z - reach.z);
+      drop -= weight * .065f*sm(.005f,.08f,shift)*4*u*(1-u);
+      weight *= 1-u;
+    }
+    drop -= m->lift[i] * weight;
+    reach.z += (m->stride[i] - hip.z - reach.z) * weight;
     float plant = dance ? 0 : upright * (1 - sm(0.035f, 0.145f, clearance)) * (1 - sm(0, 0.08f, elevation));
     float shoe_pitch = 0;
     if (f->state == S_DASHF || f->state == S_DASHB) {
@@ -1147,11 +1226,14 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
        * the ground briefly, with the landing foot reaching first. */
       bool forward = f->state == S_DASHF, lead = i == (f->facing > 0);
       bool first = lead == forward;
-      int speed = forward ? d->dash : d->dash_back;
       float u = sm(first ? 0 : 3, first ? 9 : 14, f->t);
-      float travel = ft_dash_distance(speed, FT_DASH_TRAVEL)*u - ft_dash_distance(speed, f->t);
-      reach.z += (forward ? .001f : -.001f)*travel - m->root_off[2];
-      float arc = 4*u*(1-u);
+      /* Release the first foot back to guard after the second one
+       * lands if the opponent changed the final approach. */
+      float target = first ? m->dash_span : m->dash_span + (m->dash_offset-m->dash_span)*sm(9,14,f->t);
+      float travel = (target*u - m->dash_offset)*(1-sm(14,forward ? FT_DASH_F : FT_DASH_B,f->t));
+      reach.z += (m->start_z[i]-reach.z)*(1-u);
+      reach.z += (forward ? .001f : -.001f)*travel - hip.z;
+      float arc = 4*u*(1-u)*m->dash_weight;
       drop -= (first ? .125f : .165f)*sc*arc;
       /* The rear shoe trails toe down. Flex the front ankle to meet
        * the mat heel first. Both return flat as the lift runs out. */
@@ -1190,6 +1272,7 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
       reach = t3_vec3_add(t3_vec3_apply_quat(shin->position, upper), t3_vec3_apply_quat(foot->position, lower));
     }
     t3_vec3 ankle = t3_vec3_add(hip, reach);
+    m->ankle_z[i] = ankle.z;
     float h = sm(0, 0.31f, ankle.y + elevation - sole);
     contact_place(m->contact[i], (t3_vec3){ ankle.x, 0.004f - elevation, ankle.z + 0.07f },
                   0.17f + h * 0.12f, 0.35f + h * 0.09f, 0.111f * (1 - h));
@@ -1200,6 +1283,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   if (!m) return;
   const ft_fighter *f = &g->f[who];
   pose p;
+  step_motion(m, g, who);
   pose_for(m, g, who, &p);
   if (m->showcase > 0 && (f->state == S_IDLE || f->state == S_INTRO)) { /* portraits: fists at chest height, the face clear of them */
     int nr = f->facing > 0;
@@ -1256,9 +1340,9 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   for (int j = 0; j < JN; j++) for (int c = 0; c < 3; c++) m->cur[j][c] += (p.r[j][c] - m->cur[j][c]) * k;
   for (int c = 0; c < 3; c++) m->root_off[c] += (p.off[c] - m->root_off[c]) * k;
   for (int h = 0; h < 2; h++) { float kf = m->inited ? 1.0f - cw_exp(-dt * 30.0f) : 1.0f; m->fist[h] += (p.fist[h] - m->fist[h]) * kf; m->claw[h] += (p.claw[h] - m->claw[h]) * kf; }
-  float walking = f->state == S_WALKF || f->state == S_WALKB;
-  if (f->state == S_DASHF || f->state == S_DASHB) m->walk = 0;
-  else m->walk += (walking - m->walk) * k;
+  if (f->state == S_DASHF || f->state == S_DASHB || m->settling >= 10) m->walk = 0;
+  else if (m->walking) m->walk = 1;
+  else if (!m->settling) m->walk *= 1-k;
   m->yaw = p.yaw;
   m->tilt += (p.tilt - m->tilt) * k;
   bool first = !m->inited;
@@ -1297,7 +1381,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   quat_euler(yaw, &yq);
   t3_vec3 pos = { (float)f->x / 1000.0f, (float)f->y / 1000.0f, 0 };
   bool kick = f->state == S_ATTACK && (f->mv == M_5K || f->mv == M_8K);
-  plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1, f, &g->roster->d[f->def]);
+  plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1, f);
   cw_node3d_set_quaternion(m->node, yq);
   cw_node3d_set_position(m->node, pos);
   /* the belly: a hit jolts it away from the attacker, then it follows the pose (hair and coat: model_springs) */

@@ -81,6 +81,9 @@ static struct {
   int32_t d_slow, d_tense;
   int no_slowmo; /* FIGHTER_NO_SLOWMO (test builds): the knockout at full speed, as before (the slow-motion gate's control) */
   float d_cam[3], d_spring;
+#ifdef FIGHTER_SCRIPTED
+  float d_feet[4];
+#endif
 } G;
 
 static save_t *SAVE;
@@ -1398,6 +1401,16 @@ static void draw_result(float W, float H, float s) {
 
 static void render(void *u, double alpha) {
   (void)u; (void)alpha;
+#ifdef FIGHTER_SCRIPTED
+  if (G.state == GS_MATCH && G.mdl[0]) {
+    /* Read the drawn ankles after world transforms, in stage metres. */
+    for (int i = 0; i < 2; i++) {
+      t3_vec3 foot = model_joint(G.mdl[0], i ? J_FOOT_B : J_FOOT_F);
+      G.d_feet[2*i] = foot.x;
+      G.d_feet[2*i+1] = foot.y;
+    }
+  }
+#endif
   cw_r2d_begin(&(cw_r2d_pass_desc){ .clear = false });
   cw_vec2 cs = cw_r2d_canvas_size();
   float W = cs.x, H = cs.y, s = H / 540.0f;
@@ -1636,6 +1649,9 @@ static void init_rest(void) {
   cw_debug_field("sim.hp", G.d_hp, CW_DBG_I32, 2); cw_debug_field("sim.meter", G.d_meter, CW_DBG_I32, 2); cw_debug_field("sim.wins", G.d_wins, CW_DBG_I32, 2);
   cw_debug_field("sim.pos", G.d_pos, CW_DBG_I32, 4); cw_debug_field("sim.fstate", G.d_fstate, CW_DBG_I32, 2); cw_debug_field("sim.def", G.d_def, CW_DBG_I32, 2);
   cw_debug_i32("seat.wait", &G.wait_t); cw_debug_field("seat.cpu", G.cpu_seat, CW_DBG_I32, 2); /* the select screen's wait for a seat, the seats the computer plays */
+#ifdef FIGHTER_SCRIPTED
+  cw_debug_f32_array("fighter.feet", G.d_feet, 4);
+#endif
   cw_debug_field("sim.guard", G.d_guard, CW_DBG_I32, 2); cw_debug_field("sim.stats", G.d_stats, CW_DBG_I32, 6);
   cw_debug_field("ctl.p1", G.d_ctl, CW_DBG_I32, 10);
   cw_debug_u32("sim.hash", &G.d_hash); cw_debug_i32("sim.combo", &G.d_combo); cw_debug_i32("sim.adv", &G.d_adv); cw_debug_i32("ticks", &G.d_tick);

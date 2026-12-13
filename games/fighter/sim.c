@@ -984,7 +984,7 @@ void ft_step(ft_game *g, const ft_input in_[2]) {
   {
     ft_fighter *a = &g->f[0], *b = &g->f[1];
     bool ga = a->y <= 0 && a->state != S_KD, gb = b->y <= 0 && b->state != S_KD;
-    int min = 560;
+    int min = FT_PUSH_GAP;
     if (ga && gb && iabs(a->x - b->x) < min) {
       int dx = (min - iabs(a->x - b->x));
       int s = a->x <= b->x ? 1 : -1; /* a is left of b */
