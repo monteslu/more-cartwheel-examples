@@ -438,8 +438,8 @@ static void wall_lamps(float half, float y, float every, float offset, float ene
     if (!(walls_mask & (1 << w))) continue;
     wall_frame f = wall_of(w, half);
     for (float s = -half + offset; s < half - 0.5f; s += every) {
-      /* In the foundry each fitting sits on a 32 cm pilaster. */
-      float back = A.id == 0 ? .32f : 0;
+      /* In the foundry and on the terraces each fitting sits on a 32 cm pilaster. */
+      float back = (A.id == 0 || A.id == 2) ? .32f : 0;
       on_wall(&f, s, back, y, 0.6f, 0.26f, 0.22f, K_METAL);
       on_wall(&f, s, back + .22f, y + 0.04f, 0.5f, 0.12f, 0.04f, K_LAMP);
       on_wall(&f, s, back, y - 0.04f, 0.5f, 0.04f, 0.3f, K_LAMP);
@@ -1616,11 +1616,132 @@ static void terrace_station(int sx, int sz) {
   }
 }
 
+/* The pump house has twin extractor fans in the service bays. View them
+ * from the deck below. Put the bevel and hub in the same
+ * static steel batch as the window dividers. */
+static int extractor_point(const wall_frame *f, float s, float angle, float radius, float depth, float light) {
+  float sn, cs;
+  cw_sincos(angle,&sn,&cs);
+  float u = sn*radius, v = cs*radius;
+  t3_vec3 p = v3(f->cx + f->tx*(s+u) + f->nx*depth, 7.5f+v, f->cz + f->tz*(s+u) + f->nz*depth);
+  int i = mb_vert(&MB[K_GIRDER],p,v3(f->nx,0,f->nz),.5f+u*.43f,.5f+v*.43f);
+  mb_color(&MB[K_GIRDER],i,light*.85f,light*.94f,light);
+  return i;
+}
+
+static void extractor(const wall_frame *f, float s) {
+  mesh_build *b = &MB[K_GIRDER];
+  int hub = extractor_point(f,s,0,0,.27f,1.35f);
+  for (int i=0; i<=24; i++) {
+    float a = i*.26179939f;
+    int k = extractor_point(f,s,a,.82f,.12f,.29f);
+    extractor_point(f,s,a,.76f,.24f,1.6f);
+    extractor_point(f,s,a,.695f,.23f,.88f);
+    extractor_point(f,s,a,.165f,.20f,.62f);
+    if (i) {
+      mb_tri(b,k-4,k,k+1); mb_tri(b,k-4,k+1,k-3);
+      mb_tri(b,k-3,k+1,k+2); mb_tri(b,k-3,k+2,k-2);
+      mb_tri(b,hub,k-1,k+3);
+    }
+  }
+}
+
+/* One shared rotor mesh. Eight blades at 9 or 10 rpm pass a point at
+ * most 1.34 times per second. The clock stops when the match pauses. */
+enum { EXTRACTORS = 16, ROTOR_VERTS = 8*4 };
+static struct {
+  t3_vec3 center, tangent;
+  float u[ROTOR_VERTS], v[ROTOR_VERTS];
+} rotor[EXTRACTORS];
+
+void arena_vent_motion(int ticks) {
+  t3_attribute *pos = A.rotor_positions;
+  if (!pos) return;
+  float *p = pos->array;
+  for (int i=0; i<EXTRACTORS; i++) {
+    int period = i%2 ? 400 : 360;
+    float sn, cs;
+    cw_sincos((ticks%period)*(6.2831853f/period),&sn,&cs);
+    for (int j=0; j<ROTOR_VERTS; j++,p+=3) {
+      float u = rotor[i].u[j]*cs + rotor[i].v[j]*sn;
+      float v = rotor[i].v[j]*cs - rotor[i].u[j]*sn;
+      if (rotor[i].tangent.x) p[0] = rotor[i].center.x + u*rotor[i].tangent.x;
+      else p[2] = rotor[i].center.z + u*rotor[i].tangent.z;
+      p[1] = rotor[i].center.y + v;
+    }
+  }
+  pos->version++;
+}
+
+static void terrace_rotors(t3_material *m) {
+  mesh_build blades = {0};
+  for (int i=0; i<EXTRACTORS; i++) {
+    t3_vec3 t = rotor[i].tangent, n = v3(t.z,0,-t.x);
+    for (int j=0; j<ROTOR_VERTS; j++) {
+      static const float angle[] = {0,.28f,.76f,.52f}, radius[] = {.14f,.67f,.61f,.14f};
+      static const float depth[] = {.166f,.135f,.19f,.186f}, shade[] = {.63f,.75f,1.9f,1.22f};
+      int q = j%4;
+      float sn, cs;
+      cw_sincos((j/4)*.78539816f + angle[q] + i*.37f,&sn,&cs);
+      float u = rotor[i].u[j] = sn*radius[q], v = rotor[i].v[j] = cs*radius[q];
+      t3_vec3 p = v3add(rotor[i].center,v3add(v3scale(t,u),v3scale(n,depth[q])));
+      p.y += v;
+      int k = mb_vert(&blades,p,n,.5f+u*.43f,.5f+v*.43f);
+      mb_color(&blades,k,shade[q]*.85f,shade[q]*.94f,shade[q]);
+      if (q==3) mb_quad(&blades,k-3,k-2,k-1,k);
+    }
+  }
+  t3_geometry *g = mb_finish(&blades);
+  A.rotor_positions = g->attributes[T3_ATTR_POSITION];
+  A.rotor_positions->usage = T3_DYNAMIC_DRAW;
+  t3_mesh *mesh = t3_mesh_new(g,m);
+  mesh->base.receive_shadow = true;
+  cw_node node = cw_node_new("MeshInstance3D","Ventilation");
+  cw_node_add_child(A.root,node);
+  cw_mesh3d_set_procedural(node,mesh);
+  t3_release(mesh);
+  t3_release(g);
+}
+
+static void terrace_windows(float half) {
+  for (int w=0; w<4; w++) {
+    wall_frame f = wall_of(w,half);
+    for (int bay=0; bay<6; bay++) {
+      float c = -half + 8*(bay+1);
+      bool vent = (bay+w)%3==0;
+      on_wall(&f,c,-.01f,6.48f,6.50f,2.04f,.09f,K_METAL);
+      on_wall(&f,c,.06f,6.6f,6.2f,1.8f,.045f,vent ? K_GRATE : K_WINDOW);
+      on_wall(&f,c,-.01f,6.39f,6.65f,.105f,.27f,K_GIRDER);
+      on_wall(&f,c,-.01f,8.49f,6.66f,.105f,.34f,K_METAL);
+      if (vent) {
+        for (int side=-1; side<=1; side+=2) {
+          float s = c+side*.95f;
+          int index = w*4 + (bay/3)*2 + (side>0);
+          rotor[index].center = v3(f.cx+f.tx*s,7.5f,f.cz+f.tz*s);
+          rotor[index].tangent = v3(roundf(f.tx),0,roundf(f.tz));
+          extractor(&f,s);
+          for (int j=0;j<7;j++)
+            on_wall(&f,c+side*2.52f,.096f,6.74f+.231f*j,1.01f,.108f,.117f,K_GIRDER);
+        }
+      } else {
+        /* High transom with a different shade depth on each run. */
+        on_wall(&f,c,.075f,7.98f,6.21f,.081f,.081f,K_METAL);
+        float drop = .12f*((bay*3+w)%4);
+        if (drop>0) on_wall(&f,c,.11f,8.4f-drop,6.20f,drop,.063f,K_GIRDER);
+      }
+      for (int side=-1; side<=1; side+=2)
+        on_wall(&f,c+side*1.93f,.064f,6.53f,.116f,1.94f,.17f,K_METAL);
+      on_wall(&f,c,.069f,6.52f,.125f,1.96f,.178f,K_METAL);
+    }
+  }
+}
+
 static void dress_terraces(const palette *p) {
   const float H = 26;
   shell_walls(H, 10, K_WALL, K_FLOOR, p->trim);
-  wall_style st = { .y0 = A.top, .skirt = K_TRIM, .clad_hi = 5.9f, .pilaster_every = 8, .win_lo = 6.6f, .win_hi = 8.4f, .cornice = K_METAL };
+  wall_style st = { .y0 = A.top, .skirt = K_TRIM, .clad_hi = 5.9f, .pilaster_every = 8, .cornice = K_METAL };
   wall_dress(H, 10, &st);
+  terrace_windows(H);
   pipe_runs(H, 9.0f, 0xF);
   wall_lamps(H, 6.0f, 8, 4, 26, 10, 0xF);
   floodlight(0, 8.4f, -H + 0.2f, 3.14159265f, p->accent, 130);
@@ -2101,6 +2222,7 @@ static void ab_mesh(int k) {
   }
   if (k==K_CRATE && A.id==ARENA_BATTLE && bg_have && tune("skyline",1)>.5f)
     field_sails(m);
+  if (k == K_GIRDER && A.id == 2) terrace_rotors(m);
   ab_sectors(b, m);
   t3_release(m);
 }

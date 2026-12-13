@@ -3499,6 +3499,7 @@ static void battle_script(void) { /* ARENA_BATTLE_AT: commands on match ticks */
 
 static void sync_nodes(void) {
   if (A.id == ARENA_SKYVAULT) arena_cable_motion(G.ticks);
+  if (A.id == 2) arena_vent_motion(G.ticks);
   if (A.id == ARENA_BATTLE) arena_mill_motion(G.ticks);
 #ifdef ARENA_AUTOPILOT
   { /* the bench crowd: the players stand at a spawn point each, looking at the middle of the others */

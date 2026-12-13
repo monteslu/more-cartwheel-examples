@@ -228,6 +228,7 @@ typedef struct arena {
   t3_vec3 bounds_min, bounds_max;
   float kill_y;
   cw_node sails;
+  t3_attribute *rotor_positions; /* owned by the Terraces mesh */
   t3_vec3 mill_hub;
   t3_quat mill_yaw;
   cw_node cabins[2];      /* cable pivots on the two Skyvault lines */
@@ -263,6 +264,7 @@ bool tex_warm(int kind); /* a band of rows of a texture set a call; true when it
 void arena_free(void);
 void arena_cable_motion(int ticks);
 void arena_mill_motion(int ticks);
+void arena_vent_motion(int ticks);
 void arena_gi_quality(void); /* the effects preset's level look: the bounce light grid (Medium and up), the ceiling lamps' reach */
 void arena_ground_check(void);
 void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_node post);
