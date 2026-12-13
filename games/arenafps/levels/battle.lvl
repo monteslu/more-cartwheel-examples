@@ -9,6 +9,13 @@ csg battle_rings.cwcsg trim
 csg battle_ruins.cwcsg wall
 csg battle_cover.cwcsg accent
 csg battle_edge.cwcsg pillar
+ruin -99.092 -1.719 25.959 -1.268 9 7 3.4 0
+ruin -38.07 1.062 -72.299 -2.726 9 7 3.4 1
+ruin 0 2.603 -20 -3.142 9 7 3.4 2
+ruin 38.07 0.908 72.299 0.415 9 7 3.4 3
+ruin 99.092 0.402 -25.959 1.873 9 7 3.4 4
+ruin 28.839 1.108 -49.42 1.271 8 6 3 16
+ruin -21.161 1.601 24.58 1.271 8 6 3 17
 post 0 FARM -80 -2.527 20 8 0
 post 1 RELAY -30 0.395 -54 8 -1
 post 2 CROSSROADS 0 2.681 0 8 -1

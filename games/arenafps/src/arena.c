@@ -130,7 +130,7 @@ static const kmat KMAT[ARENAS][K_KINDS] = {
   { /* FARMLANDS (the Battle map): grass fields, churned dirt lanes, gravel at the posts, stone ruins and field walls,
      * cast concrete cover, painted capture rings (the ground is the level's own meshes: levels/battle_*.cwcsg) */
     [K_FLOOR] = { TEX_FIELD, 3.8f, 1, 0, .76f, { 1, 1, 1 } },
-    [K_WALL] = { TEX_BLOCKS, 4, 1, 0, 1, { 0.92f, 0.9f, 0.86f } },
+    [K_WALL] = { TEX_FIELDSTONE, 2.95f, 1, 0, .89f, { .96f, .95f, .93f } },
     [K_ACCENT] = { TEX_FORMED, 4, 1, 0, 1, { 0.9f, 0.9f, 0.88f } },
     [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.85f, 1, { 0.5f, 0.5f, 0.52f } },
     [K_CRATE] = { TEX_WOOD, 4, 1, 0, 1, { 1, 0.9f, 0.75f } },
@@ -140,7 +140,7 @@ static const kmat KMAT[ARENAS][K_KINDS] = {
     [K_GRATE] = { TEX_GRATE, 1, 1, 0.7f, 1, { 1, 1, 1 } },
     [K_WINDOW] = { TEX_WINDOWS, 2, 1, 0, 0.5f, { 0.12f, 0.12f, 0.13f } },
     [K_GIRDER] = { TEX_WOOD, 4, 1, 0, 1, { 0.6f, 0.45f, 0.35f } },
-    [K_PILLAR] = { TEX_BLOCKS, 4, 1, 0, 1, { 0.8f, 0.78f, 0.74f } },
+    [K_PILLAR] = { TEX_FIELDSTONE, 3.25f, 1, 0, .89f, { .81f, .81f, .74f } },
     [K_PAINT] = { TEX_PAINT, 1, 1, 0, 1, { 1, 1, 1 } },
     [K_LAMP] = { TEX_GLASS, 1, 1, 0, 0.3f, { 1, 1, 1 } },
   },
@@ -718,7 +718,17 @@ static void csg_piece(const char *file, int kind) {
     free(bytes);
     return;
   }
-  if (!bg_grid(file, &m)) mb_csg(&MB[kind], &m, KM[kind].uvm, TINT[kind]);
+  mesh_build *bld = &MB[kind];
+  int start = bld->nv;
+  if (!bg_grid(file, &m)) mb_csg(bld, &m, KM[kind].uvm, TINT[kind]);
+  if (bg_have && KM[kind].tex == TEX_FIELDSTONE) {
+    /* Damp and moss gather along the actual slope, including the field wall. */
+    for (int i=start; i<bld->nv; i++) {
+      float *p = bld->pos+3*i, *c = bld->col+3*i;
+      float dirt = cw_clampf(1-(p[1]-bg_height(p[0],p[2]))*.84f,0,1);
+      c[0] *= 1-.56f*dirt; c[1] *= 1-.37f*dirt; c[2] *= 1-.58f*dirt;
+    }
+  }
   if (A.nmeshes < (int)(sizeof A.meshes / sizeof *A.meshes) && m.index_count >= 3) {
     t3_vec3 *v = malloc(sizeof(t3_vec3) * m.vertex_count);
     for (uint32_t i = 0; i < m.vertex_count; i++) v[i] = v3(m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]);
@@ -856,6 +866,100 @@ static void bridge_rails(float x0, float z0, float x1, float z1, float y) {
   }
 }
 
+/* All dimensions here are relative to the shell frames from battle-map.mjs.
+ * The detailing is batched with static scenery. Leave the apertures clear. */
+static void farm_piece(wall_frame f, float s, float y, float out, float w, float h, float d, int mat, const float tint[3]) {
+  t3_vec3 c = v3(f.cx+s*f.tx+out*f.nx,y,f.cz+s*f.tz+out*f.nz);
+  mb_box(&MB[mat],c,t3_quat_from_axis_angle(v3(0,1,0),f.yaw),v3(w,h,d),KM[mat].uvm,tint);
+}
+
+/* Climbing brambles in the damp corners. Overlapping dark and light
+ * leaves follow the same stem, opening out as they reach the light. */
+static void farm_bramble(wall_frame f, float s, float y, float height, uint32_t *seed) {
+  mesh_build *m = &MB[K_LEAF];
+  for (int i=0; i<7; i++) {
+    float x = s+(i-3)*.132f, phase = sk_rnd(seed)*6.28f;
+    float top = height*(.57f+.43f*sk_rnd(seed));
+    for (int j=0; j<top/.115f; j++) {
+      float a = j*.115f/top, bend = .14f*cw_sin(phase+a*5)+a*(.23f*cw_sin(phase+.3f)+.38f*cw_sin(4*a+s));
+      float side = j%2 ? -1 : 1, r = (.11f+.085f*sk_rnd(seed))*(1-.39f*a);
+      float light = (.32f+.65f*sk_rnd(seed))*(.6f+.65f*a);
+      float reach = .09f+.095f*sk_rnd(seed);
+      t3_vec3 n = v3norm(v3(f.nx+side*f.tx*.6f,.4f+.7f*sk_rnd(seed),f.nz+side*f.tz*.6f));
+      int v = m->nv;
+      for (int k=0; k<4; k++) {
+        float u = k==0 ? 0 : k==2 ? 1 : .4f;
+        float along = x+bend+r*(side*u+(k==1 ? -.72f : k==3 ? .72f : 0));
+        float dy = y+top*a-r*u*1.3f;
+        float d = -.018f+reach*u+(k%2 ? .065f : 0);
+        t3_vec3 p = v3(f.cx+along*f.tx+d*f.nx,dy,f.cz+along*f.tz+d*f.nz);
+        int id = mb_vert(m,p,n,along,dy);
+        float c = light*(.21f+u);
+        mb_color(m,id,(.48f+.41f*a)*c,1.21f*c,.39f*c);
+      }
+      mb_quad(m,v,v+1,v+2,v+3);
+    }
+  }
+}
+
+static void farm_ruin(float x, float y, float z, float yaw, float w, float d, float h, int id) {
+  const float oak[3] = { .44f,.34f,.28f }, iron[3] = { .19f,.16f,.13f }, stone[3] = { .85f,.74f,.59f };
+  uint32_t seed = 9443u + id*17u;
+  for (int i=0; i<4; i++) {
+    bool end = i%2;
+    wall_frame f = { .yaw = yaw+1.5707963f*i };
+    cw_sincos(f.yaw,&f.nx,&f.nz);
+    f.tx = f.nz; f.tz = -f.nx;
+    float half = .5f*(end ? w : d);
+    f.cx = x+half*f.nx; f.cz = z+half*f.nz;
+    float win = end ? 0 : -.28f*w, r = end ? .7f : .65f;
+    /* The missing corner takes the outer jamb with it. */
+    bool broken = i==2;
+    farm_piece(f,win,y+.971f,-.244f,2*r+.25f,.158f,.78f,K_ACCENT,stone);
+    if (end) farm_piece(f,win,y+2.242f,-.25f,2*r+.48f,.18f,.68f,K_CRATE,oak);
+    for (int k=-1; k<=1; k+=2) {
+      if (broken && k<0) continue;
+      float jamb = win+k*(r+.052f);
+      farm_piece(f,jamb,y+1.6f,-.25f,.1f,1.11f,.61f,K_CRATE,oak);
+      if (!end) {
+        float height = 1.76f+sk_rnd(&seed)*.81f;
+        float door = w*.18f+k*.98f;
+        farm_piece(f,door,y+height*.5f,-.25f,.151f,height,.65f,K_CRATE,oak);
+        for (int j=0; j<2; j++) farm_piece(f,door,y+.33f+j*1.22f,.09f,.17f,.094f,.045f,K_METAL,iron);
+      }
+    }
+    /* Folded shutters with iron straps and split, sun-bleached ends. */
+    if (!broken) {
+      int side = i==1 ? -1 : 1;
+      float mid = win+side*(r+.46f);
+      int boards = 3+(id+i)%2;
+      for (int j=0; j<boards; j++) {
+        float a = .46f+.31f*sk_rnd(&seed);
+        float paint[3] = { .29f*a,.66f*a,.62f*a };
+        if (id%2) { paint[0] = a; paint[1] = .36f*a; paint[2] = .23f*a; }
+        float len = 1.07f-.14f*sk_rnd(&seed);
+        farm_piece(f,mid+(j-1.5f)*.154f,y+1.61f,.037f,.148f,len,.083f,K_CRATE,paint);
+      }
+      for (int j=0; j<2; j++) farm_piece(f,mid-(4-boards)*.077f,y+1.29f+j*.64f,.092f,.14f*boards,.064f,.04f,K_METAL,iron);
+    }
+    if (i==3) {
+      /* Joist ends in the surviving loft and the fascia along its broken edge. */
+      for (int j=-2; j<=2; j++)
+        farm_piece(f,j*(d-1.6f)/5,y+h-.75f,-1.57f,.174f,.179f,3.47f+.23f*sk_rnd(&seed),K_CRATE,oak);
+      farm_piece(f,0,y+h-.85f,-3.23f,d-.94f,.31f,.115f,K_CRATE,oak);
+    }
+    float s = end ? -2.09f : -.42f;
+    farm_bramble(f,s,y-.14f,end ? h : h*.56f,&seed);
+    for (int j=0; j<9; j++) {
+      float t = s+(sk_rnd(&seed)-.5f)*1.56f, out = .11f+.42f*sk_rnd(&seed);
+      float u = f.cx+f.tx*t+f.nx*out, v = f.cz+f.tz*t+f.nz*out;
+      float size = .11f+.19f*sk_rnd(&seed);
+      field_stone(u,v,size,&seed);
+      field_tuft(u,v,size*1.4f,&seed);
+    }
+  }
+}
+
 static bool load_layout(int id) {
   static const char *FILE[ARENAS] = { "foundry", "courtyard", "terraces", "battle", "skyvault" };
   char path[64];
@@ -874,6 +978,8 @@ static bool load_layout(int id) {
     if (line[0] == '#') continue;
     if (sscanf(line, "top %f", &v[0]) == 1) A.top = v[0];
     else if (sscanf(line, "csg %47s %47s", a, b) == 2) csg_piece(a, kind_named(b));
+    else if (id == ARENA_BATTLE && sscanf(line, "ruin %f %f %f %f %f %f %f %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &n) == 8)
+      farm_ruin(v[0],v[1],v[2],v[3],v[4],v[5],v[6],n);
     else if (sscanf(line, "spawn %f %f %f", &v[0], &v[1], &v[2]) == 3) spawn_at(v[0], v[1], v[2]);
     else if (sscanf(line, "item %47s %f %f %f", a, &v[0], &v[1], &v[2]) == 4) item_at(item_named(a), v[0], v[1] + 0.5f, v[2]);
     else if (sscanf(line, "ramp %f %f %f %f %f %f %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &n) == 7)

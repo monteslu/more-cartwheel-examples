@@ -596,10 +596,35 @@ static void g_field(float u, float v, texel *t) {
   t->ao = .68f+.29f*grain+.11f*rock;
 }
 
+/* Rough fieldstone set in lime. Warp the bedding planes separately from the
+ * vertical joints. Every course wraps at a whole number of stones. */
+static void g_fieldstone(float u, float v, texel *t) {
+  float grit = fbm(u,v,96,2,1734);
+  float chip = fbm(u,v,28,4,1938);
+  float bed = fbm(u,v,5,5,1841);
+  float y = 10*v+.54f*(bed-.5f)+.17f*(chip-.5f)+.08f*(grit-.5f);
+  int row = wrapi((int)floorf(y),10);
+  int count = 5+(int)(hash2(row,4,1743)%4);
+  float x = u*count+3*h01(row,1,1754)+.47f*(fbm(u,v,6,4,1782)-.5f)+.1f*(chip-.5f);
+  int col = wrapi((int)floorf(x),count);
+  float tone = h01(col,row,1781), warm = h01(col,row,1863);
+  float dx = (.5f-fabsf(fractf(x)-.5f))*10/count, dy = .5f-fabsf(fractf(y)-.5f);
+  float edge = fminf(dx,dy)-.07f*clamp01(1-(dx+dy)*4)-.085f*(chip-.5f);
+  float face = clamp01((edge-.016f)*22), bevel = clamp01(edge*6.2f);
+  float moss = clamp01((.62f*bed+.27f*chip+.11f*grit-.59f)*8);
+  float shade = .45f+.21f*tone+.25f*(chip-.5f)+.19f*(grit-.5f)+.22f*(bed-.5f);
+  float base = mixf(.29f+.24f*grit,shade,face);
+  rgb(t,base*(1.01f+.19f*warm-.29f*moss),base*(.97f+.046f*warm-.115f*moss),
+        base*(.97f-.19f*warm-.34f*moss));
+  t->h = .16f+.065f*face+(.19f+.091f*tone)*bevel+.15f*chip+.075f*grit+.044f*moss;
+  t->rough = .94f-.16f*face+.14f*grit;
+  t->ao = .62f+.26f*bevel+.12f*grit;
+}
+
 static const gen_fn GEN[TEX_KINDS] = { g_dirt, g_concrete, g_rubber, g_paint, g_rust, g_steel, g_wood, g_gravel, g_grass, g_chain, g_glass, g_primer,
-                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field };
+                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field, g_fieldstone };
 static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 2.5f, 4, 1, 5, 1.5f, 3, 3, 2, 2, 0.5f, 1.5f,
-                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f };
+                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f, 3.35f };
 
 static tex_set SETS[TEX_KINDS];
 static float ANISO = 8; /* the sets' anisotropic filtering (tex_anisotropy) */
