@@ -39,13 +39,15 @@ typedef struct spec {
   float stance, guard, bounce, kickiness; /* stance width, guard height, idle bounce, how much it kicks */
   int kind;
 } spec;
-/* the roster in data order: bolt, grit, vex, mara (scale, bulk and shoulder also shape the model: tools/make-characters.mjs) */
-static const spec SPECS[4] = {
+/* the roster in data order: bolt, grit, vex, mara, tempo (scale, bulk and shoulder also shape the model: tools/make-characters.mjs) */
+static const spec SPECS[] = {
   { "bolt", 1.00f, 1.00f, 1.00f, 0.12f, 1.0f, 1.0f, 0.4f, 0 },
   { "grit", 1.06f, 1.38f, 1.25f, 0.17f, 0.8f, 0.5f, 0.2f, 1 },
   { "vex", 0.94f, 0.82f, 0.9f, 0.14f, 1.1f, 1.6f, 1.0f, 2 },
   { "mara", 0.97f, 0.88f, 0.92f, 0.11f, 1.2f, 1.3f, 0.7f, 3 },
+  { "tempo", .99f, .96f, 1.01f, .13f, .94f, 1.12f, 1.f, 4 },
 };
+enum { MODELS = sizeof SPECS / sizeof SPECS[0], TEMPO = 4 };
 
 struct fighter_model {
   int def;
@@ -76,24 +78,24 @@ static void shadows_on(t3_object *o) {
 
 /* one glTF resource per fighter, parsed and uploaded once (models_preload, at start-up); every model is an instance
  * (cw_gltf_instantiate) sharing its geometry and textures, so picking a fighter never parses or uploads anything */
-static cw_res RES[4];
-bool models_request(void) { /* one model's load started a call (its request reads the file); true when all four are */
-  for (int d = 0; d < 4; d++) {
+static cw_res RES[MODELS];
+bool models_request(void) { /* one model's load started a call (its request reads the file); true after the final request */
+  for (int d = 0; d < MODELS; d++) {
     if (!CW_HANDLE_IS_NULL(RES[d])) continue;
     char path[64];
     snprintf(path, sizeof path, "models/%s.glb", SPECS[d].name);
     RES[d] = cw_res_load_async(path, CW_RES_GLTF, NULL, NULL); /* finished in request order (the same objects as a load) */
-    return d == 3;
+    return d + 1 == MODELS;
   }
   return true;
 }
 bool models_ready(void) {
-  for (int d = 0; d < 4; d++)
+  for (int d = 0; d < MODELS; d++)
     if (!CW_HANDLE_IS_NULL(RES[d]) && cw_res_get_state(RES[d]) == CW_RES_STATE_LOADING) return false;
   return true;
 }
 bool models_preload(void) {
-  for (int d = 0; d < 4; d++) {
+  for (int d = 0; d < MODELS; d++) {
     if (cw_res_is_ready(RES[d])) continue;
     char path[64];
     snprintf(path, sizeof path, "models/%s.glb", SPECS[d].name);
@@ -133,8 +135,8 @@ static t3_vec3 bone_off(t3_object *root, const char *name) { t3_object *b = t3_o
  * coat of a body lying on the floor would hang straight down through it). */
 static void model_springs(fighter_model *m) {
   float sc = m->sp->scale;
-  /* Grit's hair is short (nothing is skinned to HairA or HairB): a chain there would move nothing */
-  if (strcmp(m->sp->name, "grit") && t3_object_get_by_name(m->root, "HairB")) {
+  /* Grit and Tempo wear short hair (nothing is skinned to HairA or HairB): a chain there would move nothing */
+  if (m->def != TEMPO && strcmp(m->sp->name, "grit") && t3_object_get_by_name(m->root, "HairB")) {
     cw_node sb = m->hair = sb_add(m->node, "SpringBone3D", "Hair");
     sb_chain(sb, "Tail", "HairA", "HairB", 130, 16, 4, 0.02f, 0.9f); /* near critical damping and a 50 degree swing: a blow that snaps the head does not stand the tail on end */
     t3_vec3 neck = bone_off(m->root, "Head"), sh = { 0, 0.15f * sc, -0.02f * sc };
@@ -208,11 +210,11 @@ static void contact_place(t3_mesh *shade, t3_vec3 pos, float rx, float rz, float
 }
 
 fighter_model *model_new(int def, cw_node parent) {
-  if (!models_preload()) return NULL;
+  if (def < 0 || def >= MODELS || !models_preload()) return NULL;
   fighter_model *m = calloc(1, sizeof *m);
   m->def = def;
-  m->sp = &SPECS[def % 4];
-  m->root = cw_gltf_instantiate(RES[def % 4]);
+  m->sp = &SPECS[def];
+  m->root = cw_gltf_instantiate(RES[def]);
   if (!m->root) { cw_error("fighter: no instance of %s", m->sp->name); free(m); return NULL; }
   for (int j = 0; j < JN; j++) {
     m->bones[j] = t3_object_get_by_name(m->root, BONE[j]);
@@ -365,6 +367,26 @@ static void guard_motion(pose *p, const spec *s, int nr, float t) {
     arm(p, 1, nr, .82f + .20f * load, .26f, 1.14f + .09f * trail, .10f);
     arm(p, 0, nr, .99f + .09f * trail, .13f, 1.85f, -.12f);
     break;
+  case TEMPO: {
+    /* Two beats per rock at 120 bpm. Each lock reaches the wrist after
+       the ribs turn, with a sharper catch on the second beat. */
+    float beat = t * .10471976f, rock = cw_sin(beat), snap = cw_cos(2*beat);
+    float lock = sm(.24f, .94f, snap), sway = cw_sin(beat - .46f);
+    p->off[1] = -.126f + .037f*snap;
+    p->off[2] = .048f*rock;
+    p->r[SPINE][0] = .1f + .067f*rock;
+    p->r[SPINE][2] = lead*.108f*sway;
+    p->r[CHEST][1] = lead*(.14f + .22f*sway);
+    p->r[HEAD][1] = -p->r[CHEST][1] - p->r[SPINE][1];
+    p->r[HEAD][0] = -.14f - .06f*rock + .12f*cw_sin(2*beat-.42f);
+    leg(p, 1, nr, .73f, .15f, .82f);
+    leg(p, 0, nr, .12f, .16f, .79f);
+    arm(p, 1, nr, 1.06f + .16f*rock, .33f, 1.29f - .36f*lock, .04f);
+    arm(p, 0, nr, .63f - .14f*sway, .46f + .12f*lock, 1.78f, -.18f);
+    p->r[nr ? HAND_R : HAND_L][0] = -.21f - .46f*lock;
+    hands(p, .38f + .2f*sway);
+    break;
+  }
   default: /* Mara presents one palm and chambers the other. */
     p->r[SPINE][0] -= .095f;
     arm(p, 1, nr, 1.36f + .07f * load, .13f, .69f + .13f * trail, .06f);
@@ -461,6 +483,126 @@ static float envelope(const ft_move *m, int t) {
   return 1 - sm(0, (float)rc, (float)(t - su - ac));
 }
 
+/* Tempo moves through a coiled pose on the way down and on the way up.
+ * Keep rotations unwrapped across the hit windows: every half turn must
+ * present the opposite shoe on the next contact, even after hitstop. */
+static void tempo_special(pose *out, const pose *base, int nr, int move, const ft_move *mv, int frame) {
+  const float pi = 3.14159265f, dir = nr ? 1 : -1;
+  float start = (float)(mv->su + 1), end = (float)(mv->su + mv->ac);
+  float r = cw_clampf((frame - end) / mv->rc, 0, 1);
+  float coil = sm(0, start * .45f, frame) * (1 - sm(.42f, 1, r));
+  float snap = sm(start * .36f, start, frame);
+  float extend = snap * (1 - sm(.04f, .62f, r));
+  float beat = cw_clampf(frame - start, 0, mv->ac - 1) / (mv->rehit ? mv->rehit : 1);
+  pose load = *base, contact = {0}, transition;
+  float spin = 0;
+  load.off[1] = -.31f;
+  load.r[SPINE][0] = .46f;
+  load.r[CHEST][1] = -.32f * dir;
+  load.r[HEAD][0] = -.37f;
+  arm(&load, 1, nr, .62f, .53f, 1.05f, -.23f);
+  arm(&load, 0, nr, -.43f, .63f, .68f, .1f);
+  hands(&load, .28f);
+  leg(&load, 1, nr, 1.29f, .25f, 1.54f);
+  leg(&load, 0, nr, .44f, .24f, 1.55f);
+
+  if (move == M_SP1) {
+    /* Rise onto the rear toe. The knee leads the shoe on the way up
+     * and stays high for a beat as the heel snaps back. */
+    load.off[1] = -.11f;
+    load.r[SPINE][0] = -.08f;
+    load.r[HEAD][0] = .11f;
+    leg(&load, 1, nr, 1.76f, .17f, 2.23f);
+    leg(&load, 0, nr, .38f, .08f, .79f);
+    contact.off[1] = .19f;
+    contact.off[2] = .105f;
+    contact.r[SPINE][0] = -.30f;
+    contact.r[CHEST][1] = .27f * dir;
+    contact.r[HEAD][0] = .28f;
+    contact.r[HEAD][1] = -.27f * dir;
+    arm(&contact, 1, nr, -.28f, .64f, .31f, .1f);
+    arm(&contact, 0, nr, 1.22f, .36f, 1.24f, -.24f);
+    hand(&contact, 0, nr, .8f);
+    leg(&contact, 1, nr, 2.07f + .094f*sm(start,end,frame), .05f, .07f);
+    leg(&contact, 0, nr, .045f, .04f, .14f);
+    contact.r[nr ? FOO_R : FOO_L][0] = 1.46f;
+    contact.r[nr ? FOO_L : FOO_R][0] = .97f;
+  } else if (move == M_SUPER) {
+    /* Windmill on the shoulder girdle. Tuck the chin while the hips
+     * travel up, scissor the legs and alternate the bracing elbow. */
+    float cycle = pi * beat, scissor = cw_cos(cycle), roll = cw_sin(cycle);
+    load.r[SPINE][0] = -.22f;
+    load.r[HEAD][0] = .45f;
+    arm(&load, 1, nr, .85f, .82f, .69f, -.12f);
+    contact.off[1] = -.485f + .022f * roll;
+    contact.tilt = -2.29f;
+    contact.r[SPINE][0] = -.08f;
+    contact.r[CHEST][0] = .18f;
+    contact.r[CHEST][2] = .17f * dir * scissor;
+    contact.r[NECK][0] = .88f;
+    contact.r[HEAD][0] = .58f;
+    arm(&contact, 1, nr, .22f + .36f*roll, 1.12f, 1.19f, -.37f);
+    arm(&contact, 0, nr, .22f - .36f*roll, 1.12f, 1.19f, -.37f);
+    leg(&contact, 1, nr, .49f, 1.38f - .22f*scissor, .17f - .1f*scissor);
+    leg(&contact, 0, nr, .49f, 1.38f + .22f*scissor, .17f + .1f*scissor);
+    spin = .5f*snap + beat + (6 - .5f - beat)*sm(0, .69f, r);
+  } else if (move == M_SP3) {
+    /* Low sweep from a reverse support, free hand leading the turn. */
+    contact.off[1] = -.736f;
+    contact.r[SPINE][0] = -.47f;
+    contact.r[CHEST][1] = -.36f * dir;
+    contact.r[HEAD][0] = .34f;
+    arm(&contact, 1, nr, 1.11f, .85f, .58f, -.26f);
+    arm(&contact, 0, nr, -.52f, .32f, .54f, .21f);
+    spin = beat + (2 - beat)*sm(0, .66f, r);
+  } else {
+    /* Drop into the splits and pop the lead fist over the shin. */
+    contact.off[1] = -.79f;
+    contact.off[2] = .112f;
+    contact.r[SPINE][0] = .31f;
+    contact.r[CHEST][0] = .12f;
+    contact.r[CHEST][1] = .29f * dir;
+    contact.r[HEAD][0] = -.63f;
+    contact.r[HEAD][1] = -.23f * dir;
+    arm(&contact, 1, nr, 1.71f, .04f, .06f, -.3f);
+    arm(&contact, 0, nr, -.68f, .38f, .31f, .19f);
+    hand(&contact, 1, nr, 1);
+  }
+  blend(&transition, base, &load, coil);
+  blend(out, &transition, &contact, extend);
+  out->yaw = dir * pi * spin;
+  if (move == M_SUPER) {
+    /* Draw the trailing knee to the ribs and roll across the low back
+     * before lifting onto the shoulders. Retrace that arc to get up. */
+    float tuck = cw_sin(pi * extend);
+    out->r[nr ? THI_L : THI_R][0] -= .83f*tuck;
+    out->r[nr ? SHI_L : SHI_R][0] += .62f*tuck;
+    out->off[1] -= .33f * sm(.22f, .65f, extend) * (1 - sm(.65f, 1, extend));
+  }
+  if (move == M_SP2 || move == M_SP3) {
+    /* Solve both knees from the sliding heels. Interpolating the hip
+     * angles directly drives the shins through the floor mid-split. */
+    pose legs = *out;
+    for (int lead = 0; lead < 2; lead++) {
+      /* The lead shoe rolls onto its heel, the trailing shoe onto
+       * its toe. Distances use the sole loft in make-characters. */
+      /* Slide the back foot out early so the bent knee clears the floor. */
+      float tuck = 1 - extend;
+      float reach = .86f - .6f * (lead ? tuck : tuck*tuck*tuck);
+      float angle = lead ? -.96f * extend : .97f + 1.64f * extend;
+      float radius = lead ? -.119f : .264f;
+      float height = radius*cw_sin(angle) + (angle > pi*.5f ? .024f : .075f)*cw_cos(angle);
+      float down = .93f + out->off[1] - height;
+      float half = cw_acos(cw_clampf(sqrtf(down*down + reach*reach) / .86f, 0, 1));
+      float pitch = cw_atan2(lead ? reach : -reach, down);
+      leg(&legs, lead, nr, pitch + half, .025f, 2*half);
+      legs.r[lead == nr ? FOO_R : FOO_L][0] = pitch - half + angle;
+    }
+    transition = *out;
+    blend(out, &transition, &legs, coil);
+  }
+}
+
 static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   const ft_fighter *f = &g->f[who];
   const spec *s = m->sp;
@@ -475,6 +617,20 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   *out = base;
   switch (f->state) {
   case S_INTRO: {
+    if (s->kind == TEMPO) {
+      guard_motion(out, s, nr, t);
+      /* A wave travels from the lead wrist, across the elbows and
+       * out the rear wrist over two counts. */
+      float beat = .10471976f * f->t;
+      for (int lead = 0; lead < 2; lead++) {
+        float phase = beat + (lead ? 0 : -2.35f);
+        float rise = cw_sin(phase - .76f);
+        arm(out, lead, nr, .92f + .53f*rise, .68f, .82f + .28f*cw_sin(phase), -.17f);
+        out->r[lead == nr ? HAND_R : HAND_L][0] = .69f*cw_sin(phase + .8f);
+      }
+      hands(out, .09f);
+      break;
+    }
     float k = (float)cw_sin((float)f->t * 0.1f);
     out->r[HEAD][1] = 0.2f * k; arm(out, 1, nr, 2.5f, 0.2f, 0.6f, 0); arm(out, 0, nr, 1.2f, 0.7f, 1.4f, 0);
     hand(out, 1, nr, 0.1f);
@@ -596,18 +752,33 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       out->off[1] = -0.02f + 0.03f * k; out->r[HEAD][0] = -0.2f; out->r[SPINE][0] = -0.15f;
       break;
     }
-    /* the second, each their own: a bow, a flex, a point at the camera, a fist to the palm */
+    /* Alternate celebrations. */
     float in = sm(0, 30, (float)f->t);
     switch (s->kind) {
     case 0: out->r[SPINE][0] = 0.55f * in * (0.6f + 0.4f * (float)cw_sin((float)f->t * 0.05f)); out->r[HEAD][0] = 0.25f * in; arm(out, 1, nr, 0.15f, 0.12f, 0.2f, 0); arm(out, 0, nr, 0.15f, 0.12f, 0.2f, 0); hands(out, 0.9f); break;
     case 1: arm(out, 1, nr, 1.45f, 1.25f, 2.25f + 0.08f * k, 0.3f); arm(out, 0, nr, 1.45f, 1.25f, 2.25f - 0.08f * k, 0.3f); out->r[SPINE][0] = -0.1f; out->r[CHEST][0] = -0.12f; out->off[1] = -0.1f; hands(out, 1); break;
     case 2: arm(out, 1, nr, 1.55f, -0.3f, 0.05f, 0); arm(out, 0, nr, 0.35f, 0.6f, 1.9f, 0); out->yaw = (f->facing > 0 ? -0.6f : 0.6f) * in; out->r[HEAD][1] = 0.25f; out->r[SPINE][2] = 0.1f; hand(out, 1, nr, 0.7f); break;
+    case TEMPO: {
+      /* Turn to the crowd, catch the beat and lock one arm high. */
+      guard_motion(out, s, nr, t);
+      float lock = sm(0, .64f, in);
+      out->yaw = (nr ? -.86f : .86f) * lock;
+      arm(out, 1, nr, 1.24f + 1.39f*lock, .65f, 1.23f - 1.07f*lock, .15f);
+      arm(out, 0, nr, .14f, .62f, 1.69f, -.31f);
+      out->r[nr ? HAND_R : HAND_L][0] = -.46f + .24f*k;
+      hand(out, 1, nr, .08f);
+      break;
+    }
     default: arm(out, 1, nr, 1.35f, 0.1f, 1.65f, 0); arm(out, 0, nr, 1.35f, -0.1f, 1.6f, 0); out->r[SPINE][0] = 0.25f * in; out->r[HEAD][0] = 0.2f * in; hand(out, 1, nr, 1); hand(out, 0, nr, 0); break;
     }
     break;
   }
   case S_ATTACK: {
     const ft_move *mv = &d->mv[f->mv];
+    if (s->kind == TEMPO && f->mv >= M_SP1) {
+      tempo_special(out, &base, nr, f->mv, mv, f->t);
+      break;
+    }
     pose ex = base, wu = base, ft;
     strike(&ex, s, nr, f->mv, f->strength);
     windup(&wu, s, nr, f->mv);
@@ -689,7 +860,9 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
     const ft_move *mv = &g->roster->d[f->def].mv[f->mv];
     bool big = (mv->flags & (FM_SUPER | FM_SPECIAL)) || f->mv == M_8K || f->mv == M_2K || f->mv == M_6P || f->mv == M_6K || f->mv == M_JK;
     bool hit = f->t > mv->su;
-    if (big && hit) { w[X_SHOUT] = 1; w[X_JAWOPEN] = 0.6f; w[X_BROWDOWN] = 0.4f; jaw = 0.34f; }
+    if (m->def == TEMPO && f->mv == M_SP2 && hit) {
+      w[X_SMILE] = .92f; w[X_BROWUP] = .76f; w[X_BROWDOWN] = 0; w[X_SQUINT] = .32f; jaw = .08f;
+    } else if (big && hit) { w[X_SHOUT] = 1; w[X_JAWOPEN] = 0.6f; w[X_BROWDOWN] = 0.4f; jaw = 0.34f; }
     else if (big) { w[X_SNARL] = 0.85f; w[X_BROWDOWN] = 0.8f; w[X_BROWPINCH] = 0.7f; w[X_SQUINT] = 0.4f; jaw = 0.03f; }
     else { w[X_SNARL] = 0.3f; w[X_BROWDOWN] = 0.65f; w[X_BROWPINCH] = 0.4f; w[X_SQUINT] = 0.35f; jaw = hit ? 0.06f : 0.02f; }
     break;
@@ -703,6 +876,7 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
     case 0: w[X_SMILE] = .38f + .26f * breath; w[X_BROWUP] = .21f; break;
     case 1: w[X_BROWDOWN] = .68f; w[X_BROWPINCH] = .42f; w[X_SQUINT] = .16f + .10f * breath; break;
     case 2: w[X_SMILE] = .65f; w[X_BROWUP] = .34f; jaw = .012f * breath; break;
+    case TEMPO: w[X_SMILE] = .57f + .21f*breath; w[X_BROWUP] = .32f; break;
     default: w[X_BROWDOWN] = .36f; w[X_SQUINT] = .22f; w[X_SMILE] = .24f * breath; break;
     }
   }
@@ -739,7 +913,7 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
  * eased rotations in model space, before the root's yaw. Preserve the authored
  * horizontal ankle position where reachable. During a kick only the support
  * leg plants. Offsets on the hips and the contact frames in the sim stay put. */
-static void plant_feet(fighter_model *m, float elevation) {
+static void plant_feet(fighter_model *m, float elevation, bool dance) {
   t3_object *hips = m->bones[HIPS];
   float upright = 1 - sm(0.03f, 0.36f, fabsf(m->tilt));
   float air = sm(0, 1.65f, elevation);
@@ -757,7 +931,7 @@ static void plant_feet(fighter_model *m, float elevation) {
     float clearance = drop + reach.y;
     drop -= m->lift[i] * m->walk;
     reach.z += (m->stride[i] - reach.z) * m->walk;
-    float plant = upright * (1 - sm(0.035f, 0.145f, clearance)) * (1 - sm(0, 0.08f, elevation));
+    float plant = dance ? 0 : upright * (1 - sm(0.035f, 0.145f, clearance)) * (1 - sm(0, 0.08f, elevation));
     if (plant > 0 && drop > 0.04f) {
       /* The two bones are equal in length. The bend axis is local X;
        * rotate the plane of flexion outwards for the stance width. */
@@ -815,6 +989,13 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
       arm(&p, 1, nr, .56f + .13f * lift, .5f, 1.61f, .1f);
       arm(&p, 0, nr, .96f + .06f * follow, .32f, 1.94f, -.18f);
       break;
+    case TEMPO:
+      p.r[HEAD][0] += nr ? .056f : .145f;
+      arm(&p, 1, nr, .97f + .11f*lift, .47f, 1.34f, .03f);
+      arm(&p, 0, nr, .61f, .5f + .19f*follow, 1.93f, -.2f);
+      p.r[nr ? HAND_R : HAND_L][0] = -.46f + .33f*follow;
+      hands(&p, .32f);
+      break;
     default: /* Mara leads with an open hand. */
       arm(&p, 1, nr, 1.05f + .06f * lift, .34f, 1.17f, -.08f);
       arm(&p, 0, nr, .55f + .08f * follow, .38f, 1.82f, -.08f);
@@ -826,6 +1007,8 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   /* joints ease toward the target (about 3 ticks), so state changes read as motion, not snaps */
   float k = m->inited ? 1.0f - cw_exp(-dt * 28.0f) : 1.0f;
   if (f->state == S_ATTACK) k = 1.0f - cw_exp(-dt * 60.0f);
+  bool dance = m->def == TEMPO && f->state == S_ATTACK && f->mv >= M_SP1;
+  if (dance) k = 1; /* These poses already blend into and out of their floor contacts. */
   if (f->state == S_ATTACK && f->t > g->roster->d[f->def].mv[f->mv].su) k = 1.0f; /* active frames: the limb is where the hitbox is, no easing lag */
   for (int j = 0; j < JN; j++) for (int c = 0; c < 3; c++) m->cur[j][c] += (p.r[j][c] - m->cur[j][c]) * k;
   for (int c = 0; c < 3; c++) m->root_off[c] += (p.off[c] - m->root_off[c]) * k;
@@ -869,7 +1052,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   t3_quat yq;
   quat_euler(yaw, &yq);
   t3_vec3 pos = { (float)f->x / 1000.0f, (float)f->y / 1000.0f, 0 };
-  plant_feet(m, pos.y);
+  plant_feet(m, pos.y, dance);
   cw_node3d_set_quaternion(m->node, yq);
   cw_node3d_set_position(m->node, pos);
   /* the belly: a hit jolts it away from the attacker, then it follows the pose (hair and coat: model_springs) */
