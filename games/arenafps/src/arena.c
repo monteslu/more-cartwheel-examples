@@ -1224,10 +1224,55 @@ static void sk_cyl(mesh_build *b, float x, float y0, float z, float r0, float r1
     mb_quad(b, v0, v1, v2, v3i);
   }
 }
+/* A ragged skirt and a sun-facing shoulder share vertices around each
+ * crown. Keep the layout RNG independent of the foliage detail. */
+static void field_crown(float x, float y, float z, float r, float h, bool fir, const float tint[3], uint32_t *seed) {
+  mesh_build *b = &MB[K_LEAF];
+  enum { SIDES = 11 };
+  int ring[2][SIDES];
+  float yaw = sk_rnd(seed)*6.2831853f;
+  float lean = (sk_rnd(seed)-.5f)*r*.5f;
+  t3_vec3 edge[2][SIDES];
+  for (int j=0; j<2; j++) {
+    for (int i=0; i<SIDES; i++) {
+      float sn, cs;
+      cw_sincos(yaw+(i+.31f*j)*6.2831853f/SIDES,&sn,&cs);
+      float width = r*(.68f+.57f*sk_rnd(seed))*(j ? (fir ? .47f : .83f) : 1);
+      float lift = (j ? (fir ? .54f : .76f) : .13f)+.36f*(sk_rnd(seed)-.5f);
+      t3_vec3 n = v3norm(v3(sn,j ? .87f : -.26f,cs));
+      edge[j][i] = v3(x+sn*width+lean*lift,y+h*lift,z+cs*width);
+      int v = mb_vert(b,edge[j][i],n,.5f*sn+lift,.5f*cs+lift);
+      float light = (j ? .94f : .46f)+.38f*sk_rnd(seed);
+      mb_color(b,v,tint[0]*light,tint[1]*light,tint[2]*light);
+      ring[j][i] = v;
+    }
+  }
+  int top = mb_vert(b,v3(x+lean,y+h,z),v3(0,1,0),1,1);
+  int base = mb_vert(b,v3(x,y-.18f*h,z),v3(0,-1,0),0,0);
+  mb_color(b,top,tint[0]*1.36f,tint[1]*1.33f,tint[2]);
+  mb_color(b,base,tint[0]*.4f,tint[1]*.4f,tint[2]*.5f);
+  for (int i=0; i<SIDES; i++) {
+    int k = (i+1)%SIDES;
+    mb_tri(b,base,ring[0][k],ring[0][i]);
+    mb_quad(b,ring[0][i],ring[0][k],ring[1][k],ring[1][i]);
+    mb_tri(b,ring[1][i],ring[1][k],top);
+    /* Small sprays break the smooth outline where leaves catch the sun. */
+    int j = fir ? 0 : i%2;
+    t3_vec3 a = edge[j][i], c = edge[j][k];
+    t3_vec3 n = v3norm(v3(a.x+c.x-2*x,.73f*r,a.z+c.z-2*z));
+    float reach = r*(.18f+.32f*sk_rnd(seed));
+    float lift = h*(fir ? -.05f : .25f*sk_rnd(seed));
+    int tip = mb_vert(b,v3(.5f*(a.x+c.x)+n.x*reach,.5f*(a.y+c.y)+lift,.5f*(a.z+c.z)+n.z*reach),n,.28f,.43f);
+    mb_color(b,tip,tint[0]*1.23f,tint[1]*1.17f,tint[2]);
+    mb_tri(b,ring[j][i],ring[j][k],tip);
+    mb_tri(b,ring[j][i],tip,j ? top : ring[1][i]);
+  }
+}
 /* Irregular belts of firs on the crest behind the field. Only the last
  * four metres of terrain are used, beyond the background crowd lanes. */
 static void field_edge(void) {
   sk_rng = 4109;
+  uint32_t foliage = 9631;
   const float bark[3] = { .22f,.22f,.19f };
   for (int i = 0; i < 4; i++) {
     wall_frame f = wall_of(i, 137);
@@ -1248,14 +1293,13 @@ static void field_edge(void) {
           float dx = j ? sn*w*.67f : 0, dz = j ? cs*w*.67f : 0;
           float r = (.44f+.36f*sk_rand())*w, t = y+h*(j ? .32f : .47f);
           float tint[3] = { .29f+sk_rand()*.34f,.43f+sk_rand()*.14f,.25f };
-          sk_cyl(&MB[K_LEAF],x+dx,t,z+dz,.17f,r,h*.23f,7,tint);
-          sk_cyl(&MB[K_LEAF],x+dx,t+h*.23f,z+dz,r,r*.68f,h*.21f,7,tint);
-          sk_cyl(&MB[K_LEAF],x+dx,t+h*.44f,z+dz,r*.68f,.01f,h*.12f,7,tint);
+          float floor = t+h*(.13f*sk_rnd(&foliage)-.025f);
+          field_crown(x+dx,floor,z+dz,r,h*(.32f+.14f*sk_rnd(&foliage)),false,tint,&foliage);
         }
       } else for (int j = 0; j < 4; j++) {
         float r = (1.5f+sk_rand()*1.35f)*(1-j*.17f);
         float tint[3] = { .14f+.07f*j,.24f+.075f*j,.29f+.045f*j };
-        sk_cyl(&MB[K_LEAF],x,y+h*(.13f+.17f*j),z,r,.012f,h*.39f,7,tint);
+        field_crown(x,y+h*(.13f+.17f*j),z,r,h*.38f,true,tint,&foliage);
       }
     }
   }
