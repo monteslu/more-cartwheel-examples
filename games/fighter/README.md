@@ -59,7 +59,9 @@ Moving, jumping and crouching:
   takeoff) or up to 3 frames before it gives the high punch or kick. Down and a button is the low one.
 - Hold down to crouch: high attacks pass over a crouch, mids and lows hit it. Down + block is the low guard.
 - Tap forward twice to dash in, back twice to step away (the taps need a moment of neutral between them, so rolling
-  across the d-pad never dashes).
+  across the d-pad never dashes). The first foot leads in the direction of travel. Both dashes move for 12
+  ticks, with a total commitment of 18 ticks forward or 22 back. The peak speeds in `assets/data/moves.txt`
+  set the distance. Bolt covers 99 cm forward or 81 cm back on clear ground. Walls and opponents can stop him early.
 - A button or up pressed during a move's recovery is kept for 6 frames and comes out on the first free frame.
 - The stick has a dead zone (35 percent) and an 8-way gate whose up, down, forward and back sectors are 50 degrees
   wide, so forward pushed a little high still walks. On the d-pad, left + right together is neutral and up +

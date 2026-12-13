@@ -206,6 +206,51 @@ static void test_movement(void) {
   fresh(0, 1, 0, 3000);
   tick(dpad(4, 0), NONE); tick(dpad(4, 0), NONE); tick(NONE, NONE); tick(dpad(4, 0), NONE);
   CHECK(G.f[0].state == S_DASHB);
+  /* Both sides of the screen, both directions, every fighter. The
+   * recovery still costs time, but a dash must beat holding the pad. */
+  for (int n = 0; n < R.n; n++) for (int side = -1; side <= 1; side += 2) for (int back = 0; back <= 1; back++) {
+    fresh(n, n, 0, side*3000);
+    tick(NONE, NONE); /* turn towards the opponent before the first tap */
+    int sign = back ? -side : side;
+    ft_input tap = dpad(sign > 0 ? 6 : 4, 0);
+    tick(tap, NONE); tick(NONE, NONE); tick(tap, NONE);
+    int start = G.f[0].x, peak = 0, duration = back ? 22 : 18;
+    for (int frame = 1; frame <= duration; frame++) {
+      CHECK(G.f[0].state == (back ? S_DASHB : S_DASHF));
+      tick(NONE, NONE);
+      int speed = G.f[0].vx * sign;
+      CHECK(frame <= 12 ? speed > 0 : speed == 0);
+      if (speed > peak) peak = speed;
+    }
+    CHECK(G.f[0].state == S_IDLE);
+    CHECK(peak == (back ? R.d[n].dash_back : R.d[n].dash));
+    CHECK((G.f[0].x-start)*sign == 9*peak);
+    CHECK(9*peak > duration*(back ? R.d[n].back : R.d[n].walk));
+  }
+  /* Two fastest dashes cannot exchange sides, push through a corner,
+   * or carry a retreating fighter past the edge. */
+  fresh(2, 2, -950, 950);
+  tick(dpad(6,0), dpad(4,0)); tick(NONE,NONE); tick(dpad(6,0), dpad(4,0));
+  CHECK(G.f[0].state == S_DASHF && G.f[1].state == S_DASHF);
+  for (int i = 0; i < 18; i++) {
+    tick(NONE,NONE);
+    CHECK(G.f[1].x-G.f[0].x >= 560);
+  }
+  fresh(2, 2, FT_WALL-900, FT_WALL);
+  tick(dpad(6,0),NONE); tick(NONE,NONE); tick(dpad(6,0),NONE);
+  for (int i = 0; i < 18; i++) {
+    tick(NONE,NONE);
+    CHECK(G.f[1].x == FT_WALL && G.f[0].x <= FT_WALL-560);
+  }
+  fresh(2, 2, -FT_WALL+320, 0);
+  tick(dpad(4,0),NONE); tick(NONE,NONE); tick(dpad(4,0),NONE);
+  CHECK(G.f[0].invuln == 5);
+  for (int i = 0; i < 22; i++) {
+    tick(NONE,NONE);
+    CHECK(G.f[0].x >= -FT_WALL);
+    CHECK((G.f[0].invuln > 0) == (i < 4));
+  }
+  CHECK(G.f[0].x == -FT_WALL);
   /* fast forward / back alternation walks each way and never dashes */
   fresh(0, 1, -1500, 3000);
   int dashes = 0, walks_f = 0, walks_b = 0;

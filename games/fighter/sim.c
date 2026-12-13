@@ -294,6 +294,14 @@ static bool double_tap(const ft_fighter *f, bool forward, int window) {
   return false;
 }
 
+/* Dash speeds in moves.txt are peak mm/tick. Sum the eased velocity
+ * in eighths before rounding so the full step covers exactly 9 * speed.
+ * The animation samples the same curve for push-off and foot contact. */
+int ft_dash_distance(int speed, int tick) {
+  static const uint8_t travel[FT_DASH_TRAVEL+1] = { 0,3,8,15,23,31,39,47,55,62,67,70,72 };
+  return speed * travel[tick < 0 ? 0 : tick > FT_DASH_TRAVEL ? FT_DASH_TRAVEL : tick] / 8;
+}
+
 static void set_state(ft_fighter *f, int s) { f->state = (uint8_t)s; f->t = 0; }
 /* turn to the other fighter (when they stand on the same spot, keep the facing) */
 static void face_other(ft_game *g, int i) {
@@ -485,8 +493,8 @@ static void control(ft_game *g, int i) {
     bool drift = walking && dir != 6 && dir != 4 && side == (f->state == S_WALKF ? 1 : -1);
     f->drift_t = drift ? (uint8_t)(f->drift_t < 250 ? f->drift_t + 1 : 250) : 0;
     if (drift && down && f->drift_t >= FT_DRIFT_CROUCH) drift = false; /* held down-forward long enough: a crouch */
-    if (double_tap(f, true, 14)) { set_state(f, S_DASHF); cw_cmd_consume(&f->cb); emit(g, EV_DUST, i, 2, f->x, 0); break; }
-    if (double_tap(f, false, 14)) { set_state(f, S_DASHB); f->invuln = 5; cw_cmd_consume(&f->cb); emit(g, EV_DUST, i, 2, f->x, 0); break; }
+    if (double_tap(f, true, 14)) { set_state(f, S_DASHF); f->vx = 0; cw_cmd_consume(&f->cb); emit(g, EV_DUST, i, 2, f->x, 0); break; }
+    if (double_tap(f, false, 14)) { set_state(f, S_DASHB); f->vx = 0; f->invuln = 5; cw_cmd_consume(&f->cb); emit(g, EV_DUST, i, 2, f->x, 0); break; }
     bool up = dir >= 7;
     if (drift && up && f->drift_t >= FT_DRIFT_JUMP) {
       /* held up long enough on the diagonal: the walk's side jump, taking off now (the drift frames were its prejump) */
@@ -605,14 +613,13 @@ static void control(ft_game *g, int i) {
     if (f->stun) f->stun--;
     if (!f->stun) { set_state(f, S_AIRHIT); f->vy = 70; f->vx = -fw * 25; }
     break;
-  case S_DASHF:
-    f->vx = f->t <= 12 ? fw * d->dash / 8 : 0;
-    if (f->t >= 18) set_state(f, S_IDLE);
+  case S_DASHF: case S_DASHB: {
+    bool forward = f->state == S_DASHF;
+    int speed = forward ? d->dash : d->dash_back;
+    f->vx = (forward ? fw : -fw) * (ft_dash_distance(speed, f->t) - ft_dash_distance(speed, f->t-1));
+    if (f->t >= (forward ? FT_DASH_F : FT_DASH_B)) set_state(f, S_IDLE);
     break;
-  case S_DASHB:
-    f->vx = f->t <= 12 ? -fw * d->dash_back / 8 : 0;
-    if (f->t >= 22) set_state(f, S_IDLE);
-    break;
+  }
   case S_LAND:
     if (f->t >= f->stun) set_state(f, S_IDLE);
     break;
