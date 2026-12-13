@@ -2,12 +2,12 @@
 // The unvoiced onsets use breath or high-passed noise. No sampled voice.
 import {writeFileSync} from 'node:fs';
 const rate = 44100, tau = 2*Math.PI;
-let seed = 214;
-function noise() {
-  seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
-  return seed / 2147483648 - 1;
-}
-function render(name, keys) {
+function render(name, seed, keys) {
+  // Separate noise streams keep edits to one call out of the other.
+  function noise() {
+    seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
+    return seed / 2147483648 - 1;
+  }
   // Each key is [ms, pitch, gain, breath, frication, first three resonances].
   const samples = new Float32Array(Math.round(keys.at(-1)[0]*rate/1000));
   let phase = 0, lo = 0, peak = 0, j = 0;
@@ -39,13 +39,21 @@ function render(name, keys) {
   writeFileSync(new URL('../assets/audio/tempo_'+name+'.wav',import.meta.url),wav);
 }
 const ee = [335,2480,3260], ah = [830,1380,2720], nasal = [285,1050,2050], aw = [635,1030,2580];
-render('hee', [
-  [0,305,0,0,0,...ee],[17,345,.02,.32,.03,...ee],[42,406,.75,.09,0,...ee],
-  [86,438,.68,.04,0,...ee],[132,391,.04,.03,0,...ee],[151,405,0,.18,.03,...ee],
-  [181,473,.72,.09,0,...ee],[222,492,.84,.04,0,...ee],[286,381,.59,.04,0,...ee],
-  [333,318,.14,.075,0,...ee],[366,263,0,0,0,...ee]
+render('hee', 214, [
+  // A short unvoiced T release into a long, rising "teeee".
+  [0,438,0,0,0,...ee],[4,442,0,.07,.54,...ee],[13,456,0,.12,.19,...ee],
+  [32,498,.21,.16,.035,...ee],[58,532,.75,.055,0,...ee],
+  [119,562,.82,.035,0,...ee],[218,553,.72,.05,0,...ee],
+  [287,537,.64,.04,0,...ee],[336,503,.35,.07,0,...ee],
+  [364,477,0,0,0,...ee],
+  // Leave a gap, then breathe into a higher "heeee" and glide down.
+  [447,508,0,0,0,...ee],[471,534,0,.36,.025,...ee],
+  [500,561,.12,.27,.01,...ee],[531,594,.72,.065,0,...ee],
+  [590,625,.82,.04,0,...ee],[682,607,.74,.04,0,...ee],
+  [749,584,.66,.04,0,...ee],[809,526,.49,.055,0,...ee],
+  [858,462,.17,.06,0,...ee],[890,427,0,0,0,...ee]
 ]);
-render('sham', [
+render('sham', 2660695920, [
   [0,185,0,0,0,...ah],[16,193,0,.08,.31,...ah],[78,222,0,.11,.29,...ah],
   [100,247,.64,.06,.04,...ah],[153,258,.8,.03,0,...ah],[204,215,.37,.01,0,...nasal],
   [251,211,.29,.01,0,...nasal],[273,262,.68,.05,0,...aw],[326,297,.87,.04,0,...aw],

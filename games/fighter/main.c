@@ -62,7 +62,7 @@ static struct {
   cw_font font_ui, font_bold, font_score;
   cw_sound sfx[SFX_N];
   cw_sound music[STAGES];
-  cw_voice music_voice;
+  cw_voice music_voice, tempo_voice[2];
   cw_bus music_bus, sfx_bus;
   float shown_hp[2];
   float lag_hp[2];
@@ -451,7 +451,12 @@ static void fixed(void *u, double dt) {
     const ft_fighter *f = &G.sim.f[i];
     if (calling[i] || f->state != S_ATTACK || f->mv == played || (f->mv != M_SP1 && f->mv != M_SP2)) continue;
     if (strcmp(G.roster.d[f->def].id, "tempo")) continue;
-    sfx(f->mv == M_SP1 ? SFX_HEE : SFX_SHAM, .72f, 1);
+    /* The held vowels outlast recovery. Crossfade a quick repeat so one
+     * fighter never sings over himself. */
+    cw_sound call = G.sfx[f->mv == M_SP1 ? SFX_HEE : SFX_SHAM];
+    if (CW_HANDLE_IS_NULL(call)) continue;
+    if (!CW_HANDLE_IS_NULL(G.tempo_voice[i])) cw_voice_stop(G.tempo_voice[i], .02f);
+    G.tempo_voice[i] = cw_audio_play(call, &(cw_play_desc){ .bus = G.sfx_bus, .volume = .72f, .pitch = 1 });
     played = f->mv;
   }
   {
