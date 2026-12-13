@@ -1130,7 +1130,8 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   memset(&base, 0, sizeof base);
   float t = (float)(g->tick + (unsigned)who * 17);
   stance(&base, s, nr, t);
-  if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB || f->state == S_DASHF || f->state == S_DASHB)
+  if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB || f->state == S_DASHF || f->state == S_DASHB ||
+      f->state == S_CROUCH || f->state == S_BLOCK)
     guard_motion(&base, s, nr, t);
   *out = base;
   switch (f->state) {
@@ -1190,9 +1191,41 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     }
     break;
   }
-  case S_CROUCH: {
-    out->off[1] = -0.38f; leg(out, 1, nr, 1.15f, s->stance, 1.7f); leg(out, 0, nr, 0.95f, s->stance + 0.05f, 1.6f);
-    out->r[SPINE][0] = 0.3f;
+  case S_CROUCH: case S_BLOCK: {
+    /* Keep the ankle spacing from each fighter's own stance. Lower the
+     * pelvis and let plant_feet fold the knees over those same anchors. */
+    bool block = f->state == S_BLOCK, low = !block || f->crouch_block;
+    float beat = cw_sin(t*(.055f+.036f*s->bounce));
+    float force = block ? sm(0,11,f->stun) : 0;
+    float recoil = force*(1-sm(1,7,f->t));
+    float side = nr ? 1 : -1;
+    out->off[1] = (low ? -.405f : -.135f) - .048f*force + .011f*beat;
+    out->off[2] = low ? -.044f : -.012f;
+    out->r[SPINE][0] = (low ? .39f : .19f) - .18f*recoil;
+    out->r[CHEST][0] = .085f+.035f*beat-.075f*recoil;
+    out->r[CHEST][1] += side*(.17f*recoil-.075f*force);
+    out->r[HEAD][1] = -out->r[SPINE][1]-out->r[CHEST][1];
+    out->r[HEAD][0] = (low ? -.39f : -.14f)+.14f*recoil;
+    if (low && s->kind == MARA) {
+      /* Hinge at the waist so the coat trails behind her heels. Keep
+       * the same leg angles in world space through the transition. */
+      float hinge = .49f + .08f*force;
+      out->r[HIPS][0] = hinge;
+      out->r[THI_L][0] -= hinge;
+      out->r[THI_R][0] -= hinge;
+      out->r[SPINE][0] -= hinge;
+    }
+    if (block) {
+      /* Shield the temple with the rear glove. The lead forearm
+       * drops to the ribs on a low block and folds in on contact. */
+      float wide = s->kind == GRIT ? .12f : 0;
+      arm(out,1,nr,(low ? .94f : 1.38f)+.05f*beat-.18f*recoil,
+          .16f+wide,(low ? 1.66f : 1.9f)+.27f*recoil,.05f);
+      arm(out,0,nr,(low ? 1.36f : 1.14f)-.12f*recoil,.21f+wide,2.08f+.14f*force,-.1f);
+      out->r[nr ? FAR_R : FAR_L][1] = side*.28f;
+      out->r[nr ? HAND_R : HAND_L][0] *= .28f;
+      hands(out,s->kind == MARA ? .4f : .93f);
+    }
     break;
   }
   case S_PREJUMP: case S_LAND: {
@@ -1243,13 +1276,6 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     out->r[nr ? FAR_R : FAR_L][0] -= .46f*drive;
     out->r[nr ? UAR_L : UAR_R][0] -= .19f*drive;
     out->r[nr ? FAR_L : FAR_R][0] -= .25f*catch;
-    break;
-  }
-  case S_BLOCK: {
-    float k = (float)cw_sin((float)f->t * 0.8f) * 0.04f;
-    arm(out, 1, nr, 1.9f, 0.1f, 2.0f + k, 0); arm(out, 0, nr, 1.8f, 0.15f, 2.0f, 0);
-    out->r[SPINE][0] = 0.25f; out->r[HEAD][0] = 0.2f;
-    if (f->crouch_block) { out->off[1] = -0.38f; leg(out, 1, nr, 1.15f, s->stance, 1.7f); leg(out, 0, nr, 0.95f, s->stance, 1.6f); }
     break;
   }
   case S_HIT: {
@@ -1538,7 +1564,9 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
     float clearance = drop + reach.y;
     /* Absorb the last few centimetres of hip travel on recovery and
      * let Tempo rock over his feet without carrying them along. */
-    if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB)
+    if (f->state == S_CROUCH || f->state == S_BLOCK)
+      reach.z -= hip.z; /* include the hip joint's travel when the pelvis pitches */
+    else if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB)
       reach.z -= cw_clampf(hip.z, -.05f, .05f);
     float weight = m->walk;
     if (m->settling) {
@@ -1813,6 +1841,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
     float sy = sqrtf(hw->e[4] * hw->e[4] + hw->e[5] * hw->e[5] + hw->e[6] * hw->e[6]);
     float up = sy > 1e-6f ? hw->e[5] / sy : 1, hang = cw_clampf((up - 0.55f) / 0.3f, 0, 1);
     hang = hang * hang * (3 - 2 * hang);
+    hang *= 1-sm(.02f,.38f,m->cur[HIPS][0]);
     if (fabsf(hang - m->hang) > 0.01f || (hang != m->hang && (hang == 0 || hang == 1))) { cw_node_set(m->skirt, "skirt_hang", cw_val_float(hang)); m->hang = hang; }
   }
 }
