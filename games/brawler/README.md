@@ -54,6 +54,13 @@ heel and off the toe, with the ankle moving around each contact point. The shoul
 pivot advances ahead of a punch, while the trailing heel lifts and the toes stay on the street. Two small contact
 shadows follow each player’s soles.
 
+### Checking breakable props
+
+After rebuilding scenery with `node games/brawler/tools/make-world.mjs`, run `node tests/brawler-props.mjs`
+from the repository root. It checks the crate straps, bin wheels, front skid and upright barrel against
+the placement heights in `src/level.c`. The same barrel rolls across Factory Roof, so the test also checks
+both ends through a full turn.
+
 ### Rebuilding and checking the playable cast
 
 After making the base textures, run these commands from the repository root.

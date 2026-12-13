@@ -44,6 +44,9 @@ const DEFS = {
   ochre: { set: null, tint: [.46,.115,.017], rough: .95 },
   packing: { set: null, tint: [.28,.151,.064], rough: .95 },
   slate: { set: null, tint: [.024,.034,.052], rough: .95 },
+  plum: { set: null, tint: [.104,.049,.165], rough: .39, metal: .3 },
+  lagoon: { set: null, tint: [.02,.1,.14], emissive: [.04,.74,1.17] },
+  sherbet: { set: null, tint: [.14,.03,.07], emissive: [1.37,.057,.343] },
   iron: { set: null, tint: [.145,.157,.16], rough: .59, metal: .55 },
   brass: { set: null, tint: [.88,.43,.041], rough: .64, metal: .35 },
   tube: { set: null, tint: [.27,.25,.18], emissive: [1.35,1.08,.64] },
@@ -636,6 +639,143 @@ writeProp('quay', m => {
   }
 });
 
+// Neon Arcade. Reuse the positions of the baked cabinet shells. The
+// machine faces and shop signs share five material batches along the block.
+writeProp('midway', m => {
+  const box = (mat,x,y,z,w,h,d) => m.box(mat,[x,y,z],[w,h,d]);
+  const panel = (mat,x,y,z,w,h) => m.quad(mat,
+    [x-w/2,y-h/2,z],[x+w/2,y-h/2,z],[x+w/2,y+h/2,z],[x-w/2,y+h/2,z],
+    [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+  // Five-bit scanlines. Merge adjacent pixels into a single strip.
+  const letters = {
+    A:[14,17,17,31,17,17,17], B:[30,17,17,30,17,17,30], C:[15,16,16,16,16,16,15],
+    D:[30,17,17,17,17,17,30], E:[31,16,16,30,16,16,31], K:[17,18,20,24,20,18,17],
+    N:[17,25,25,21,19,19,17], O:[14,17,17,17,17,17,14], R:[30,17,17,30,20,18,17],
+    S:[15,16,16,14,1,1,30], T:[31,4,4,4,4,4,4], U:[17,17,17,17,17,17,14],
+  };
+  function pixels(mat, rows, x, y, z, pitch) {
+    rows.forEach((bits,row) => {
+      for (let col=0;col<5;) {
+        if (!(bits & (16>>col))) { col++; continue; }
+        const begin=col;
+        while (col<5 && (bits & (16>>col))) col++;
+        panel(mat,x+((begin+col)/2-2.5)*pitch,y+((rows.length-1)/2-row)*pitch,z,(col-begin)*pitch,pitch);
+      }
+    });
+  }
+  function marquee(x,z,w,word,ink) {
+    box('slate',x,2.82,z+.49,w,.84,.92);
+    box('plum',x,3.244,z+.53,w+.08,.055,1);
+    box('plum',x,2.388,z+.53,w+.08,.055,1);
+    for (const y of [2.47,3.17]) panel(ink,x,y,z+.962,w-.08,.027);
+    const pitch=Math.min(.076,(w-.41)/(6*word.length-1));
+    [...word].forEach((c,i)=>pixels('tube',letters[c],x+(i-(word.length-1)/2)*6*pitch,2.82,z+.968,pitch));
+    const spare=(w-(word.length*6-1)*pitch)/2;
+    if (spare>.32) for(const side of [-1,1]) for(let j=-1;j<=1;j++)
+      panel(ink,x+side*(w-spare)/2,2.82+j*.1,z+.965,spare-.22,.039);
+  }
+  // Low, stepped entrance canopies alternate with the lettered signs.
+  function canopy(x,z,ink) {
+    box('slate',x,2.49,z+.577,2.38,.223,1.144);
+    for(let i=0;i<3;i++) {
+      const w=2.48-i*.43, y=2.653+i*.119;
+      box('plum',x,y,z+.62,w,.117,1.17);
+      panel(ink,x,y,z+1.212,w-.055,.029);
+    }
+    for(let i=-5;i<=5;i++) panel('tube',x+.208*i,2.49,z+1.16,.066,.057);
+    box('slate',x,2.82,z+1.214,.611,.538,.076);
+    pixels('tube',[4,14,31,21,4],x,2.82,z+1.26,.081);
+  }
+  function cabinet(x,id) {
+    const ink=id%2 ? 'lagoon' : 'sherbet', alt=id%2 ? 'sherbet' : 'lagoon';
+    // Recess the CRT under the visor. Break up the bright rectangle of
+    // the baked screen with a dark bezel and small, steady pixel sprites.
+    box('plum',x,1.862,-4.23,.87,.28,.43);
+    box('slate',x,1.387,-4.205,.78,.643,.06);
+    for(const side of [-1,1]) {
+      box('plum',x+side*.39,1.09,-4.24,.066,1.84,.203);
+      panel(ink,x+side*.39,1.09,-4.13,.023,1.73);
+      for(let j=-1;j<=1;j++) panel(ink,x+side*.227,1.866+j*.053,-4.006,.212,.022);
+    }
+    pixels('tube',[4,14,31,21,4],x,1.865,-4.002,.036);
+    for(let j=0;j<9;j++) panel('tube',x+.55*(hf(id,j+18)-.5),1.18+.398*hf(id,j+37),-4.17,.011,.011);
+    pixels(alt,[14,31,10,31,17],x+.102,1.506,-4.16,.023);
+    pixels(ink,[4,14,21,31,10],x-.082,1.276,-4.16,.024);
+    panel('tube',x-.082,1.387,-4.16,.013,.039);
+    box('plum',x,1.006,-4.122,.85,.13,.466);
+    panel(ink,x,1.016,-3.881,.8,.021);
+    m.cyl('slate',[x-.204,1.129,-4.01],.016,.125,{n:6});
+    m.cyl(alt,[x-.204,1.195,-4.01],.044,.066,{n:8});
+    for(let i=0;i<3;i++) m.cyl(i===2?alt:ink,[x+.069+i*.084,1.09,-4.045],.029,.044,{n:8});
+    box('slate',x,.571,-4.192,.724,.754,.102);
+    for(const s of [-1,1]) {
+      panel('plum',x+s*.081,.726,-4.13,.126,.19);
+      panel(alt,x+s*.081,.761,-4.12,.067,.018);
+    }
+    for(let j=0;j<4;j++) panel('plum',x,.349+j*.041,-4.13,.48,.022);
+    box('slate',x,.202,-4.57,.92,.092,1.04);
+  }
+
+  box('slate',(X0+X1)/2,.065,-11.16,X1-X0,.2,10.04);
+  box('slate',(X0+X1)/2,4,-23,X1-X0,8,.2);
+  let end;
+  for (const b of layout(2,THEMES[2])) {
+    const {cx,w,bi,zf,x0,shop,door}=b, left=cx-w/2, gap=left-end;
+    if (gap>.8) {
+      const mid=left-gap/2;
+      for (let i=0;i<3;i++) {
+        const z=-7.2-1.86*i;
+        for(const s of [-1,1]) box('plum',mid+s*(gap/2-.069),1.79,z,.156,3.3,.29);
+        box('slate',mid,3.34,z,gap,.19,.36);
+        panel(i%2?'sherbet':'lagoon',mid,3.32,z+.19,gap-.24,.043);
+        box('plum',mid,.175,z,gap,.016,.14);
+      }
+      for (let j=0;j<=6;j++) panel('slate',mid+(j/6-.5)*gap,1.143,-10.68,.047,1.99);
+      for(const y of [.66,1.94]) panel('slate',mid,y,-10.67,gap,.061);
+    }
+    end=cx+w/2;
+    if(cx<-17 || cx>92) continue;
+    const bay=freeBay(b,44);
+    if(hf(bi,43)>.55 && bay>=0) cabinet(x0+(bay+.5)*BAY,bi);
+    const ink=bi%2?'sherbet':'lagoon';
+    if (door>=0) {
+      const x=x0+(door+.5)*BAY;
+      box('plum',x,1.35,zf+.219,1.44,2.36,.062);
+      for(const s of [-1,1]) {
+        box('slate',x+.32*s,1.39,zf+.27,.592,2.17,.055);
+        panel(ink,x+.661*s,1.38,zf+.269,.029,2.18);
+        panel('plum',x+.32*s,1.772,zf+.301,.494,1.18);
+        for(const y of [1.393,1.442]) panel(ink,x+.32*s,y,zf+.312,.485,.019);
+        panel('plum',x+.32*s,.58,zf+.302,.494,.315);
+        box('tube',x+.079*s,1.224,zf+.336,.028,.307,.048);
+      }
+      box('slate',x,.221,zf+.357,1.57,.11,.66);
+    }
+    if (shop>=0) {
+      const x=x0+(shop+1)*BAY;
+      marquee(x,zf,3.67,'TOKENS',ink);
+      box('slate',x,1.367,zf+.297,3.43,2.428,.16);
+      for(const side of [-1,1]) {
+        const u=x+side*.794;
+        box('plum',u,1.556,zf+.42,1.484,1.56,.052);
+        for(let j=-3;j<=3;j++) panel('slate',u+j*.175,1.675,zf+.468,.03,1.22);
+        panel(ink,u,2.192,zf+.481,1.41,.037);
+        pixels('tube',[4,14,31,14,17],u,1.71,zf+.487,.098);
+        box('slate',u,1.153,zf+.501,.82,.22,.065);
+        panel('tube',u,1.163,zf+.548,.419,.052);
+      }
+      box('plum',x,.976,zf+.569,3.521,.149,.43);
+      panel(ink,x,.955,zf+.796,3.428,.025);
+    } else if (door>=0 && (bi===7 || bi===9 || bi===14)) {
+      canopy(x0+(door+.5)*BAY,zf,ink);
+    } else if (door>=0 || w>5) {
+      const word=bi===13 ? 'SODA' : bi%3===0 ? 'TURBO' : 'ARCADE';
+      marquee(cx,zf,Math.min(5.05,w-.33),word,ink);
+    }
+  }
+  for(const g of m.groups.values()) g.uv.length=0;
+});
+
 // Factory Roof. Extend the deck through the service passages and hang
 // pipe bridges between the buildings. Keep the fighting lane clear.
 writeProp('gantries', m => {
@@ -716,28 +856,98 @@ writeProp('gantries', m => {
 });
 
 function crate(m) {
-  m.box('wood', [0, 0, 0], [0.84, 0.84, 0.84], { uv: 0.84 });
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.box('wood_dark', [sx * 0.4, 0, sz * 0.4], [0.1, 0.9, 0.1], { uv: 0.6 });
-  for (const sy of [-1, 1]) { m.box('wood_dark', [0, sy * 0.4, 0], [0.9, 0.1, 0.9], { uv: 0.6 }); }
-  for (const sd of [-1, 1]) {
-    m.box('steel', [0, 0, sd * 0.44], [0.12, 0.88, 0.02], { uv: 0.5 });
-    m.box('steel', [sd * 0.44, 0, 0], [0.02, 0.88, 0.12], { uv: 0.5 });
+  // Recessed vertical planks behind a frame. Rotate the front and back
+  // braces in place so their wood grain follows the length of the board.
+  for(let i=-2;i<=2;i++) m.box('wood',[i*.16,0,0],[.153,.722,.79],{uv:.82});
+  for(const s of [-1,1]) {
+    m.box('wood_dark',[0,.399*s,0],[.9,.102,.9],{uv:.76});
+    for(const z of [-.391,.391]) m.box('wood_dark',[s*.391,0,z],[.111,.713,.111],{uv:.72});
+    for(const y of [-.21,0,.21]) m.box('wood',[.402*s,y,0],[.027,.201,.677],{uv:.75});
+    const g=m.g('wood_dark'), start=g.pos.length;
+    m.box('wood_dark',[0,0,s*.418],[.94,.124,.054],{uv:.88});
+    for(let i=start;i<g.pos.length;i+=3) for(const a of [g.pos,g.nrm]) {
+      const x=a[i], y=a[i+1];
+      a[i]=(x-s*y)*Math.SQRT1_2;
+      a[i+1]=(s*x+y)*Math.SQRT1_2;
+    }
+    for(const x of [-.31,.31]) {
+      m.box('steel',[x,.45*s,0],[.049,.009,.901],{uv:.4});
+      for(const z of [-.452,.452])
+        m.box('steel',[x,.399*s,z],[.049,.111,.01],{uv:.4});
+      m.cyl('steel',[x,x*s,.449*s],.019,.009,{axis:'z',n:6});
+    }
   }
-  // diagonal brace on the front, as two thin boards
-  m.box('wood_dark', [0, 0, 0.43], [0.06, 0.06, 0.04], { uv: 0.3 });
 }
+
 function barrel(m) {
-  m.cyl('steel_blue', [0, 0, 0], 0.33, 0.98, { n: 24, uv: 1.2, caps: true });
-  for (const y of [-0.34, 0, 0.34]) m.cyl('steel_blue', [0, y, 0], 0.355, 0.07, { n: 24, uv: 1, caps: false });
-  m.cyl('steel_dark', [0, 0.5, 0], 0.30, 0.04, { n: 24, uv: 1 });
-  m.cyl('steel', [0.1, 0.52, 0.08], 0.05, 0.04, { n: 10, uv: 0.5 });
+  // Folded chimes and two swaged ribs. The roof set piece rolls on
+  // the outer radius of these ribs (0.355 m in level.c).
+  const ring = (mat,y0,r0,y1,r1) => m.cyl(mat,[0,(y0+y1)/2,0],r0,y1-y0,{r1,n:24,uv:1.2,caps:false});
+  for(const [a,b] of [[-.457,-.26],[-.18,.18],[.26,.457]]) ring('steel_blue',a,.33,b,.33);
+  for(const y of [-.22,.22]) {
+    ring('steel_blue',y-.04,.33,y-.016,.355);
+    ring('steel',y-.016,.355,y+.016,.355);
+    ring('steel_blue',y+.016,.355,y+.04,.33);
+  }
+  for(const s of [-1,1]) {
+    m.cyl('steel_dark',[0,s*.459,0],.332,.014,{n:24,uv:.8});
+    ring('steel',s*.471-.019,.343,s*.471+.019,.343);
+    // Sloped metal return from the lip to the inset end plate.
+    ring('steel',s*.49,.343,s*.463,.311);
+    ring('steel',s*.452,.343,s*.441,.33);
+    ring('steel',s*.369,.333,s*.391,.333);
+  }
+  for(const [x,r] of [[-.192,.061],[.211,.036]]) {
+    m.cyl('steel',[x,.479,.056],r,.032,{n:12,uv:.38});
+    m.cyl('steel_dark',[x,.498,.056],r*.74,.016,{n:6,uv:.4});
+  }
+  // Twin upright arrows on a curved shipping label.
+  const patch=(mat,a,b,lo,hi,r) => {
+    const p=(u,y)=>[r*Math.sin(u),y,r*Math.cos(u)], mid=(a+b)/2;
+    m.quad(mat,p(a,lo),p(b,lo),p(b,hi),p(a,hi),[Math.sin(mid),0,Math.cos(mid)],[0,0],[.12,0],[.12,.12],[0,.12]);
+  };
+  for(let i=-4;i<4;i++) patch('label',i*.11,(i+1)*.11,-.129,.129,.334);
+  for(const s of [-1,1]) {
+    const a=.18*s;
+    patch('steel_dark',a-.051,a+.051,-.068,.031,.339);
+    for(let j=0;j<4;j++) {
+      const w=.131-.031*j;
+      patch('steel_dark',a-w,a+w,.031+j*.016,.047+j*.016,.34);
+    }
+  }
+  for(let j=-2;j<2;j++) patch('steel_dark',j*.157,(j+1)*.157,-.097,-.083,.339);
 }
+
 function bin(m) {
-  m.box('metal_green', [0, 0, 0], [0.8, 0.96, 0.7], { uv: 1.2 });
-  m.box('plastic', [0, 0.54, -0.02], [0.86, 0.12, 0.76], { uv: 1 });
-  m.box('plastic', [0, 0.6, 0.3], [0.8, 0.04, 0.08], { uv: 1 });
-  for (const sx of [-1, 1]) m.cyl('steel_dark', [sx * 0.34, -0.5, -0.26], 0.07, 0.08, { axis: 'x', n: 10, uv: 0.5 });
-  m.box('steel_dark', [0, -0.46, 0], [0.82, 0.06, 0.72], { uv: 1 });
+  // Taper the moulded tub above a pair of wheels and a front skid.
+  const g=m.g('steel_green');
+  m.box('steel_green',[0,.036,0],[.81,.94,.695],{uv:.84});
+  for(let i=0;i<g.pos.length;i+=3) {
+    const k=.912+.15*g.pos[i+1];
+    g.pos[i]*=k;
+    g.pos[i+2]*=k;
+    // Tilt the side normals to follow the taper.
+    if(g.nrm[i+1]===0) {
+      const slope=g.nrm[i] ? .405*.15 : .3475*.15;
+      g.nrm[i+1]=-slope;
+      const length=Math.hypot(1,slope);
+      for(let j=0;j<3;j++) g.nrm[i+j]/=length;
+    }
+  }
+  m.box('steel_dark',[0,-.456,0],[.706,.076,.597],{uv:1});
+  m.box('steel_dark',[0,-.524,.239],[.67,.092,.088],{uv:1});
+  for(const s of [-1,1]) {
+    m.cyl('plastic',[s*.343,-.451,-.239],.119,.079,{axis:'x',n:14,uv:.5});
+    m.cyl('steel_green',[s*.386,-.451,-.239],.064,.015,{axis:'x',n:10,uv:.4});
+    m.box('steel_green',[s*.303,.038,.323],[.047,.897,.061],{uv:.77});
+    m.box('plastic',[s*.308,.506,-.359],[.138,.13,.117],{uv:.4});
+    m.box('plastic',[s*.26,.614,0],[.078,.04,.59],{uv:.7});
+  }
+  m.box('steel_green',[0,.449,0],[.851,.087,.747],{uv:.81});
+  m.box('plastic',[0,.54,-.02],[.86,.12,.76],{uv:1});
+  m.box('plastic',[0,.528,.379],[.465,.064,.076],{uv:1});
+  m.box('steel_dark',[0,.197,.343],[.394,.197,.028],{uv:.4});
+  for(let j=-2;j<=2;j++) m.box('steel_green',[.068*j,.197,.361],[.035,.133,.02],{uv:.4});
 }
 /** a turned shape along y: profile [[y, r], ...] bottom to top, closed with caps where r > 0 at the ends */
 function lathe(m, mat, prof, o = {}) {

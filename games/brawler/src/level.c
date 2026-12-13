@@ -292,6 +292,9 @@ static void sp_build(cw_node s, int stage) {
   if (sp_crate.id) cw_node_set(sp_crate, "visible", cw_val_bool(false));
   if (sp_barrel.id) cw_node_set(sp_barrel, "visible", cw_val_bool(false));
 }
+/* Contact heights of the crate straps and the drum's two rolled ribs. */
+#define CRATE_HALF_HEIGHT 0.4545f
+#define DRUM_RADIUS 0.355f
 static void sp_show(void) {
   const struct setp *sp = &W.sp;
   bool crate = false, barrel = false;
@@ -304,7 +307,7 @@ static void sp_show(void) {
     if (sp->t >= T - fall && sp->t < T && sp_crate.id) {
       float tf = (float)(T - sp->t) / TPS; /* seconds still to fall */
       crate = true;
-      cw_node3d_set_position(sp_crate, (t3_vec3){ sp->x, 0.45f + 9.0f * tf * tf, sp->z });
+      cw_node3d_set_position(sp_crate, (t3_vec3){ sp->x, CRATE_HALF_HEIGHT + 9.0f * tf * tf, sp->z });
       cw_node3d_set_rotation(sp_crate, (t3_vec3){ 0.35f * tf, 0.4f + 0.6f * tf, -0.25f * tf });
     }
   } else if (sp->kind == 2) {
@@ -315,8 +318,8 @@ static void sp_show(void) {
     fx_warn(8, W.cam_x, sp->z, hw, 0.5f, k); /* the whole lane, across the picture */
     if (sp->t > T && sp_barrel.id) {
       barrel = true;
-      cw_node3d_set_position(sp_barrel, (t3_vec3){ sp->x, 0.355f, sp->z });
-      cw_node3d_set_rotation(sp_barrel, (t3_vec3){ 1.5708f, sp->x / 0.355f, 0 }); /* on its side, rolling */
+      cw_node3d_set_position(sp_barrel, (t3_vec3){ sp->x, DRUM_RADIUS, sp->z });
+      cw_node3d_set_rotation(sp_barrel, (t3_vec3){ 1.5708f, sp->x / DRUM_RADIUS, 0 }); /* on its side, rolling */
     }
   }
   if (sp->kind == 0) fx_warn(8, 0, 0, 0, 0, 0);
@@ -356,7 +359,7 @@ static void level_props(cw_node s, int stage, float len, bool keep) {
     p->drop = cw_rng_int(&r, 0, 9);
     if (!keep) nodes[np] = spawn_glb(s, PROP_GLB[p->kind], NULL, true);
     p->node = nodes[np];
-    static const float PY[3] = { 0.42f, 0.49f, 0.57f };
+    static const float PY[3] = { CRATE_HALF_HEIGHT, 0.49f, 0.57f };
     cw_node3d_set_position(p->node, (t3_vec3){ x, PY[p->kind], p->z });
     cw_node3d_set_rotation(p->node, (t3_vec3){ 0, (float)cw_rng_range(&r, -0.4f, 0.4f), 0 });
   }
@@ -462,6 +465,7 @@ void level_build(int stage) {
   }
   if ((stage & 3) == 0) spawn_glb(s, "models/stoops.glb", NULL, false);
   if ((stage & 3) == 1) spawn_glb(s, "models/quay.glb", NULL, false);
+  if ((stage & 3) == 2) spawn_glb(s, "models/midway.glb", NULL, false);
   if ((stage & 3) == 3) spawn_glb(s, "models/gantries.glb", NULL, false);
   /* puddles (wet stages): glossy water blended over the street, many shapes, placed where water collects (make-world.mjs) */
   if ((stage & 3) != 2) {
