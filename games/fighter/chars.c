@@ -754,9 +754,6 @@ static void strike(pose *p, const spec *s, int nr, int slot, int strength) {
   switch (slot) {
   case M_6P: arm(p, 0, nr, 1.5f, 0.1f, 0.1f, 0); p->r[SPINE][0] = 0.25f; p->r[SPINE][1] = -0.6f; p->r[CHEST][1] = -0.35f; p->off[2] = 0.3f; p->off[1] -= 0.08f;
              leg(p, 1, nr, 0.95f, s->stance, 1.1f); leg(p, 0, nr, -0.55f, s->stance, 0.15f); break;
-  /* in a hop */
-  case M_JP: arm(p, 1, nr, 1.55f, 0.1f, 0.1f, 0); p->r[SPINE][0] = 0.3f; leg(p, 1, nr, 1.1f, 0.1f, 1.5f); leg(p, 0, nr, 0.5f, 0.1f, 1.8f); break;
-  case M_JK: leg(p, 1, nr, 1.4f, 0.05f, 0.3f); leg(p, 0, nr, 0.4f, 0.1f, 2.0f); p->r[SPINE][0] = 0.4f; arm(p, 1, nr, 0.8f, 0.4f, 1.2f, 0); arm(p, 0, nr, 0.8f, 0.4f, 1.2f, 0); break;
   case M_SP1: case M_SUPER:
     if (s->kind == 2 && slot == M_SP1) { /* slide */
       p->off[1] = -0.55f; p->off[2] = 0.3f; leg(p, 1, nr, 1.5f, 0.05f, 0.05f); leg(p, 0, nr, 0.3f, 0.4f, 2.0f); p->r[SPINE][0] = -0.5f; p->r[CHEST][0] = -0.3f;
@@ -790,8 +787,7 @@ static void windup(pose *p, const spec *s, int nr, int slot) {
 /* Follow-through: from the strike, the body keeps turning a little past it and the limb drops with its weight before it
  * comes back to the guard (the strike pose with these changes) */
 static void follow(pose *p, int slot) {
-  if (slot <= M_6P || slot == M_JP) { p->r[SPINE][1] -= 0.18f; p->r[CHEST][1] -= 0.12f; p->r[UAR_R][0] *= 0.8f; p->r[UAR_L][0] *= 0.8f; p->off[2] += 0.03f; }
-  else if (slot == M_JK) { p->r[THI_R][0] *= 0.55f; p->r[THI_L][0] *= 0.55f; p->r[SHI_R][0] += 0.5f; p->r[SHI_L][0] += 0.3f; p->r[SPINE][0] += 0.12f; p->r[SPINE][1] -= 0.15f; }
+  if (slot <= M_6P) { p->r[SPINE][1] -= 0.18f; p->r[CHEST][1] -= 0.12f; p->r[UAR_R][0] *= 0.8f; p->r[UAR_L][0] *= 0.8f; p->off[2] += 0.03f; }
   else { p->r[SPINE][0] += 0.1f; p->off[1] -= 0.04f; }
 }
 
@@ -1374,6 +1370,88 @@ static void hit_response(pose *p, const ft_fighter *f, int nr) {
   blend(p,&guard,p,strength*(1-recover));
 }
 
+static void jump_pose(pose *out, const spec *s, int nr, float t, const ft_fighter *f, const ft_def *d) {
+  pose base = *out;
+  /* Phase the knees off vertical speed so a finished air attack
+   * rejoins the descent. Open the stance before touching down. */
+  float v = cw_clampf((float)f->vy / d->jump_v, -1, 1);
+  float tuck = 1 - v * v;
+  float fall = sm(.12f, .97f, -v);
+  float drive = cw_clampf((float)(f->vx * f->facing) / 55, -1, 1);
+  float trail = 1 - (v+.16f)*(v+.16f);
+  float side = nr ? 1 : -1;
+  out->off[1] = -.025f * tuck;
+  leg(out, 1, nr, .57f + .88f*tuck + .23f*v, .14f, .71f + 1.04f*tuck);
+  leg(out, 0, nr, .05f + .38f*trail - .24f*drive, .18f, .56f + 1.16f*trail);
+  arm(out, 1, nr, 1.03f + .34f*v, .29f + .31f*fall, 1.21f, .08f);
+  arm(out, 0, nr, .83f - .34f*v, .42f + .28f*tuck, 1.54f - .47f*tuck, -.12f);
+  out->r[SPINE][0] += .14f*tuck + .13f*drive;
+  out->r[HEAD][0] -= .16f*drive;
+  float twist = side*(.19f*v + .09f)*tuck;
+  out->r[CHEST][1] += twist;
+  out->r[HEAD][1] -= twist;
+  switch (s->kind) {
+  case BOLT: /* Drive one knee and keep the other hand at the chin. */
+    arm(out, 0, nr, .94f - .22f*v, .23f, 1.88f, -.14f);
+    break;
+  case GRIT: /* Wide elbows and a compact, two-knee tuck. */
+    leg(out, 0, nr, .12f + .78f*trail, .33f, .54f + 1.27f*trail);
+    arm(out, 1, nr, 1.37f + .27f*v, .52f, .84f, -.12f);
+    out->r[SPINE][0] += .18f*tuck;
+    hands(out, .32f);
+    claws(out, .48f);
+    break;
+  case VEX: /* Scissor the legs and roll the near shoulder. */
+    leg(out, 1, nr, .64f + 1.12f*tuck + .21f*v, .19f, .73f + 1.36f*tuck);
+    out->r[CHEST][2] += side*.22f*tuck;
+    arm(out, 0, nr, .52f - .62f*v, .64f, 1.12f, -.18f);
+    break;
+  case MARA: /* Float with the front palm extended. */
+    arm(out, 1, nr, 1.42f + .38f*v, .22f, .48f, .05f);
+    arm(out, 0, nr, .38f - .54f*v, .74f, .87f, -.21f);
+    hand(out, 1, nr, .12f);
+    out->r[nr ? HAND_R : HAND_L][0] = -.58f;
+    out->r[SPINE][0] -= .20f*tuck;
+    break;
+  case TEMPO: /* Hit a high wrist lock, then unwind into the catch. */
+    arm(out, 1, nr, 1.19f + 1.17f*tuck, .48f, .44f, .04f);
+    arm(out, 0, nr, .39f - .82f*tuck, .84f, .66f, -.18f);
+    out->r[nr ? HAND_R : HAND_L][0] = -.72f*tuck;
+    out->r[SPINE][2] += side*.25f*tuck;
+    hands(out, .28f);
+    break;
+  }
+  if (v < -.24f) {
+    guard_motion(&base, s, nr, t);
+    blend(out, out, &base, sm(.24f, .82f, -v));
+  }
+}
+
+/* Sweep the striking limb through the active window as the shoulders
+ * turn. The back leg reaches down before a late hit touches the mat. */
+static void air_strike(pose *p, int nr, const ft_fighter *f, const ft_move *mv) {
+  float through = sm(mv->su, mv->su + mv->ac, f->t);
+  float turn = (nr ? 1 : -1)*(.16f - .34f*through);
+  float land = f->vy < 0 ? 1 - sm(0, 630, f->y) : 0;
+  p->r[CHEST][1] += turn;
+  leg(p, 0, nr, .4f - .51f*land, .14f, 1.9f - 1.46f*land);
+  if (f->mv == M_JK) {
+    leg(p, 1, nr, 1.55f - .28f*through, .08f, .28f - .12f*through);
+    arm(p, 1, nr, .8f, .4f, 1.2f, 0);
+    arm(p, 0, nr, .24f - .73f*through, .6f, .92f, -.1f);
+    p->r[SPINE][0] = -.19f + .26f*through;
+    p->r[HEAD][0] = .19f - .24f*through;
+  } else {
+    p->r[SPINE][0] = .3f;
+    p->r[HEAD][0] = -.22f;
+    leg(p, 1, nr, 1.1f, .1f, 1.5f);
+    arm(p, 1, nr, 1.64f - .21f*through, .13f, .14f, .02f);
+    hand(p, 1, nr, 1);
+    p->r[nr ? HAND_R : HAND_L][0] = 0;
+  }
+  p->r[HEAD][1] -= turn;
+}
+
 static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   const ft_fighter *f = &g->f[who];
   const spec *s = m->sp;
@@ -1482,33 +1560,20 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     break;
   }
   case S_PREJUMP: case S_LAND: {
-    /* Load the hips, then extend through takeoff. An empty jump has
-     * just three recovery ticks, while an air attack can hold longer. */
-    float load = f->state == S_PREJUMP ? 1 - sm(1, FT_PREJUMP, f->t) : 1 - sm(1, 7, f->t);
+    /* Sink over the guard footprint. The floor solve folds the knees
+     * without pulling the trailing shoe under the hips. */
+    guard_motion(out, s, nr, t);
+    bool launch = f->state == S_PREJUMP;
+    float load = launch ? 1 - sm(1, FT_PREJUMP, f->t) : 1 - sm(1, 7, f->t);
     out->off[1] = -.14f - .21f * load;
-    leg(out, 1, nr, .71f + .38f * load, s->stance, .92f + .67f * load);
-    leg(out, 0, nr, .23f + .51f * load, s->stance + .04f, .96f + .64f * load);
-    out->r[SPINE][0] = .17f + .21f * load;
-    out->r[HEAD][0] -= .16f * load;
-    arm(out, 0, nr, .74f - .43f * load, .35f, 1.47f, 0);
+    out->r[SPINE][0] += .23f * load;
+    out->r[HEAD][0] -= .18f * load;
+    arm(out, 0, nr, .74f - (launch ? .83f : .43f)*load, .35f, 1.47f, 0);
     break;
   }
-  case S_AIR: {
-    /* Sample the trajectory, including when an aerial move finishes
-     * partway down. The leading knee rises before the trailing foot. */
-    float v = cw_clampf((float)f->vy / d->jump_v, -1, 1);
-    float tuck = 1 - v * v;
-    float fall = sm(.12f, .97f, -v);
-    float drive = cw_clampf((float)(f->vx * f->facing) / 55, -1, 1);
-    out->off[1] = -.025f * tuck;
-    leg(out, 1, nr, .57f + .88f*tuck + .23f*v, .14f, .71f + 1.04f*tuck);
-    leg(out, 0, nr, .11f + .46f*tuck - .24f*drive, .18f, .56f + 1.02f*tuck + .24f*v);
-    arm(out, 1, nr, 1.03f + .34f*v, .29f + .31f*fall, 1.21f, .08f);
-    arm(out, 0, nr, .83f - .34f*v, .42f + .28f*tuck, 1.54f - .47f*tuck, -.12f);
-    out->r[SPINE][0] += .14f*tuck + .13f*drive;
-    out->r[HEAD][0] -= .16f*drive;
+  case S_AIR:
+    jump_pose(out, s, nr, t, f, d);
     break;
-  }
   case S_DASHF: case S_DASHB: {
     /* A short bound. Push through the back leg going in, the front leg
      * going out. Let the chest lead and the hips sink on the catch. */
@@ -1644,10 +1709,14 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       standing_kick(out, &base, s, nr, f->mv == M_8K, mv, f->t);
       break;
     }
+    /* Wind up from the current point in the jump and recover to the
+     * moving guard. Keep the trailing limbs in motion during contact. */
+    bool airborne = f->mv == M_JP || f->mv == M_JK;
+    if (airborne) jump_pose(&base, s, nr, t, f, d);
     pose ex = base, wu = base, ft;
-    strike(&ex, s, nr, f->mv, f->strength);
+    if (airborne) air_strike(&ex, nr, f, mv);
+    else strike(&ex, s, nr, f->mv, f->strength);
     windup(&wu, s, nr, f->mv);
-    ft = ex; follow(&ft, f->mv);
     if (f->t <= mv->su) { /* anticipation: into the wind-up, then the snap out of it into the strike */
       float p = (float)f->t / (float)(mv->su ? mv->su : 1);
       pose a;
@@ -1657,6 +1726,14 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     } else if (f->t <= mv->su + mv->ac) *out = ex; /* the active frames: exactly the strike (where the hitbox is) */
     else { /* follow-through, then back to the guard */
       float r = (float)(f->t - mv->su - mv->ac) / (float)(mv->rc ? mv->rc : 1);
+      if (airborne) {
+        /* The sweep already carries through the strike. Use all three
+         * ticks to fold the extended limb back into the moving tuck. */
+        blend(out, &ex, &base, sm(0, 1, r));
+        break;
+      }
+      ft = ex;
+      follow(&ft, f->mv);
       pose a;
       blend(&a, &ex, &ft, sm(0.0f, 0.3f, r));
       blend(out, &a, &base, sm(0.3f, 1.0f, r));
@@ -1847,6 +1924,11 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
     reach.z += (m->stride[i] - hip.z - reach.z) * weight;
     float plant = dance ? 0 : upright * (1 - sm(0.035f, 0.145f, clearance)) * (1 - sm(0, 0.08f, elevation));
     float shoe_pitch = 0;
+    if (f->state == S_PREJUMP || f->state == S_LAND) {
+      if (f->state == S_PREJUMP) reach.z = m->start_z[i];
+      reach.z -= hip.z;
+      plant = 1;
+    }
     if (f->state == S_DASHF || f->state == S_DASHB) {
       /* Transfer each ankle between two fixed spots on the floor. The
        * swing starts and ends at zero world velocity. Both feet clear
