@@ -1653,9 +1653,21 @@ static void field_crown(float x, float y, float z, float r, float h, bool fir, c
     mb_tri(b,ring[j][i],tip,j ? top : ring[1][i]);
   }
 }
-/* Irregular belts of firs on the crest behind the field. Only the last
- * four metres of terrain are used, beyond the background crowd lanes. */
+#include "farmlands.inc"
+
 static void field_edge(void) {
+  for (size_t i=0; i<sizeof ridge_farms/sizeof *ridge_farms; i++) {
+    const ridge_site *site = &ridge_farms[i];
+    wall_frame f = wall_of(site->wall,site->radius);
+    f.cx += site->along*f.tx;
+    f.cz += site->along*f.tz;
+    float y = bg_height(f.cx,f.cz);
+    if (i==0) field_mill(f,y);
+    else field_barn(f,y,(int)i);
+    field_orchard(f,(int)i);
+  }
+  /* Keep the crest trees in the last four metres of terrain,
+   * beyond the background crowd lanes. */
   sk_rng = 4109;
   uint32_t foliage = 9631;
   const float bark[3] = { .22f,.22f,.19f };
@@ -2000,6 +2012,8 @@ static void ab_mesh(int k) {
     m->emissive = (t3_color){ WINDOW_GLOW[id][0], WINDOW_GLOW[id][1], WINDOW_GLOW[id][2] };
     m->emissive_intensity = 1;
   }
+  if (k==K_CRATE && A.id==ARENA_BATTLE && bg_have && tune("skyline",1)>.5f)
+    field_sails(m);
   ab_sectors(b, m);
   t3_release(m);
 }
@@ -3016,6 +3030,7 @@ bool arena_outside_ground(float x, float z, float clear, float *y) {
   if (A.id == ARENA_BATTLE) {
     if (!bg_have || tune("skyline", 1) <= 0.5f) return false;
     float c = clear < 0 ? 0 : clear;
+    if (farm_footprint(x,z,c)) return false;
     for (size_t k = 0; k < sizeof BATTLE_OUTSIDE / sizeof *BATTLE_OUTSIDE; k++) {
       const float *b = BATTLE_OUTSIDE[k];
       if (x > b[0] + c && x < b[2] - c && z > b[1] + c && z < b[3] - c) { *y = bg_height(x, z); return true; }

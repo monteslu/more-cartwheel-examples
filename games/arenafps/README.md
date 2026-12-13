@@ -57,6 +57,8 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
   rooms whose stairs come up through the terrace floor.
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
+  The windmill rises above Quarry. Look for the twin grain bins above Relay and
+  the drying shed with a chimney south of Depot.
 
 ### Driving
 
@@ -115,6 +117,15 @@ building the autopilot cart, run the motion and reload test from the repository 
 
 ```sh
 node deps/cartwheel-engine/tools/with-gpu-suite.mjs cabins node tests/arenafps-cabins.mjs
+```
+
+The Farmlands windmill shares the timber material with the farm buildings.
+Its four sails turn as one mesh every ten seconds. Check a complete turn and
+a map reload on GL and WebGPU, then review the ridge from ground level.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs mill node tests/arenafps-mill.mjs
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs ridge node games/arenafps/tools/battle-shots.mjs gl --only quarry-mill,relay-barn,depot-shed,orchard
 ```
 
 For the CSG arenas, tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg

@@ -227,9 +227,12 @@ typedef struct arena {
   int nitems;
   t3_vec3 bounds_min, bounds_max;
   float kill_y;
+  cw_node sails;
+  t3_vec3 mill_hub;
+  t3_quat mill_yaw;
   cw_node cabins[2];      /* cable pivots on the two Skyvault lines */
 #ifdef ARENA_AUTOPILOT
-  float cabin_x[2];
+  float cabin_x[2], sail_y;
 #endif
   cw_node water;          /* Water3D of the Terraces pit (null elsewhere) */
   cw_node probe, grid;    /* the reflection probe; the bounce light grid (in the tree from Medium up, arena_gi_quality) */
@@ -259,6 +262,7 @@ bool arena_build_step(int id, cw_node world_root); /* a stage of it a call (a st
 bool tex_warm(int kind); /* a band of rows of a texture set a call; true when it is made */
 void arena_free(void);
 void arena_cable_motion(int ticks);
+void arena_mill_motion(int ticks);
 void arena_gi_quality(void); /* the effects preset's level look: the bounce light grid (Medium and up), the ceiling lamps' reach */
 void arena_ground_check(void);
 void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_node post);
