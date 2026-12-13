@@ -487,8 +487,12 @@ static void pipe_runs(float half, float y, int walls_mask) {
     float sn, cs;
     cw_sincos(yaw, &sn, &cs);
     float nx = -sn, nz = -cs, cx = -nx * half, cz = -nz * half, tx = cs, tz = -sn;
-    for (float s = -half + 1; s < half; s += 2)
-      prop("pipe", cx + tx * s + nx * 0.4f, y, cz + tz * s + nz * 0.4f, yaw, 1, 1, 1);
+    /* From the Terraces deck the conduits are five metres overhead.
+     * Four-metre runs halve the distant flange count and keep the
+     * gallery steel in the same mesh, below the sector split limit. */
+    float span = A.id == 2 ? 4 : 2;
+    for (float s = -half + span*.5f; s < half; s += span)
+      prop("pipe", cx + tx*s + nx*.4f, y, cz + tz*s + nz*.4f, yaw, span*.5f, 1, 1);
   }
 }
 
@@ -713,6 +717,8 @@ static void csg_piece(const char *file, int kind) {
 /* a ceiling lamp: a steel housing, a glowing panel and a short light (a warmer, dimmer one in the spawn rooms) */
 static void ceiling_lamp(float x, float y, float z, bool spawn) {
   const float *c = LAMP_RGB[A.id];
+  static const float pump[3] = {.21f, .75f, 1};
+  if (A.id == 2 && !spawn && fabsf(x) < 21 && fabsf(z) < 21) c = pump;
   trim(x, y - 0.12f, z, 1.3f, 0.12f, 0.5f, K_METAL, 0);
   trim(x, y - 0.15f, z, 1.1f, 0.03f, 0.34f, K_LAMP, 0);
   cw_node l = tune("ceil", 1) > 0.5f ? accent_light(x, y - 0.6f, z, c[0], c[1], c[2], spawn ? 13 : 17, spawn ? 8 : 10) : (cw_node){ 0 };
@@ -1159,6 +1165,111 @@ static void dress_courtyard(const palette *p) {
   }
 }
 
+/* Terraces is the roof of a flood control station. Each pump gallery
+ * runs 8.4 m from the perimeter passage to the water. Place the braces
+ * outside the door profile and leave the middle of the ceiling clear
+ * for the existing fixtures. */
+static void pump_gallery(int i) {
+  wall_frame end = wall_of(i, 21);
+  for (int side = -1; side <= 1; side += 2) {
+    wall_frame wall = wall_of((i < 2 ? 2 : 0) + (side > 0), 3);
+    wall.cx -= end.nx*16.8f;
+    wall.cz -= end.nz*16.8f;
+    on_wall(&wall, 0, -.01f, .01f, 8.36f, .91f, .084f, K_CLAD);
+    on_wall(&wall, 0, .064f, .83f, 8.35f, .12f, .075f, K_METAL);
+    on_wall(&wall, 0, .078f, .005f, 8.34f, .018f, .38f, K_GRATE);
+    on_wall(&wall, 0, -.02f, 3.25f, 8.38f, .34f, 1.07f, K_GIRDER);
+    for (int j = -3; j <= 3; j += 2)
+      on_wall(&wall, j, .53f, 2.89f, .086f, .38f, .20f, K_METAL);
+    for (int p = -1; p <= 2; p++)
+      prop("pipe", wall.cx + wall.nx*.63f + wall.tx*(2*p-1),
+           2.95f, wall.cz + wall.nz*.63f + wall.tz*(2*p-1), wall.yaw, 1, 1, 1);
+    /* Alternating louvres and inspection windows along the two sides. */
+    for (int j = -1; j <= 1; j++) {
+      float s = 2.64f*j;
+      on_wall(&wall, s, -.014f, 1.24f, 2.29f, 1.25f, .073f, K_METAL);
+      if (j == 0) {
+        on_wall(&wall, s, .051f, 1.37f, 2.08f, .97f, .03f, K_WINDOW);
+        for (int k = -1; k <= 1; k++)
+          on_wall(&wall, s+k*.52f, .076f, 1.31f, .063f, 1.11f, .067f, K_METAL);
+      } else {
+        on_wall(&wall, s, .052f, 1.33f, 2.1f, 1.07f, .045f, K_GRATE);
+        for (int k = 0; k < 6; k++)
+          on_wall(&wall, s, .09f, 1.37f+k*.177f, 2.12f, .066f, .081f, K_GIRDER);
+      }
+    }
+  }
+  t3_quat yaw = t3_quat_from_axis_angle(v3(0,1,0), end.yaw);
+  for (int j = 0; j < 4; j++) {
+    float d = .24f + j*2.64f;
+    on_wall(&end, 0, d-.12f, 3.31f, 5.86f, .28f, .24f, K_METAL);
+    on_wall(&end, 0, d-.17f, 3.24f, 5.83f, .08f, .34f, K_GIRDER);
+    for (int side = -1; side <= 1; side += 2) {
+      float s = side*2.87f;
+      on_wall(&end, s, d-.14f, .008f, .24f, 3.24f, .28f, K_METAL);
+      on_wall(&end, side*2.8f, d-.19f, .014f, .31f, .53f, .38f, K_GIRDER);
+      t3_quat roll = t3_quat_from_axis_angle(v3(0,0,1), -side*.72f);
+      t3_vec3 c = v3(end.cx + d*end.nx + 2.27f*side*end.tx, 2.85f, end.cz + d*end.nz + 2.27f*side*end.tz);
+      mb_box(&MB[K_METAL], c, t3_quat_multiply(yaw,roll), v3(1.46f,.21f,.23f), KM[K_METAL].uvm,TINT[K_METAL]);
+      on_wall(&end, side*2.69f, d-.115f, 1.27f, .083f, .93f, .23f, K_GIRDER);
+      on_wall(&end, side*2.64f, d-.051f, 1.35f, .033f, .77f, .102f, K_LAMP);
+    }
+  }
+  /* The inner sill points out over the raised bridge. */
+  on_wall(&end, 0, 8.22f, 2.86f, 4.14f, .37f, .96f, K_GIRDER);
+  on_wall(&end, 0, 8.17f, 2.95f, 2.47f, .092f, 1.06f, K_LAMP);
+}
+
+/* Each corner stairwell has two solid inner walls. Keep panels away
+ * from the two doorways in the outer walls and the sloped stair. */
+static void terrace_station(int sx, int sz) {
+  for (int axis = 0; axis < 2; axis++) {
+    wall_frame inner = wall_of(axis ? (sx > 0 ? 2 : 3) : (sz > 0 ? 0 : 1), -12.6f);
+    if (axis) inner.cz = sz*16.8f;
+    else inner.cx = sx*16.8f;
+    service_bay(inner, -4.16f, 4.16f, false);
+    on_wall(&inner, 0, -.01f, 1.31f, 4.04f, 1.38f, .082f, K_METAL);
+    on_wall(&inner, 0, .059f, 1.42f, 3.78f, 1.15f, .05f, axis ? K_WINDOW : K_GRATE);
+    on_wall(&inner, 0, .073f, 1.30f, 4.11f, .10f, .17f, K_METAL);
+    for (int j = -2; j <= 2; j++)
+      on_wall(&inner, .74f*j, .097f, 1.39f, .062f, 1.22f, .082f, K_GIRDER);
+    for (int sign = -1; sign <= 1; sign += 2) {
+      float s = sign*2.26f;
+      on_wall(&inner, s, -.01f, .02f, .30f, 3.52f, .19f, K_GIRDER);
+      on_wall(&inner, s, .16f, 1.52f, .099f, .75f, .046f, K_LAMP);
+    }
+
+    /* The little buildings above each stair are pump controls. Two
+     * glazed faces look out onto the deck. Keep the original roof height. */
+    wall_frame kiosk = wall_of(axis ? (sx > 0 ? 3 : 2) : (sz > 0 ? 1 : 0), 22.4f);
+    if (axis) kiosk.cz = sz*24;
+    else kiosk.cx = sx*24;
+    on_wall(&kiosk, 0, -.01f, 4.14f, 3.18f, .33f, .081f, K_METAL);
+    on_wall(&kiosk, 0, -.01f, 5.20f, 2.86f, 1.08f, .087f, K_GIRDER);
+    on_wall(&kiosk, 0, .069f, 5.32f, 2.66f, .84f, .044f, K_WINDOW);
+    for (int j = -1; j <= 1; j++)
+      on_wall(&kiosk, j*.67f, .09f, 5.25f, .075f, .98f, .09f, K_METAL);
+    on_wall(&kiosk, 0, -.01f, 6.29f, 3.16f, .16f, .28f, K_METAL);
+    on_wall(&kiosk, 0, -.01f, 6.45f, 3.15f, .22f, .12f, K_GIRDER);
+  }
+  /* Carry the trim below the open stair slot, never across it. */
+  for (int j = -1; j <= 1; j += 2) {
+    trim(sx*15.76f, 3.33f, sz*(16.8f+j*2.64f), 6.34f, .26f, .19f, K_METAL, 0);
+    trim(sx*15.76f, 3.28f, sz*(16.8f+j*2.64f), 6.34f, .065f, .29f, K_GIRDER, 0);
+  }
+  /* The route lights follow the steel edge of the stair. */
+  t3_quat pitch = t3_quat_from_axis_angle(v3(1,0,0), -sz*cw_atan2(4.1f,7.2f));
+  for (int j = 0; j < 6; j++) {
+    float d = .77f+j*1.14f;
+    t3_vec3 p = v3(sx*19.014f, 4.1f*d/7.2f-.14f, sz*(13.4f+d));
+    mb_box(&MB[K_LAMP],p,pitch,v3(.027f,.054f,.81f),1,TINT[K_LAMP]);
+  }
+  for (int j = 0; j < 3; j++) {
+    float d = 2.3f+j*1.84f;
+    trim(sx*19.04f, .008f, sz*(13.4f+d), .124f, 4.1f*d/7.2f-.36f, .20f, K_GIRDER, 0);
+  }
+}
+
 static void dress_terraces(const palette *p) {
   const float H = 26;
   shell_walls(H, 10, K_WALL, K_FLOOR, p->trim);
@@ -1171,6 +1282,7 @@ static void dress_terraces(const palette *p) {
   floodlight(-H + 0.2f, 8.4f, 0, -1.5708f, p->accent, 130);
   floodlight(H - 0.2f, 8.4f, 0, 1.5708f, p->accent, 130);
   accent_light(0, 2.4f, 0, 0.2f, 0.85f, 0.8f, 60, 18);
+  for (int i = 0; i < 4; i++) pump_gallery(i);
   /* A dark splash guard, inset glazing and overhead ducts break up the
    * lengths of bare concrete in the enclosed galleries below the deck. */
   for (int i = 0; i < 4; i++) {
@@ -1193,6 +1305,7 @@ static void dress_terraces(const palette *p) {
   for (int i = 0; i < 4; i++) {
     wall_frame island = wall_of(i^1, -3.5f);
     float sx = (i&1) ? 1 : -1, sz = (i&2) ? 1 : -1;
+    terrace_station(sx,sz);
     float x = sx*6.75f, z = sz*6.75f;
     trim(x, .38f, z, 2.59f, .23f, 2.59f, K_CLAD, 0);
     trim(x, 1.86f, z, 2.57f, .14f, 2.57f, K_METAL, 0);
@@ -2404,14 +2517,22 @@ static void sk_building(uint32_t *rs, float x, float z, float w, float d, float 
       int cols = (int)(fc[k].w / 3.0f);
       for (float fy = fmaxf(y0 + 3.0f, 3.0f); fy < y1 - 1.6f; fy += 3.4f) {
         bool floor_on = sk_rnd(rs) < lit_floor;
-        if (floor_on && office) { /* a whole lit floor: one band */
-          sk_rect(&fc[k], 0, fy, fc[k].w - 1.2f, 1.5f, 0.08f, NULL, glow);
-          continue;
-        }
+        /* Keep the block layout stable. Occupancy uses the original
+         * random stream, window divisions depend only on the facade. */
+        float bay = cols ? fc[k].w / cols : 0;
+        if (office && fy > 8)
+          sk_rect(&fc[k], 0, fy-.33f, fc[k].w-.21f, .25f, .045f, dark, -1);
         for (int c = 0; c < cols; c++) {
-          float cx = -fc[k].w / 2 + fc[k].w * ((float)c + 0.5f) / (float)cols;
-          if (floor_on || sk_rnd(rs) < lit_win) sk_rect(&fc[k], cx, fy, 1.8f, 1.5f, 0.08f, NULL, glow);
-          else if (kind != 0) sk_rect(&fc[k], cx, fy, 1.8f, 1.5f, 0.06f, pane, -1);
+          float cx = -fc[k].w / 2 + bay*(c+.5f);
+          bool lit = floor_on || sk_rnd(rs) < lit_win;
+          if (fy < 8 && !lit) continue;
+          float width = office ? bay-.52f : 1.65f;
+          float height = office ? 1.83f : 1.47f;
+          if (lit) {
+            int light = (c + k + (int)fy) % 5 ? glow : GLOW_PALE;
+            float blind = ((c*3 + (int)fy) % 4)*.16f;
+            sk_rect(&fc[k], cx, fy, width, height-blind, .08f, NULL, light);
+          } else sk_rect(&fc[k], cx, fy, width, height, .06f, pane, -1);
         }
       }
     }
@@ -2426,8 +2547,18 @@ static void sk_building(uint32_t *rs, float x, float z, float w, float d, float 
         sk_box(&f, -pw*.21f, pd*side, pw*.34f, pd*.24f, y1, y1+1.72f, alb, true);
         sk_box(&f, -pw*.21f, pd*side, .32f, .32f, y1+1.60f, y1+4.21f, pane, true);
         if (office) {
-          for (int k = 0; k < nf; k++)
-            sk_rect(&fc[k], fc[k].w*.38f, y1-(y1-y0)*.36f, .31f, (y1-y0)*.33f, .14f, NULL, GLOW_COOL);
+          /* A service core above the lift shaft and paired fins at the
+           * corners give the roofs a silhouette against the sunset. */
+          float cap = 1.1f + .12f*pw;
+          sk_box(&f, 0, 0, pw*.64f, pd*.57f, y1, y1+cap, dark, true);
+          sk_box(&f, 0, 0, pw*.42f, pd*.40f, y1+cap-.08f, y1+cap+1.12f, pane, true);
+          for (int k = 0; k < nf; k++) {
+            float edge = fc[k].w*.5f-.18f;
+            for (int sign = -1; sign <= 1; sign += 2)
+              sk_rect(&fc[k], sign*edge, y0, .28f, y1-y0, .13f, dark, -1);
+            if (downtown)
+              sk_rect(&fc[k], 0, y1-.39f, fc[k].w*.82f, .18f, .24f, NULL, GLOW_COOL);
+          }
         }
       }
       if (h > 36) sk_glow_box(x - pw * .21f, y1+4.21f, z + pd * (x*z < 0 ? -.29f : .29f), .22f, GLOW_RED);
@@ -2465,8 +2596,10 @@ static void sk_city_build(void) {
     float dark[3];
     sk_srgb(0.12f, 0.12f, 0.13f, dark);
     sk_frame f = sk_frame_at(top.x, 0, top.z, 0);
-    sk_box(&f, 0, 0, 0.5f, 0.5f, top.y - 0.2f, top.y + 9, dark, true);
-    sk_glow_box(top.x, top.y + 9, top.z, 0.4f, GLOW_RED);
+    sk_box(&f, 0, 0, 2.4f, 2.4f, top.y, top.y+5, dark, true);
+    sk_box(&f, 0, 0, .56f, .56f, top.y+4.9f, top.y+14, dark, true);
+    sk_box(&f, 0, 0, 3.2f, 3.2f, top.y+7, top.y+7.63f, dark, true);
+    sk_glow_box(top.x, top.y+14, top.z, .36f, GLOW_RED);
   }
   for (int sx = -6; sx <= 6; sx++) /* street lamps: poles both sides of each street, every 12 m */
     for (int side = -1; side <= 1; side += 2)
