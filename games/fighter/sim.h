@@ -24,6 +24,7 @@ typedef struct ft_input { uint8_t left, right, up, down; uint16_t btn; } ft_inpu
 typedef struct ft_box { int16_t x0, y0, x1, y1; } ft_box; /* x forward of the fighter, y up from the feet */
 
 enum { LV_HIGH, LV_MID, LV_LOW };
+enum { FT_KD_NONE, FT_KD_HIT, FT_KD_FINAL };
 enum { FM_AIR = 1, FM_CROUCH = 2, FM_THROW = 4, FM_SPECIAL = 8, FM_SUPER = 16, FM_PROJ = 32 };
 /* move slots, numpad direction + button: punches (mid, high, low, forward), kicks (the same), the hop attacks, the
  * throw, three specials, the super */
@@ -35,7 +36,7 @@ extern const char *const FT_MOVE_ID[FT_NMOVES];
 typedef struct ft_move {
   uint8_t su, ac, rc;       /* startup, active, recovery frames (startup counts up to the first active frame) */
   uint8_t lv, hs, bs, hstop; /* level, hitstun, blockstun, hitstop (frames both fighters freeze) */
-  uint8_t kd, hits, rehit, inv; /* knockdown, number of hits, frames between them, invulnerable frames from the start */
+  uint8_t kd, hits, rehit, inv; /* knockdown mode, number of hits, frames between them, invulnerable frames from the start */
   uint8_t flags;
   int16_t dmg, pushh, pushb, launch, mv, mg; /* damage, pushback (hit, block), launch speed, forward speed while moving, meter gain */
   ft_box hit, ext;          /* active hitbox; the hurtbox the limb adds while active */

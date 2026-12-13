@@ -123,9 +123,12 @@ int ft_roster_load(ft_roster *r, const char *text, const char **err) {
     char *p = line;
     while (*p == ' ') p++;
     if (!*p || *p == '#' || *p == '\r') continue;
-    char *tok[24];
+    char *tok[32];
     int nt = 0;
-    for (char *t = strtok(p, " \t\r"); t && nt < 24; t = strtok(NULL, " \t\r")) tok[nt++] = t;
+    for (char *t = strtok(p, " \t\r"); t; t = strtok(NULL, " \t\r")) {
+      if (nt == (int)(sizeof tok / sizeof *tok)) FAIL("moves line %d: too many fields", ln);
+      tok[nt++] = t;
+    }
     if (nt < 2) FAIL("moves line %d: too short", ln);
     if (!strcmp(tok[0], "fighter")) {
       if (r->n >= FT_MAX_ROSTER) FAIL("moves line %d: more than %d fighters", ln, FT_MAX_ROSTER);
@@ -168,6 +171,9 @@ int ft_roster_load(ft_roster *r, const char *text, const char **err) {
       ft_move *m = &d->mv[s];
       if (!m->su || (!m->ac) ) FAIL("fighter %s move %s: needs su and ac", d->id, FT_MOVE_ID[s]);
       if (!m->hits) m->hits = 1;
+      if (m->kd > FT_KD_FINAL || (m->kd == FT_KD_FINAL &&
+          (m->hits < 2 || !m->rehit || (m->hits - 1) * m->rehit >= m->ac || (m->flags & (FM_PROJ | FM_THROW)))))
+        FAIL("fighter %s move %s: invalid knockdown mode", d->id, FT_MOVE_ID[s]);
       if (m->mv && !m->mvto) FAIL("fighter %s move %s: mv without mvto", d->id, FT_MOVE_ID[s]);
       if (!m->name[0]) snprintf(m->name, sizeof m->name, "%s", DEFAULT_NAME[s]);
     }
@@ -745,13 +751,18 @@ static void resolve(ft_game *g, int a, int dfn, const ft_move *m, bool proj, int
   D->meter += m->mg / 2; if (D->meter > FT_METER_MAX) D->meter = FT_METER_MAX;
   g->hitstop = m->hstop;
   bool was_air = ft_airborne(D) && D->state != S_THROWN;
+  /* Some ground chains keep the opponent on their feet until the last
+   * beat. A late catch can also be the final hit if no repeat fits.
+   * Targets already in the air still use the normal juggle limit. */
+  bool finish = m->kd != FT_KD_FINAL || A->hit_count >= m->hits || A->t + m->rehit > m->su + m->ac;
+  bool knockdown = finish && (m->kd || m->launch);
   if (!(m->flags & FM_THROW)) {
-    if (m->launch || m->kd || was_air) {
+    if (knockdown || was_air) {
       bool juggle = was_air;
       if (juggle) D->juggle++;
       set_state(D, S_AIRHIT);
-      D->vy = m->launch ? m->launch : (juggle ? 70 : 60);
-      D->vx = A->facing * (m->launch ? 14 : 26);
+      D->vy = finish && m->launch ? m->launch : (juggle ? 70 : 60);
+      D->vx = A->facing * (finish && m->launch ? 14 : 26);
       D->y = D->y < 1 ? 1 : D->y;
     } else {
       set_state(D, S_HIT);
@@ -763,10 +774,10 @@ static void resolve(ft_game *g, int a, int dfn, const ft_move *m, bool proj, int
     }
   }
   D->invuln = 0;
-  emit(g, EV_HIT, dfn, power + (m->kd || m->launch ? 3 : 0), hx, hy);
+  emit(g, EV_HIT, dfn, power + (knockdown ? 3 : 0), hx, hy);
   if (!proj) A->connected = 1;
   g->adv_valid = 0;
-  g->watch_adv = !proj && !(m->kd || m->launch || was_air); g->atk_free_tick = -1; g->def_free_tick = -1;
+  g->watch_adv = !proj && !(knockdown || was_air); g->atk_free_tick = -1; g->def_free_tick = -1;
   if (D->hp <= 0) { D->hp = 0; finish_ko(g, dfn); }
 }
 

@@ -156,6 +156,12 @@ static bool answer_habit(ft_game *g, int who, int fav, int dist, uint32_t r, ft_
     *out = raw_dir(5, fw, 0);
     return true;
   }
+  /* A repeated travelling low can hit twice. Stay down through both
+   * rotations instead of trying to walk into the second one. */
+  if (fm->lv == LV_LOW && fm->hits > 1 && dist <= R + 100 && (!om_attacking || op->t <= fm->su + fm->ac)) {
+    *out = raw_dir(2, fw, B_G);
+    return true;
+  }
   /* an invulnerable start cannot be stuffed: stand guarded in its reach and let it come out, the punish does the rest */
   if (fm->inv >= fm->su) {
     if (dist <= R + 250) { hold(g, who, gdir == 2 ? 2 : 5, 12, B_G); *out = raw_dir(gdir, fw, B_G); return true; }
@@ -284,7 +290,9 @@ static ft_input think(ft_game *g, int who) {
   /* anti-air: as it comes down, the rising special or a high punch. Up to now it goes under it or guards */
   if (ft_airborne(op) && lvl >= 1) {
     if (dist < 1500 && op->vy < 40 && (int)r < LV[lvl].aa) {
-      if (!d->mo[1].charge && r % 2 == 0 && d->mv[M_SP2].inv) special(g, who, d, 1);
+      if (d->mv[M_SP1].lv == LV_HIGH && d->mv[M_SP1].hit.y1 >= od->h_stand && !d->mo[0].charge && r % 2 == 0)
+        special(g, who, d, 0);
+      else if (!d->mo[1].charge && r % 2 == 0 && d->mv[M_SP2].inv) special(g, who, d, 1);
       else normal(g, who, 8, B_P);
       return none;
     }
@@ -307,6 +315,23 @@ static ft_input think(ft_game *g, int who) {
   bool op_low_guard = op->state == S_BLOCK && op->crouch_block, op_guard = op->state == S_BLOCK;
   /* it does not walk into a strike it can see starting, at normal and hard */
   if (lvl >= 1 && om && op->t >= react && op->t <= om->su + om->ac && dist > om_reach - 200 && dist < om_reach + 300) return none;
+  /* Tempo's toe stand and split share a range but answer different
+   * poses. Read the guard height from the visible stance. At the edge
+   * of reach, the longer travelling sweep can close the last step. */
+  if (lvl >= 1 && !soft && !ft_airborne(op) && !op_low_guard && d->mv[M_SP2].lv == LV_LOW) {
+    if (dist < reach_of(d, M_SP2) - 140 && r < (op_guard ? 30u : 8u)) {
+      special(g, who, d, 1);
+      return none;
+    }
+    if (dist > reach_of(d, M_5P) && !op_guard && op->state != S_CROUCH && dist < reach_of(d, M_SP1) - 80 && r < 19) {
+      special(g, who, d, 0);
+      return none;
+    }
+    if (dist > reach_of(d, M_5K) && dist < reach_of(d, M_SP3) - 140 && r < 26) {
+      special(g, who, d, 2);
+      return none;
+    }
+  }
   if (dist > 3000) {
     bool mine = false;
     for (int p = 0; p < 8; p++) if (g->proj[p].live && g->proj[p].owner == who) mine = true;
