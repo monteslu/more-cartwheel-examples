@@ -11,5 +11,14 @@ sweep({
     { name: 'training', app: 'fighter_train', frames: 400, reach: { 'game.panel': 1, ticks: (v) => v > 0 }, show: ['ticks', 'game.panel'] },
     { name: 'title to play by input', app: 'fighter', frames: 900, input: mash(240, 700, 30, ['start']), reach: { 'game.panel': 1, ticks: (v) => v > 0 }, show: ['ticks', 'game.panel', 'shell.screen'] },
   ],
-  control: { state: 'physical+map+nmap+ao+rmap+mmap+skin+senv+sheen+l0001+xcluster_csm', scene: 'stage 0 0 v 1' },
+  // Low draws the xclusterns version of the fighters' sheen material. Its higher light-count
+  // variant also covers this draw, so the control needs both rows out of the scratch table.
+  control: {
+    state: [
+      'physical+map+nmap+ao+rmap+mmap+skin+senv+sheen+l0001+xclusterns_csm',
+      'physical+map+nmap+ao+rmap+mmap+skin+senv+sheen+l1801+xclusterns_csm',
+    ],
+    expect: 'physical+map+nmap+ao+rmap+mmap+skin+senv+sheen+l0001+xclusterns_csm',
+    scene: 'stage 0 0 v 1',
+  },
 });
