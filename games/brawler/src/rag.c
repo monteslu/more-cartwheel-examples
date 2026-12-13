@@ -59,6 +59,7 @@ static const cw_ragdoll_part PARTS[] = {
 enum { M_NONE, M_LIMP, M_GETUP, M_STILL, M_SINK };
 typedef struct rstate {
   bool bound;
+  float step_x, step_z, landing, side; /* origin and lead foot placement for the current attack */
   cw_pose pose, still;   /* the rig's skeleton; a dead body's last pose */
   cw_ragdoll *rd;
   int mode, t, ent;      /* ent: index (MAXP + e) of the entity it shows, -1 for a sinking corpse */
@@ -144,6 +145,60 @@ static bool bind(int rid) {
   if (!o || !cw_pose_bind(&s->pose, o)) return false;
   return s->bound = true;
 }
+/* The authored steps assume an unobstructed lunge. Subtract the actual
+ * displacement and bring the swinging foot to the projected end of the
+ * shortened stride. Keep its authored height and sole angle throughout. */
+static void fit_step(int rid, const ent *e) {
+  extern ent *g_pose_e;
+  bool launch = e->atk == A_LAUNCH;
+  if (!launch && e->atk != A_PUNCH1 && e->atk != A_PUNCH2 && e->atk != A_BACK) return;
+  if (e == g_pose_e || !e->anim.id) return;
+  rstate *s = &RS[rid];
+  int t = e->t;
+  /* The animation clock keeps advancing while hit stop holds the simulation. */
+  float time = (float)t / TPS;
+  if (fabsf((float)cw_anim_player_position(e->anim) - time) > 0.5f / TPS)
+    cw_anim_player_seek(e->anim, time, true);
+  if (!t) { s->step_x = e->x; s->step_z = e->z; }
+  const atk_data *a = &ATK[e->atk];
+  int last = a->a1 - 1, contact = a->a1 / 2;
+  float rate = a->lunge * 5 / TPS, length = rate * last, past = rate * (t < last ? t : last);
+  float moved = e->face * (e->x - s->step_x), lateral = -e->face * (e->z - s->step_z);
+  float room = view_halfw(e->z, 1) - 0.6f - e->face * (e->x - W.cam_x);
+  float end = moved + cw_clampf(room, 0, length - past);
+  if (t <= contact) { s->landing = end; s->side = lateral; }
+  cw_pose *p = &s->pose;
+  bool captured = false;
+  for (int k = 0; k < (launch ? 1 : 2); k++) {
+    /* Match the swing windows in make-characters.mjs. */
+    int start = launch ? 29 : k ? contact : 0;
+    int finish = launch ? 37 : k ? last : contact;
+    float u = cw_clampf((float)(t - start) / (finish - start), 0, 1);
+    u *= u * (3 - 2 * u);
+    bool lead = !k && !launch;
+    float dx = (lead ? s->side : lateral) * u - lateral;
+    float dz = past - moved + ((lead ? s->landing : end) - length) * u;
+    if (dx * dx + dz * dz < 1e-8f) continue;
+    if (!captured) {
+      if (!bind(rid)) return;
+      cw_pose_capture(p);
+      captured = true;
+    }
+    int foot = cw_pose_find(p, k ? "FootR" : "FootL");
+    if (foot < 0 || p->parent[foot] < 0) continue;
+    int knee = p->parent[foot], thigh = p->parent[knee];
+    if (thigh < 0) continue;
+    cw_ik2_opts opt = CW_IK2_OPTS_DEFAULT;
+    opt.use_end_rotation = true;
+    opt.end_rotation = cw_pose_model_rotation(p, foot);
+    t3_vec3 goal = cw_pose_model_position(p, foot);
+    goal.x += dx;
+    goal.z += dz;
+    cw_ik_two_bone(p, thigh, knee, foot, goal, &opt);
+  }
+  if (captured) cw_pose_flush(p);
+}
+
 static void end_ragdoll(rstate *s) {
   if (s->rd) { cw_ragdoll_destroy(s->rd); s->rd = NULL; live--; }
   /* (every clip that follows a fall keys all the part bones: get-ups, the jump in, idle: nothing to reset) */
@@ -235,6 +290,7 @@ void rag_tick(void) {
     int rid = rig_id_of(e);
     if (rid < 0) continue;
     rstate *s = &RS[rid];
+    if (e->player && e->st == S_ATK) fit_step(rid, e);
     bool down = e->st == S_FALL || e->st == S_THROWN || e->st == S_DOWN || e->st == S_DEAD;
     bool fell = (e->st == S_FALL || e->st == S_THROWN) && !(prev == S_FALL || prev == S_THROWN);
     if (fell && !(s->mode == M_LIMP && prev == S_THROWN && e->st == S_FALL)) start(i, e, rid); /* a thrown body that lands stays the same ragdoll */
