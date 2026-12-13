@@ -607,9 +607,9 @@ static void field_ground(void) {
     float dry = .48f+.22f*cw_sin(.25f*z+.18f*x+cw_sin(.34f*x))
               + .18f*cw_sin(.52f*x-.19f*z)+.12f*cw_sin(.88f*z+.55f*x);
     float shade = .86f+.17f*cw_sin(.43f*z-.17f*x)+.14f*cw_sin(x+1.74f*z);
-    mb_color(b,a, shade*(turf*(.22f+.67f*dry)+.48f*dirt+.94f*gravel),
-                  shade*(turf*(.54f+.20f*dry)+.26f*dirt+.82f*gravel),
-                  shade*(turf*(.095f+.095f*dry)+.14f*dirt+.69f*gravel));
+    mb_color(b,a, shade*(turf*(.14f+.88f*dry)+.48f*dirt+.94f*gravel),
+                  shade*(turf*(.53f+.32f*dry)+.26f*dirt+.82f*gravel),
+                  shade*(turf*(.155f+.056f*dry)+.14f*dirt+.69f*gravel));
     if (i && j) {
       mb_tri(b,base+k-BG_N-1,base+k-1,base+k-BG_N);
       mb_tri(b,base+k-BG_N,base+k-1,base+k);
@@ -645,45 +645,62 @@ static void field_stone(float x, float z, float size, uint32_t *seed) {
   }
 }
 
-/* Folded fans of grass. Neighbouring blades share their root vertices,
- * leaving room for finer tips and occasional seed heads in the same batch. */
+/* Share the opaque ivy batch so distant slopes need no alpha sorting. */
 static void field_tuft(float x, float z, float height, uint32_t *seed) {
   mesh_build *b = &MB[K_LEAF];
-  t3_vec3 root = v3(x,bg_height(x,z)-.021f,z);
   float dry = sk_rnd(seed), yaw = sk_rnd(seed)*6.2831853f;
-  float wind = .18f+.26f*cw_sin(.43f*x+.85f*z);
-  int start = b->nv;
-  for (int j=0; j<8; j++) {
+  float wind = .22f+.23f*cw_sin(.43f*x+.85f*z);
+  /* Two narrow fans, roots following the slope. Give adjacent blades
+   * different inclinations so they overlap in profile. */
+  for (int j=0; j<2; j++) {
     float sn, cs;
-    cw_sincos(.785398f*j+yaw,&sn,&cs);
-    t3_vec3 n = v3(.28f*cs, .96f, .28f*sn);
-    float reach = height*(.23f+.56f*sk_rnd(seed));
-    float h = height*(.68f+sk_rnd(seed)*.76f);
-    t3_vec3 tip = v3add(root,v3(wind*h+cs*reach,h,sn*reach));
-    int a = mb_vert(b,v3add(root,v3(.046f*cs,0,.046f*sn)),n,.41f,.43f);
-    int d = mb_vert(b,tip,n,.42f,.48f);
-    mb_color(b,a,.39f,.41f,.22f);
-    mb_color(b,d,.88f+dry*2.12f,1.37f+dry*.52f,.61f+dry*.82f);
-    if (j) mb_tri(b,a-2,a,d);
-  }
-  mb_tri(b,start+14,start,start+1);
-  if (dry>.84f) {
-    t3_vec3 n = v3(0,1,0);
-    float h = 1.57f*height;
-    t3_vec3 tip = v3add(root,v3(wind*h,h,0));
-    int a = mb_vert(b,tip,n,.42f,.48f);
-    mb_color(b,a,3.3f,2.5f,1.25f);
-    mb_tri(b,start,start+2,a);
-    for (int j=0;j<2;j++) {
-      t3_vec3 side = j ? v3(.017f,0,0) : v3(0,0,.017f);
-      int l = mb_vert(b,v3add(tip,side),n,.42f,.48f);
-      int r = mb_vert(b,v3sub(tip,side),n,.42f,.48f);
-      int t = mb_vert(b,v3add(tip,v3(.032f,.08f,0)),n,.42f,.48f);
-      mb_color(b,l,4,2.4f,1.12f);
-      mb_color(b,r,4,2.4f,1.12f);
-      mb_color(b,t,6,3.8f,2.3f);
-      mb_tri(b,l,r,t);
+    cw_sincos(yaw+1.82f*j,&sn,&cs);
+    float u = x+.13f*sn, v = z+.13f*cs;
+    int last = -1;
+    for (int i=0; i<4; i++) {
+      float t = (i-1.5f)*.039f;
+      float px = u+t*cs, pz = v+t*sn;
+      t3_vec3 root = v3(px,bg_height(px,pz)-.023f,pz);
+      t3_vec3 n = v3(.32f*cs,.947f,.32f*sn);
+      int a = mb_vert(b,root,n,.42f,.47f);
+      mb_color(b,a,.18f,.3f,.13f);
+      if (i) {
+        float h = height*(.62f+sk_rnd(seed)*.82f);
+        float bend = sk_rnd(seed)*.52f-.26f;
+        float spread = (i-2)*.37f;
+        t3_vec3 tip = v3add(root,v3((wind+cs*spread-sn*bend)*h,h,(sn*spread+cs*bend)*h));
+        int d = mb_vert(b,tip,n,.42f,.48f);
+        mb_color(b,d,.91f+dry*2.8f,1.97f+dry*.44f,.7f+dry*1.04f);
+        mb_tri(b,last,a,d);
+        mb_tri(b,a,last,d);
+      }
+      last = a;
     }
+  }
+  /* Local drifts share one species. A cupped rim around a dark central
+   * disc reads as a flower from above and in profile at eye height. */
+  float bloom = cw_sin(x*.39f+z*.65f)+cw_sin(x*.7f-z*.33f);
+  if (dry < .58f && fabsf(bloom) > 1.04f) {
+    float h = height*1.42f+.085f, r = .037f+.032f*dry;
+    t3_vec3 c = v3(x+wind*h,bg_height(x,z)+h,z);
+    t3_vec3 up = v3(0,1,0);
+    int heart = mb_vert(b,c,up,.42f,.48f);
+    mb_color(b,heart,.48f,.13f,.04f);
+    float y = bg_height(x,z)-.02f;
+    int left = mb_vert(b,v3(x-.009f,y,z-.006f),up,.42f,.48f);
+    int right = mb_vert(b,v3(x+.009f,y,z+.006f),up,.42f,.48f);
+    mb_tri(b,left,right,heart);
+    mb_tri(b,right,left,heart);
+    int rim = b->nv;
+    for (int j=0; j<6; j++) {
+      float sn, cs;
+      cw_sincos(1.047198f*j+yaw,&sn,&cs);
+      t3_vec3 p = v3add(c,v3(r*sn,r*(.35f+.48f*cs+.31f*(j%2)),r*cs));
+      int t = mb_vert(b,p,up,.42f,.48f);
+      if (bloom>0) mb_color(b,t,14,.47f,.26f);
+      else mb_color(b,t,14,8,9);
+    }
+    for (int j=0; j<6; j++) mb_tri(b,heart,rim+j,rim+(j+1)%6);
   }
 }
 
@@ -701,7 +718,7 @@ static void field_grass(void) {
       field_stone(x,z,size,&seed);
       field_stone(x+1.35f*size,z+size*.7f,size*.47f,&seed);
     }
-    if (sk_rnd(&seed) > (verge ? .92f : .21f+.24f*patch)) continue;
+    if (sk_rnd(&seed) > (verge ? .92f : .36f+.17f*patch)) continue;
     float h = (verge ? .1f : .17f) + sk_rnd(&seed)*.13f;
     int count = verge || patch>1.2f ? 4 : 2;
     for (int k=0; k<count; k++) {
@@ -1863,7 +1880,6 @@ static void ab_head(int id, cw_node world_root) {
     case ARENA_BATTLE:
       if (bg_have) {
         field_ground();
-        field_grass();
         if (tune("skyline", 1) > .5f) field_edge();
       }
       break;
@@ -2177,6 +2193,9 @@ bool arena_build_step(int id, cw_node world_root) {
     case S_SEP:
       if (!ab_separate_step()) return false;
       ab_separate_log();
+      /* The freestanding blades intersect the ground at their roots.
+       * Keep these short, two-sided triangles out of the plane search. */
+      if (id == ARENA_BATTLE && bg_have) field_grass();
       AB.k = 0;
       AB.stage = S_TEX;
       return false;
