@@ -49,6 +49,7 @@ void model_reset(fighter_model *m);
 void model_park(fighter_model *m); /* visible, out of sight under the floor (warming its draw state) */
 void model_free(fighter_model *m);
 /* pose from the sim state: alpha is the render interpolation across the tick */
+void model_grip(fighter_model *a, fighter_model *b, const ft_game *g, int who);
 void model_pose(fighter_model *m, const ft_game *g, int who, float dt);
 void model_set_visible(fighter_model *m, bool v);
 /* the select and result screens turn a fighter toward the camera by this many radians (0 in a fight) */

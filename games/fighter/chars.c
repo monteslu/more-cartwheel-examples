@@ -88,6 +88,7 @@ struct fighter_model {
   float eye_yaw, eye_pitch;
   t3_vec3 hips_rest, shoulder_rest[2];
   float cur[JN][3], root_off[3], yaw, tilt, fist[2], claw[2];
+  cw_pose grip;
   spring_rig springs;
   cw_node hair, skirt; /* SpringBone3D modifiers under the model's node (cartwheel/ik.h), none when the model has no such bones */
   float hang;         /* the skirt's skirt_hang as last set */
@@ -307,6 +308,7 @@ fighter_model *model_new(int def, cw_node parent, bool second_seat) {
 
 void model_free(fighter_model *m) {
   if (!m) return;
+  cw_pose_free(&m->grip);
   if (cw_node_valid(m->node)) cw_node_free(m->node);
   free(m);
 }
@@ -566,11 +568,8 @@ static void strike(pose *p, const spec *s, int nr, int slot, int strength) {
   /* in a hop */
   case M_JP: arm(p, 1, nr, 1.55f, 0.1f, 0.1f, 0); p->r[SPINE][0] = 0.3f; leg(p, 1, nr, 1.1f, 0.1f, 1.5f); leg(p, 0, nr, 0.5f, 0.1f, 1.8f); break;
   case M_JK: leg(p, 1, nr, 1.4f, 0.05f, 0.3f); leg(p, 0, nr, 0.4f, 0.1f, 2.0f); p->r[SPINE][0] = 0.4f; arm(p, 1, nr, 0.8f, 0.4f, 1.2f, 0); arm(p, 0, nr, 0.8f, 0.4f, 1.2f, 0); break;
-  case M_THROW: case M_SP1: case M_SUPER:
-    if (slot == M_THROW || (s->kind == 1 && slot == M_SP1) || (s->kind == 1 && slot == M_SUPER)) {
-      arm(p, 1, nr, 1.55f, 0.35f, 0.1f, 0.5f); arm(p, 0, nr, 1.55f, 0.35f, 0.1f, 0.5f); p->r[SPINE][0] = 0.45f; p->off[1] = -0.2f;
-      hands(p, 0.0f); claws(p, 1.0f); /* reaching, fingers hooked (the grab closes them once it connects) */
-    } else if (s->kind == 2 && slot == M_SP1) { /* slide */
+  case M_SP1: case M_SUPER:
+    if (s->kind == 2 && slot == M_SP1) { /* slide */
       p->off[1] = -0.55f; p->off[2] = 0.3f; leg(p, 1, nr, 1.5f, 0.05f, 0.05f); leg(p, 0, nr, 0.3f, 0.4f, 2.0f); p->r[SPINE][0] = -0.5f; p->r[CHEST][0] = -0.3f;
     } else { /* a thrust of both hands */
       arm(p, 1, nr, 1.5f, 0.05f, 0.05f, 0); arm(p, 0, nr, 1.5f, 0.05f, 0.05f, 0); p->r[SPINE][0] = 0.25f; p->r[SPINE][1] = -0.3f; p->off[2] = 0.1f;
@@ -1080,6 +1079,48 @@ static void leap(pose *out, const pose *base, int nr, const ft_move *mv, int t) 
   blend(out,out,base,sm(last+7,last+mv->rc,t));
 }
 
+/* The defender spends fourteen ticks in the hold. Both poses load,
+ * rise and separate on that clock. A miss only reaches and retracts. */
+static void clinch(pose *p, const pose *base, const ft_fighter *f, const ft_move *mv, int nr) {
+  float t = f->t-mv->su-1;
+  bool hug = f->mv == M_SP1, slam = f->mv == M_SUPER;
+  float close = sm(-mv->su-1,0,t);
+  float lift = f->connected ? sm(hug ? 6 : 3,12,t) : 0;
+  float send = f->connected ? sm(10,15,t) : 0;
+  float recover = f->connected ? sm(15,ft_move_total(mv)-mv->su-2,t) : sm(1,12,t);
+  float sink = (slam ? .25f : hug ? .20f : .15f)*(1-lift);
+  pose hold = *base;
+  hold.off[1] = -.055f-sink-.095f*send;
+  hold.off[2] = .045f+.055f*send;
+  hold.r[SPINE][0] = .32f-.39f*lift+.38f*send;
+  hold.r[SPINE][1] = (nr ? 1 : -1)*(.09f-.24f*send);
+  hold.r[CHEST][0] = .1f-.17f*lift;
+  hold.r[CHEST][1] = 0;
+  hold.r[HEAD][0] = -.24f+.31f*lift-.22f*send;
+  for (int i=0; i<2; i++)
+    arm(&hold,i,nr,1.15f+.17f*i+.32f*lift+.36f*send,.17f,.38f+.26f*lift-.5f*send,-.1f);
+  hands(&hold,.08f+(f->connected ? .63f*(1-send) : 0));
+  claws(&hold,1-send);
+  blend(p,base,&hold,close*(1-recover));
+}
+
+static void carried(pose *p, int nr, int move, float t) {
+  bool hug = move == M_SP1, slam = move == M_SUPER;
+  float lift = sm(hug ? 6 : 3,12,t), fling = sm(9,15,t);
+  p->off[1] = -.09f+(slam ? .54f : hug ? .44f : .36f)*lift;
+  p->off[2] = -.014f-.14f*fling;
+  p->tilt = -.075f-.045f*lift-.48f*fling;
+  p->r[SPINE][0] = .055f-.15f*lift;
+  p->r[SPINE][1] = 0;
+  p->r[CHEST][1] = (nr ? 1 : -1)*.14f;
+  p->r[HEAD][0] = -.33f+.55f*lift-.62f*fling;
+  arm(p,1,nr,1.37f+.81f*lift,.55f,.73f-.48f*fling,.16f);
+  arm(p,0,nr,1.16f-.92f*fling,.84f+.44f*lift,.61f,-.15f);
+  leg(p,1,nr,.12f-.12f*lift-.24f*fling,.19f,.81f+.48f*lift);
+  leg(p,0,nr,-.08f-.31f*lift-.25f*fling,.24f,.54f+.33f*lift);
+  hands(p,.09f);
+}
+
 static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   const ft_fighter *f = &g->f[who];
   const spec *s = m->sp;
@@ -1234,13 +1275,29 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     hands(out, 0.25f);
     break;
   }
-  case S_AIRHIT: case S_THROWN: {
+  case S_THROWN:
+    carried(out,nr,g->f[1-who].mv,f->t);
+    break;
+  case S_AIRHIT: {
     float k = (float)f->t * 0.12f;
     out->tilt = -0.9f - 0.3f * (float)cw_sin(k); out->off[1] = 0.0f;
     arm(out, 1, nr, 0.6f, 0.9f, 0.4f, 0); arm(out, 0, nr, 0.3f, 1.0f, 0.4f, 0);
     leg(out, 1, nr, 0.5f, 0.2f, 0.7f); leg(out, 0, nr, 0.0f, 0.3f, 0.4f);
     hands(out, 0.15f);
-    if (f->state == S_AIRHIT && f->vy < 0) {
+    /* Recovery ends before the opponent lands. The last connected
+     * move remains available until the next attack starts. */
+    const ft_fighter *op = &g->f[1-who];
+    if (op->connected && (g->roster->d[op->def].mv[op->mv].flags & FM_THROW) && f->t < 15) {
+      pose release = base;
+      carried(&release,nr,op->mv,14);
+      /* The legs trail the pelvis until it clears the outstretched hands. */
+      pose trail = *out;
+      leg(&trail,1,nr,-.28f,.18f,.76f);
+      leg(&trail,0,nr,-.45f,.28f,.41f);
+      blend(out,&trail,out,sm(8,15,f->t));
+      blend(out,&release,out,sm(0,9,f->t));
+    }
+    if (f->vy < 0) {
       /* Roll onto the back on descent. A relaunch can interrupt this at
        * any height, so follow the current arc rather than an animation timer. */
       float drop = sm(0, 38, -(float)f->vy) * (1 - sm(0, 820, (float)f->y));
@@ -1284,6 +1341,10 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   }
   case S_ATTACK: {
     const ft_move *mv = &d->mv[f->mv];
+    if (mv->flags & FM_THROW) {
+      clinch(out,&base,f,mv,nr);
+      break;
+    }
     if ((mv->flags & FM_PROJ) && f->mv != M_SP3) {
       cast_shot(out,&base,s->kind,nr,mv,f->t);
       break;
@@ -1333,8 +1394,6 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       out->yaw = (nr ? 1 : -1)*6.2831853f*turns;
     }
     if (mv->flags & FM_SUPER) out->r[HEAD][0] -= 0.1f;
-    bool grab = f->mv == M_THROW || (s->kind == 1 && (f->mv == M_SP1 || f->mv == M_SUPER));
-    if (grab && f->t > mv->su) hands(out, 0.85f);
     break;
   }
   default: break;
@@ -1460,7 +1519,7 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
  * eased rotations in model space, before the root's yaw. Preserve the authored
  * horizontal ankle position where reachable. During a kick only the support
  * leg plants. Offsets on the hips and the contact frames in the sim stay put. */
-static void plant_feet(fighter_model *m, float elevation, bool dance, int support, bool brace, const ft_fighter *f) {
+static void plant_feet(fighter_model *m, float elevation, bool dance, int support, bool brace, bool grip, const ft_fighter *f) {
   t3_object *hips = m->bones[HIPS];
   float upright = 1 - sm(0.03f, 0.36f, fabsf(m->tilt));
   float air = sm(0, 1.65f, elevation);
@@ -1559,6 +1618,10 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
       drop -= (lead ? .48f : .27f)*(1-u);
       plant = u;
     }
+    if (grip) {
+      reach.z = (i == (f->facing>0) ? .166f : -.272f)*sc-hip.z;
+      plant = 1;
+    }
     if (i == support || brace) {
       /* Stance legs keep their anchors as the hips drive forward.
        * Both feet support the headbutt and projectile releases. */
@@ -1596,6 +1659,35 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
     contact_place(m->contact[i], (t3_vec3){ ankle.x, 0.004f - elevation, ankle.z + 0.07f },
                   0.17f + h * 0.12f, 0.35f + h * 0.09f, 0.111f * (1 - h));
   }
+}
+
+/* Sample both rigs after posing, so the grip follows the other
+ * fighter's ribs in the same frame regardless of seat or stature. */
+void model_grip(fighter_model *a, fighter_model *b, const ft_game *g, int who) {
+  const ft_fighter *att = &g->f[who], *def = &g->f[1-who];
+  const ft_move *mv = ft_cur_move(g,who);
+  if (!a || !b || !mv || !(mv->flags & FM_THROW) || def->state != S_THROWN) return;
+  cw_pose *p = &a->grip, *other = &b->grip;
+  if ((!p->count && !cw_pose_bind(p,a->root)) || (!other->count && !cw_pose_bind(other,b->root))) return;
+  cw_pose_capture(p);
+  cw_pose_capture(other);
+  t3_vec3 ribs = cw_pose_model_position(other,cw_pose_find(other,"Chest"));
+  float gap = (def->x-att->x)*att->facing*.001f;
+  float width = .17f*b->sp->bulk;
+  for (int i=0; i<2; i++) {
+    float side = i ? -1 : 1;
+    int hand = cw_pose_find(p,i ? "HandR" : "HandL");
+    if (hand < 0 || p->parent[hand] < 0) continue;
+    int elbow = p->parent[hand], upper = p->parent[elbow];
+    if (upper < 0) continue;
+    cw_ik2_opts opt = CW_IK2_OPTS_DEFAULT;
+    opt.weight = 1-sm(10,14,def->t);
+    opt.use_pole = true;
+    opt.pole = (t3_vec3){ side*.53f,.72f,.16f };
+    t3_vec3 target = { side*width-ribs.x,ribs.y-.055f+side*.055f,gap-ribs.z-.085f };
+    cw_ik_two_bone(p,upper,elbow,hand,target,&opt);
+  }
+  cw_pose_flush(p);
 }
 
 void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
@@ -1702,7 +1794,8 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   bool kick = f->state == S_ATTACK && (f->mv == M_5K || f->mv == M_8K);
   bool brace = f->state == S_ATTACK && ((f->def == GRIT && f->mv == M_SP3) ||
       (g->roster->d[f->def].mv[f->mv].flags & FM_PROJ));
-  plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1, brace, f);
+  bool grip = f->state == S_ATTACK && (g->roster->d[f->def].mv[f->mv].flags & FM_THROW);
+  plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1, brace, grip, f);
   cw_node3d_set_quaternion(m->node, yq);
   cw_node3d_set_position(m->node, pos);
   /* the belly: a hit jolts it away from the attacker, then it follows the pose (hair and coat: model_springs) */

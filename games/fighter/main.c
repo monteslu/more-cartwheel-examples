@@ -82,7 +82,7 @@ static struct {
   int no_slowmo; /* FIGHTER_NO_SLOWMO (test builds): the knockout at full speed, as before (the slow-motion gate's control) */
   float d_cam[3], d_spring;
 #ifdef FIGHTER_SCRIPTED
-  float d_feet[4], d_pose[12];
+  float d_pair[32];
   int32_t d_move[2];
 #endif
 } G;
@@ -753,6 +753,7 @@ static void update(void *u, double dtd) {
     cw_voice_set_volume(G.music_voice, 0.55f + 0.2f * lift);
   }
   for (int i = 0; i < 2; i++) model_pose(G.mdl[i], &G.sim, i, dt);
+  for (int i = 0; i < 2; i++) if (G.sim.f[1-i].state == S_THROWN) model_grip(G.mdl[i],G.mdl[1-i],&G.sim,i);
   super_cine(dt);
   G.d_spring = model_spring_speed(G.mdl[0]) + model_spring_speed(G.mdl[1]);
   stage_frame(&G.sim, dt);
@@ -1407,17 +1408,14 @@ static void render(void *u, double alpha) {
     const ft_fighter *actor = &G.sim.f[0];
     G.d_move[0] = actor->state == S_ATTACK ? actor->mv : -1;
     G.d_move[1] = actor->t;
-    const int joints[] = { J_HEAD, J_HAND_F, J_HAND_B, J_CHEST, J_HIPS, J_KNEE_F };
-    for (int i = 0; i < 6; i++) {
-      t3_vec3 point = model_joint(G.mdl[0], joints[i]);
-      G.d_pose[2*i] = point.x;
-      G.d_pose[2*i+1] = point.y;
-    }
-    /* Read the drawn ankles after world transforms, in stage metres. */
-    for (int i = 0; i < 2; i++) {
-      t3_vec3 foot = model_joint(G.mdl[0], i ? J_FOOT_B : J_FOOT_F);
-      G.d_feet[2*i] = foot.x;
-      G.d_feet[2*i+1] = foot.y;
+    /* Matched wrist, chest and leg positions for either side of a throw. */
+    const int joints[] = { J_HEAD, J_HAND_F, J_HAND_B, J_CHEST, J_HIPS, J_KNEE_F, J_FOOT_F, J_FOOT_B };
+    for (int seat=0; seat<2; seat++) if (G.mdl[seat]) {
+      for (int j=0; j<8; j++) {
+        t3_vec3 point = model_joint(G.mdl[seat],joints[j]);
+        G.d_pair[16*seat+2*j] = point.x;
+        G.d_pair[16*seat+2*j+1] = point.y;
+      }
     }
   }
 #endif
@@ -1661,8 +1659,9 @@ static void init_rest(void) {
   cw_debug_i32("seat.wait", &G.wait_t); cw_debug_field("seat.cpu", G.cpu_seat, CW_DBG_I32, 2); /* the select screen's wait for a seat, the seats the computer plays */
 #ifdef FIGHTER_SCRIPTED
   cw_debug_field("fighter.move", G.d_move, CW_DBG_I32, 2);
-  cw_debug_f32_array("fighter.pose", G.d_pose, 12);
-  cw_debug_f32_array("fighter.feet", G.d_feet, 4);
+  cw_debug_f32_array("fighter.pair", G.d_pair, 32);
+  cw_debug_f32_array("fighter.pose", G.d_pair, 12);
+  cw_debug_f32_array("fighter.feet", G.d_pair+12, 4);
 #endif
   cw_debug_field("sim.guard", G.d_guard, CW_DBG_I32, 2); cw_debug_field("sim.stats", G.d_stats, CW_DBG_I32, 6);
   cw_debug_field("ctl.p1", G.d_ctl, CW_DBG_I32, 10);
