@@ -83,7 +83,7 @@ struct fighter_model {
   bool walking;
   float dash_span, dash_offset, dash_weight;
   float jaw, xw[XN], showcase; /* expression now: jaw open, morph weights */
-  t3_vec3 look;
+  t3_vec3 look, rival;
   bool look_valid;
   float eye_yaw[2], eye_pitch[2];
   t3_vec3 hips_rest, shoulder_rest[2];
@@ -358,23 +358,36 @@ void model_digits(const fighter_model *m, float out[26]) {
     }
   }
 }
+static float gaze_alignment(const float *e, t3_vec3 target) {
+  float x = target.x-e[12], y = target.y-e[13], z = target.z-e[14];
+  float dot = e[8]*x+e[9]*y+e[10]*z;
+  float mag = sqrtf((x*x+y*y+z*z)*(e[8]*e[8]+e[9]*e[9]+e[10]*e[10]));
+  return mag > 0 ? dot/mag : 0;
+}
 /* Measure the rendered optical axes, including all parent transforms. */
-void model_gaze(const fighter_model *m, float out[6]) {
+void model_gaze(const fighter_model *m, float out[6], float rival[2]) {
   for (int i=0; i<2; i++) {
     if (!m->eye[i]) continue;
     const float *e = m->eye[i]->matrix_world.e;
-    float x = m->look.x-e[12], y = m->look.y-e[13], z = m->look.z-e[14];
-    float dot = e[8]*x+e[9]*y+e[10]*z;
-    float mag = sqrtf((x*x+y*y+z*z)*(e[8]*e[8]+e[9]*e[9]+e[10]*e[10]));
-    out[i] = mag > 0 ? dot/mag : 0;
+    out[i] = gaze_alignment(e,m->look);
     out[2+i] = atan2f(e[8],e[10]);
+    rival[i] = gaze_alignment(e,m->rival);
   }
   const float *head = m->bones[HEAD]->matrix_world.e;
   out[4] = atan2f(head[8],head[10]);
   out[5] = m->xw[X_BLINK];
 }
 #endif
-void model_look_at(fighter_model *m, t3_vec3 p) { if (m) { m->look = p; m->look_valid = true; } }
+void model_look_at(fighter_model *m, t3_vec3 p, const fighter_model *other) {
+  if (!m) return;
+  m->look = p;
+  m->look_valid = true;
+  m->rival = p;
+  if (other && other->eye[0] && other->eye[1]) {
+    const float *l = other->eye[0]->matrix_world.e, *r = other->eye[1]->matrix_world.e;
+    m->rival = (t3_vec3){.5f*(l[12]+r[12]), .5f*(l[13]+r[13]), .5f*(l[14]+r[14])};
+  }
+}
 t3_vec3 model_joint(fighter_model *m, int j) {
   static const int MAP[] = { [J_HEAD] = HEAD, [J_HAND_F] = HAND_R, [J_HAND_B] = HAND_L, [J_FOOT_F] = FOO_R, [J_FOOT_B] = FOO_L, [J_CHEST] = CHEST, [J_HIPS] = HIPS, [J_KNEE_F] = SHI_R };
   const t3_mat4 *w = &m->bones[MAP[j]]->matrix_world;
@@ -1904,8 +1917,8 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt, int
   /* the eyes: toward the look point in the head's frame (last frame's matrices), within what eyes can turn */
   const float *hw = m->bones[HEAD]->matrix_world.e;
   float beat = portrait_phase(g,who);
-  float glance = m->showcase > 0 && f->state == S_IDLE && result_tick < 0 ?
-      sm(154,163,beat)*(1-sm(204,215,beat)) : 0;
+  bool selecting = m->showcase > 0 && f->state == S_IDLE && result_tick < 0;
+  float glance = selecting ? sm(154,162,beat)*(1-sm(204,213,beat)) : 0;
   /* Compensate for the fast head nod in Tempo’s close-up. */
   float ke = 1-cw_exp(-dt*(m->showcase > 0 ? 72 : 18));
   for (int i=0; i<2; i++) if (m->eye[i]) {
@@ -1919,8 +1932,20 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt, int
       ey = cw_clampf(atan2f(local[0],local[2]),-.55f,.55f);
       ep = cw_clampf(-atan2f(local[1],sqrtf(local[0]*local[0]+local[2]*local[2])),-.3f,.3f);
     }
-    ey += ((f->facing > 0 ? .49f : -.49f)-ey)*glance;
-    ep *= 1-glance;
+    if (selecting) {
+      /* The eyes lead by a few ticks. Limit their travel while the neck
+       * catches up, then converge on the bridge of the other nose. */
+      ey = cw_clampf(ey,-.33f,.33f);
+      if (glance > 0 && m->look_valid) {
+        x = m->rival.x-e[12]; y = m->rival.y-e[13]; z = m->rival.z-e[14];
+        for (int j=0; j<3; j++)
+          local[j] = x*hw[4*j]+y*hw[4*j+1]+z*hw[4*j+2];
+        float yaw = atan2f(local[0],local[2]);
+        float pitch = -atan2f(local[1],hypotf(local[0],local[2]));
+        ey += (cw_clampf(yaw,-.34f,.34f)-ey)*glance;
+        ep += (cw_clampf(pitch,-.3f,.3f)-ep)*glance;
+      }
+    }
     m->eye_yaw[i] += (ey-m->eye_yaw[i])*ke;
     m->eye_pitch[i] += (ep-m->eye_pitch[i])*ke;
     float r[3] = {m->eye_pitch[i],m->eye_yaw[i],0};
@@ -2313,11 +2338,12 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
     float lift = cw_sin(t), follow = cw_sin(t - .86f);
     p.r[nr ? FAR_R : FAR_L][1] *= .28f;
     p.r[CHEST][2] *= .3f;
-    /* Share the turn between neck and skull. */
+    /* Let the shoulders follow the glance and divide the rest between neck and skull. */
     float side = nr ? 1 : -1;
     float beat = portrait_phase(g, who);
-    float glance = sm(162,192,beat) * (1-sm(204,248,beat));
-    float turn = side * (.19f - .59f*glance);
+    float glance = sm(158,188,beat) * (1-sm(207,240,beat));
+    float turn = side * (.38f - .94f*glance);
+    p.r[CHEST][1] += side*.20f*glance;
     p.r[NECK][1] -= .58f*turn;
     p.r[HEAD][1] -= .42f*turn;
     p.r[NECK][0] += .053f;
@@ -2338,6 +2364,8 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
       arm(&p, 0, nr, .96f + .06f * follow, .32f, 1.94f, -.18f);
       break;
     case TEMPO:
+      /* Keep the beat in the torso while he holds eye contact. */
+      p.r[HEAD][0] -= .075f*glance*cw_sin(g->tick*.20943952f-.42f);
       p.r[HEAD][0] += nr ? .056f : .145f;
       arm(&p, 1, nr, .97f + .11f*lift, .47f, 1.34f, .03f);
       arm(&p, 0, nr, .61f, .5f + .19f*follow, 1.93f, -.2f);
