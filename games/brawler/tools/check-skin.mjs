@@ -154,7 +154,7 @@ for (const name of names.length ? names : ALL) {
         // In a closed guard the thumb crosses the middle and index
         // fingers. Measure in the hand frame, in units of thumb length.
         // Dolly's clinch and Jet's measuring hand are open between strikes.
-        if (an.name==='punch1' || an.name==='punch2') for (const sd of ['L','R']) {
+        if (an.name.startsWith('idle') || an.name==='punch1' || an.name==='punch2') for (const sd of ['L','R']) {
           const thumb = joint('Thumb'+sd), knuckle = joint('Fing'+sd+'2');
           const [x,y,z] = thumbs[sd];
           const delta = [0,1,2].map(j=>thumb[j]*x+thumb[j+4]*y+thumb[j+8]*z+thumb[j+12]-knuckle[j+12]);
@@ -163,7 +163,13 @@ for (const name of names.length ? names : ALL) {
             delta.reduce((sum,v,j)=>sum+v*wrist[k+j],0) /
             (Math.hypot(x,y,z)*Math.hypot(...wrist.slice(k,k+3))));
           const outside = sd==='L' ? -across : across;
-          if (!(outside > .16 && outside < .49 && Math.abs(along) < .18 &&
+          const open = an.name.startsWith('idle') && (name==='dolly' || (name==='jet' && sd==='L'));
+          if (open) {
+            if (!(forward >= .45)) throw new Error(name+' lost the open hand in '+an.name+' at '+t+'s');
+            continue;
+          }
+          // Keep the tip on the wrist side of the middle joints.
+          if (!(outside > .16 && outside < .49 && along >= 0 && along < .18 &&
                 forward > -.04 && forward < .29))
             throw new Error(name+' thumb '+sd+' outside guard in '+an.name+' at '+t+'s');
         }

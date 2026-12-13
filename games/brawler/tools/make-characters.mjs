@@ -173,7 +173,7 @@ function headOf(sp, world) {
 function handGeom(sp, sx, world) {
   const H = world['Hand' + (sx > 0 ? 'L' : 'R')], s = (sp.hand ?? 1.35) * 0.8 * (sp.gloves ? 1.06 : 1);
   const hx = H[0] + sx * 0.002, hy = H[1], ky = hy - 0.078 * s, kx = hx - sx * 0.004 * s;
-  return { s, hx, hy, k1: [kx, ky, 0], k2: [kx, ky - 0.042 * s, 0], tb: [hx - sx * 0.016 * s, hy - 0.024 * s, 0.03 * s] };
+  return { s, hx, hy, k1: [kx, ky, 0], k2: [kx, ky - 0.042 * s, 0], tb: [hx - sx * (sp.hero ? .021 : .016) * s, hy - .024 * s, (sp.hero ? .036 : .03) * s] };
 }
 
 // ── poses and clips ─────────────────────────────────────────────────────
@@ -1552,7 +1552,7 @@ function build(sp) {
   for (const sx of [1, -1]) {
     const ax = sx * sw; const sd = sx > 0 ? 'L' : 'R';
     const ringA = (y, k = 1, add = 0, fl = null) => { const [ru, rv] = armRad(y); return { c: [ax + sx * 0.008 * gauss(y - ySh, 0.05), y, 0.004], U: X, V: Z, ru: ru * k + add, rv: rv * k + add, e: 2.15, mod: fl ? (a) => armMod(y)(a) + folds(y, a, fl) : armMod(y) }; };
-    const yTop = ySh + (hero ? -.026 : cutoff ? 0 : .02), yWristEnd = yWr - 0.005; // a cut-off shirt keeps the cloth over the top of the shoulder
+    const yTop = ySh + (hero ? -.026 : cutoff ? 0 : .02), yWristEnd = yWr + (hero ? .031 : -.005); // a cut-off shirt keeps the cloth over the top of the shoulder
     const sleeveEnd = outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
     const sFolds = [[yEl + 0.04, 0.05, 0.012, BACK, 0.9], [yEl - 0.0, 0.045, 0.012, FRONT, 0.6], [yEl - 0.035, 0.04, 0.012, BACK, 0.9], [yEl + 0.08, 0.03, 0.014, null], [yWr + 0.06, 0.035, 0.012, null]];
     const skinY = ys(yWristEnd, Math.min(yTop, sleeveEnd + 0.02), 0.02).reverse();
@@ -1605,26 +1605,38 @@ function build(sp) {
     const hg = handGeom(sp, sx, world), s = hg.s, hm = sp.gloves ? 'glove' : 'skin';
     const H = BI['Hand' + sd], F1 = BI['Fing' + sd + '1'], F2 = BI['Fing' + sd + '2'], TH = BI['Thumb' + sd], LA = BI['LowerArm' + sd];
     const { hx, hy } = hg, ky = hg.k1[1], kx = hg.k1[0];
-    const palm = ys(ky + 0.006 * s, hy + 0.005, 0.01).reverse().map((y) => { const t = ss(hy, ky, y); return { c: [hx - sx * 0.002 * s * t, y, 0.004 * s], U: X, V: Z, ru: 0.021 * s * (1 - 0.1 * t), rv: 0.044 * s * (1 + 0.1 * gauss(t - 0.7, 0.3)), e: 3.0, mod: (a) => 1 + 0.12 * gauss(wrapA(a - (sx > 0 ? PI : 0)), 0.5) * gauss(t - 0.45, 0.3) }; });
-    palm.push({ c: [kx, ky - 0.004 * s, 0.004 * s], U: X, V: Z, ru: 0.012 * s, rv: 0.036 * s, e: 3 });
-    m.loft(hm, palm, { n: 18, weights: (k, P) => (P[1] > hy - 0.01 ? [[H, 0.7], [LA, 0.3]] : [[H, 1]]), tile: 0.2 });
-    if (hero) {
+    if (!hero) {
+      const palm = ys(ky + 0.006 * s, hy + 0.005, 0.01).reverse().map((y) => { const t = ss(hy, ky, y); return { c: [hx - sx * 0.002 * s * t, y, 0.004 * s], U: X, V: Z, ru: 0.021 * s * (1 - 0.1 * t), rv: 0.044 * s * (1 + 0.1 * gauss(t - 0.7, 0.3)), e: 3.0, mod: (a) => 1 + 0.12 * gauss(wrapA(a - (sx > 0 ? PI : 0)), 0.5) * gauss(t - 0.45, 0.3) }; });
+      palm.push({ c: [kx, ky - 0.004 * s, 0.004 * s], U: X, V: Z, ru: 0.012 * s, rv: 0.036 * s, e: 3 });
+      m.loft(hm, palm, { n: 18, weights: (k, P) => (P[1] > hy - 0.01 ? [[H, 0.7], [LA, 0.3]] : [[H, 1]]), tile: 0.2 });
+    } else {
       // Wrist tape and padding flex separately from the curled fingers.
       const tape = sp.gloves ? 'glove' : 'band';
-      const cuff = (mat, hi, lo, extra) => m.loft(mat,
-        [hi,hi-.005,lo+.004,lo].map((y,i) => ringA(yWr+y,1.14,extra+(i===1 || i===2 ? .005 : 0))),
-        { n:16, weights:(k,p)=>armW(p,sd), tile:.2 });
-      cuff(tape,.066,-.007,.004);
-      // Return the edge inside the cuff. The gap between the flared
-      // wrist wrap and the palm shows when the guard faces the camera.
-      m.loft(tape, [ringA(yWr-.007,1.14,.009), ringA(yWr-.011,1.05,.007),
-        ringA(yWr-.013,.92,.004), ringA(yWr-.007,.73,0)],
-        {n:16,weights:(k,p)=>armW(p,sd),tile:.2});
-      cuff('sole',.074,.055,.009);
-      cuff(tape,.04,.026,.009);
+      // Follow the wrist into the narrower heel of the hand. Roll both
+      // ends under the padding so a raised guard never exposes the tube.
+      const wrap = (mat, rows, slope = 0) => m.loft(mat, rows.map(([y,thick]) => {
+        const ring = ringA(yWr+y,1.065,thick);
+        const blend = ss(.022,-.018,y);
+        ring.ru = lerp(ring.ru,.027*s+thick,blend);
+        ring.rv = lerp(ring.rv,.041*s+thick,blend);
+        if (slope) ring.V = [0,slope,1];
+        return ring;
+      }), {n:16,weights:(k,p)=>armW(p,sd),tile:.17});
+      wrap(tape,[[.062,.002],[.057,.006],[.023,.006],[.003,.006],
+        [-.009,.005],[-.016,.005],[-.019,-.005]]);
+      wrap('sole',[[.067,-.006],[.067,.004],[.064,.007],[.053,.008],[.051,.005]]);
+      // Leather cuffs have a bound edge. The cloth wraps overlap at
+      // an angle across the wrist, with their selvedge turned out.
+      if (sp.gloves) {
+        wrap('sole',[[.011,.005],[.009,.008],[.003,.008],[.001,.005]]);
+        wrap(tape,[[.048,.005],[.046,.008],[.018,.008],[.016,.005]]);
+      } else {
+        wrap(tape,[[.043,.005],[.04,.010],[.019,.009],[.017,.005]],.18);
+        wrap(tape,[[.023,.006],[.021,.012],[.003,.010],[.001,.005]],-.16);
+      }
       const palmPad = (mat, x, y, z, w, h, d) => m.ellipsoid(mat,
-        [hx+sx*x*s,hy-y*s,z*s],w*s,h*s,d*s,{bone:H,n:12,steps:5,e:3.1});
-      if (sp.name === 'mika') palmPad(tape,.001,.013,0,.031,.041,.042);
+        [hx+sx*x*s,hy-y*s,z*s],w*s,h*s,d*s,{bone:H,n:10,steps:5,e:3.1});
+      palmPad(tape,.001,.016,0,.032,.037,.045);
       palmPad(tape,.006,.048,.002,.029,.047,.057);
       palmPad(sp.gloves ? 'glove' : 'sole',.026,.044,.005,.008,.016,.034);
       for (const z of [-.034,-.011,.012,.035]) palmPad(tape,.011,.075,z,.023,.026,.016);
@@ -1659,7 +1671,10 @@ function build(sp) {
       m.capsule(hm, J, T, r * 0.98, r * 0.82, { n: 10, caps: 2, rings: 2, weights: (t) => (t < 0.15 ? [[F1, 0.5 - 3.3 * t], [F2, 0.5 + 3.3 * t]] : [[F2, 1]]) });
       if (!sp.gloves) m.ellipsoid('nail', add(T, [sx * r * 0.72, 0.009 * s, 0]), 0.0035 * s, 0.01 * s, r * 0.72, { bone: F2, steps: 3, n: 6, e: 3 }); // a nail on the back of the tip
     }
-    const tb = hg.tb, dT = norm([-sx * 0.3, -0.75, 0.6]), tm = add(tb, mul(dT, 0.036 * s)), tt = add(tm, mul(norm(hero ? [-sx*.05,-.99,.07] : [-sx * 0.25, -0.85, 0.45]), 0.036 * s));
+    // The thumb bends back across the index and middle fingers.
+    const tb = hg.tb;
+    const tm = add(tb,hero ? mul([-sx*.012,-.032,.024],s) : mul(norm([-sx*.3,-.75,.6]),.036*s));
+    const tt = add(tm,hero ? mul([sx*.004,-.034,-.007],s) : mul(norm([-sx*.25,-.85,.45]),.036*s));
     if (hero) {
       // Thenar pad bridges the thumb and palm as the thumb crosses
       // the fingers. Keep the base on the hand as the tip opposes.
@@ -1667,13 +1682,13 @@ function build(sp) {
         tm,.027*s,.018*s,{n:12,caps:3,rings:3,
           weights:t=>[[H,1-.85*t],[TH,.85*t]]});
     }
-    m.capsule(hm, tb, tm, 0.017 * s, 0.014 * s, { n: 10, caps: 2, rings: 3, weights: (t) => [[H, 0.6 * (1 - t)], [TH, 0.4 + 0.6 * t]] });
-    if (sp.name === 'mika') {
+    if (!hero) m.capsule(hm, tb, tm, 0.017 * s, 0.014 * s, { n: 10, caps: 2, rings: 3, weights: (t) => [[H, 0.6 * (1 - t)], [TH, 0.4 + 0.6 * t]] });
+    if (hero && !sp.gloves) {
       // A thumb loop joins the wrist tape to the base of the thumb.
       m.capsule('band',tb,tm,.019*s,.016*s,{n:10,caps:2,rings:3,
         weights:t=>[[H,.6*(1-t)],[TH,.4+.6*t]]});
     }
-    m.capsule(hm, tm, tt, 0.0135 * s * padding, 0.011 * s * padding, { n: 10, caps: 2, rings: 3, bone: TH });
+    m.capsule(hm, tm, tt, 0.0135 * s * padding, 0.011 * s * padding, { n: 10, caps: hero ? 3 : 2, rings: 3, endRadius: hero ? .0001 : undefined, bone: TH });
   }
 
   // ── legs: thigh, knee, calf, ankle; trousers are a layer over them ──
@@ -1987,12 +2002,12 @@ function faceHands(name, u, hero) {
     // A quarter turn at the knuckles leaves the middle joints outside
     // the palm. Oppose the thumb across them instead of turning the tip
     // back toward the wrist. Mirror the flexion about the hand plane.
-    out['Fing' + sd + '1'] = { r: [0, 0, -sx * (c1+.20*closed)] };
-    out['Fing' + sd + '2'] = { r: [0, 0, -sx * (c2-.08*closed)] };
+    out['Fing' + sd + '1'] = { r: [0, 0, -sx * (c1+.09*closed)] };
+    out['Fing' + sd + '2'] = { r: [0, 0, -sx * (c2-.21*closed)] };
     out['Thumb' + sd] = { r: tr ? [tr[0], sx * tr[1], sx * tr[2]] : [
-      lerp(lerp(-.45,.55,th),.62,closed),
-      sx * lerp(.85*th,.12,closed),
-      -sx * lerp(lerp(-.35,.95,th),.54,closed)
+      lerp(lerp(-.45,.55,th),.655,closed),
+      sx * lerp(.85*th,-.035,closed),
+      -sx * lerp(lerp(-.35,.95,th),.71,closed)
     ] };
   }
   return out;
@@ -2408,8 +2423,8 @@ function fighterPose(sp, clip, t, pose, T) {
         p['Thumb'+side] = {r:[.06,s*.4,-s*.25]};
       } else if (walk) {
         p['Fing'+side+'1'] = { r:[0,0,-s*1.43] };
-        p['Fing'+side+'2'] = { r:[0,0,-s*1.68] };
-        p['Thumb'+side] = { r:[.84,s*.36,-s*.5] };
+        p['Fing'+side+'2'] = { r:[0,0,-s*1.61] };
+        p['Thumb'+side] = { r:[.69,-s*.04,-s*.75] };
       }
     }
   }
