@@ -24,8 +24,8 @@ static const spot SPOTS[3][10] = {
     { 4.55f, -5.4f, 0, 0 }, { 6.7f, -6.2f, 0, 3 }, { -8.1f, -4.1f, 0, 2 }, { 7.85f, -4.5f, 0, 1 } },
   { { -8.6f, -4.1f, 0, 3 }, { -5.0f, -4.6f, 0, 5 }, { -1.3f, -6.9f, 0, 1 }, { 1.2f, -7.6f, 0, 0 }, { 0.2f, -9.5f, 0, 2 }, { 4.2f, -4.4f, 0, 4 },
     { 8.8f, -4.0f, 0, 2 }, { 11.2f, -4.6f, 0, 0 }, { -11.6f, -4.3f, 0, 4 }, { -2.4f, -10.8f, 0, 3 } },
-  { { -10.3f, -6.4f, 0.5f, 6 }, { -8.7f, -6.7f, 0.5f, 7 }, { -7.1f, -6.4f, 0.5f, 6 }, { -1.4f, -7.0f, 0.5f, 8 }, { 7.1f, -6.4f, 0.5f, 7 }, { 8.7f, -6.7f, 0.5f, 6 },
-    { 10.3f, -6.4f, 0.5f, 7 }, { 1.2f, -7.0f, 0.5f, 6 }, { -13.6f, -2.2f, 0, 7 }, { 13.8f, -2.6f, 0, 6 } },
+  { { -10.3f, -6.4f, 0.5f, 6 }, { -8.7f, -6.7f, 0.5f, 7 }, { -7.1f, -6.4f, 0.5f, 6 }, { -3.51f, -6.25f, 0.5f, 8 }, { 7.1f, -6.4f, 0.5f, 7 }, { 8.7f, -6.7f, 0.5f, 6 },
+    { 10.3f, -6.4f, 0.5f, 7 }, { 3.68f, -6.17f, 0.5f, 6 }, { -13.6f, -2.2f, 0, 7 }, { 13.8f, -2.6f, 0, 6 } },
 };
 
 static void euler(const float r[3], t3_quat *q) {
@@ -132,6 +132,35 @@ void crowd_frame(crowd *c, const ft_game *g, float dt) {
     /* watching: weight on one leg, arms loose, head toward the fight */
     r[C_SPINE][2] = 0.03f * sway; r[C_CHEST][0] = 0.04f; r[C_HEAD][0] = 0.05f;
     r[C_UAL][2] = 0.12f; r[C_UAR][2] = -0.12f; r[C_LAL][0] = -0.25f; r[C_LAR][0] = -0.3f;
+    /* Stagger the resting poses even during a long neutral exchange.
+     * Fade these offsets out before the authored claps and cheers. */
+    float rest = (1 - m->clap) * (1 - m->cheer);
+    float breath = cw_sin(2.4f * t + ph);
+    r[C_CHEST][0] += rest * (.06f + .03f * breath);
+    r[C_HEAD][0] -= rest * (.10f + .02f * breath);
+    r[C_SPINE][1] = rest * (.11f * sway + ((i & 1) ? .14f : -.14f));
+    r[C_HEAD][1] = -r[C_SPINE][1];
+    int upper = (i & 1) ? C_UAL : C_UAR, lower = (i & 1) ? C_LAL : C_LAR;
+    switch (i % 4) {
+    case 0: /* hand at hip */
+      r[upper][2] += rest * ((i & 1) ? .55f : -.55f);
+      r[upper][1] = rest * ((i & 1) ? -1.24f : 1.24f);
+      r[lower][0] -= rest * 1.06f;
+      break;
+    case 1: /* fist held up */
+      r[upper][0] -= rest * (.83f + .11f * breath);
+      r[lower][0] -= rest * 1.78f;
+      break;
+    case 2: /* leaning over the rail */
+      r[C_SPINE][0] += rest * (.18f + .06f * sway);
+      r[C_HEAD][0] -= rest * .21f;
+      break;
+    default:
+      r[C_UAL][0] -= rest * .44f;
+      r[C_UAR][0] -= rest * .26f;
+      r[C_LAL][0] -= rest * 1.32f;
+      r[C_LAR][0] -= rest * .9f;
+    }
     float fl = 0.7f, fr = 0.7f;
     /* clapping: forearms up in front, hands meeting at their own tempo */
     float cl = m->clap, beat = 0.5f + 0.5f * (float)cw_sin(t * m->rate * 3.0f + ph * 3);

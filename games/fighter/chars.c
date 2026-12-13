@@ -58,7 +58,7 @@ struct fighter_model {
   t3_vec3 look;
   bool look_valid;
   float eye_yaw, eye_pitch;
-  t3_vec3 hips_rest;
+  t3_vec3 hips_rest, shoulder_rest[2];
   float cur[JN][3], root_off[3], yaw, tilt, fist[2], claw[2];
   spring_rig springs;
   cw_node hair, skirt; /* SpringBone3D modifiers under the model's node (cartwheel/ik.h), none when the model has no such bones */
@@ -220,6 +220,8 @@ fighter_model *model_new(int def, cw_node parent) {
   }
   for (int h = 0; h < 2; h++) for (int k = 0; k < NFING; k++) m->fing[h][k] = t3_object_get_by_name(m->root, FING[h][k]);
   m->hips_rest = m->bones[HIPS]->position;
+  m->shoulder_rest[0] = m->bones[UAR_L]->position;
+  m->shoulder_rest[1] = m->bones[UAR_R]->position;
   m->jaw_bone = t3_object_get_by_name(m->root, "Jaw");
   m->eye[0] = t3_object_get_by_name(m->root, "EyeL");
   m->eye[1] = t3_object_get_by_name(m->root, "EyeR");
@@ -497,15 +499,37 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     }
     break;
   }
-  case S_CROUCH: case S_PREJUMP: case S_LAND: {
+  case S_CROUCH: {
     out->off[1] = -0.38f; leg(out, 1, nr, 1.15f, s->stance, 1.7f); leg(out, 0, nr, 0.95f, s->stance + 0.05f, 1.6f);
     out->r[SPINE][0] = 0.3f;
-    if (f->state == S_PREJUMP) { out->off[1] = -0.4f; }
+    break;
+  }
+  case S_PREJUMP: case S_LAND: {
+    /* Load the hips, then extend through takeoff. An empty jump has
+     * just three recovery ticks, while an air attack can hold longer. */
+    float load = f->state == S_PREJUMP ? 1 - sm(1, FT_PREJUMP, f->t) : 1 - sm(1, 7, f->t);
+    out->off[1] = -.14f - .21f * load;
+    leg(out, 1, nr, .71f + .38f * load, s->stance, .92f + .67f * load);
+    leg(out, 0, nr, .23f + .51f * load, s->stance + .04f, .96f + .64f * load);
+    out->r[SPINE][0] = .17f + .21f * load;
+    out->r[HEAD][0] -= .16f * load;
+    arm(out, 0, nr, .74f - .43f * load, .35f, 1.47f, 0);
     break;
   }
   case S_AIR: {
-    out->off[1] = 0; leg(out, 1, nr, 0.9f, 0.1f, 1.4f); leg(out, 0, nr, 0.5f, 0.12f, 1.1f);
-    arm(out, 1, nr, 1.2f, 0.4f, 1.4f, 0); arm(out, 0, nr, 1.0f, 0.5f, 1.4f, 0);
+    /* Sample the trajectory, including when an aerial move finishes
+     * partway down. The leading knee rises before the trailing foot. */
+    float v = cw_clampf((float)f->vy / d->jump_v, -1, 1);
+    float tuck = 1 - v * v;
+    float fall = sm(.12f, .97f, -v);
+    float drive = cw_clampf((float)(f->vx * f->facing) / 55, -1, 1);
+    out->off[1] = -.025f * tuck;
+    leg(out, 1, nr, .57f + .88f*tuck + .23f*v, .14f, .71f + 1.04f*tuck);
+    leg(out, 0, nr, .11f + .46f*tuck - .24f*drive, .18f, .56f + 1.02f*tuck + .24f*v);
+    arm(out, 1, nr, 1.03f + .34f*v, .29f + .31f*fall, 1.21f, .08f);
+    arm(out, 0, nr, .83f - .34f*v, .42f + .28f*tuck, 1.54f - .47f*tuck, -.12f);
+    out->r[SPINE][0] += .14f*tuck + .13f*drive;
+    out->r[HEAD][0] -= .16f*drive;
     break;
   }
   case S_DASHF: out->r[SPINE][0] = 0.5f; out->off[2] = 0.1f; leg(out, 1, nr, 0.9f, 0.1f, 1.2f); leg(out, 0, nr, -0.6f, 0.1f, 0.9f); break;
@@ -670,7 +694,15 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
   }
   default: break;
   }
-  if (m->showcase > 0 && f->state != S_WIN) { w[X_SMILE] = 0.32f; w[X_BROWDOWN] = 0.05f; w[X_SQUINT] = 0.08f; w[X_BROWUP] = 0.1f; }
+  if (m->showcase > 0 && f->state != S_WIN) {
+    float breath = .5f + .5f * cw_sin((float)g->tick * .047f + who);
+    switch (m->sp->kind) {
+    case 0: w[X_SMILE] = .38f + .26f * breath; w[X_BROWUP] = .21f; break;
+    case 1: w[X_BROWDOWN] = .68f; w[X_BROWPINCH] = .42f; w[X_SQUINT] = .28f + .15f * breath; break;
+    case 2: w[X_SMILE] = .65f; w[X_BROWUP] = .34f; jaw = .035f + .04f * breath; break;
+    default: w[X_BROWDOWN] = .36f; w[X_SQUINT] = .22f; w[X_SMILE] = .24f * breath; break;
+    }
+  }
   if (blink > w[X_BLINK]) w[X_BLINK] = blink;
   float k = 1.0f - cw_exp(-dt * 24.0f);
   for (int i = 0; i < XN; i++) {
@@ -756,7 +788,29 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   pose_for(m, g, who, &p);
   if (m->showcase > 0 && (f->state == S_IDLE || f->state == S_INTRO)) { /* portraits: fists at chest height, the face clear of them */
     int nr = f->facing > 0;
-    arm(&p, 1, nr, 0.8f, 0.38f, 1.75f, 0); arm(&p, 0, nr, 0.62f, 0.5f, 1.95f, 0);
+    float t = .046f * (float)g->tick + who * 1.7f;
+    float lift = cw_sin(t), follow = cw_sin(t - .86f);
+    p.r[HEAD][2] += (nr ? 1 : -1) * .05f * follow;
+    switch (m->sp->kind) {
+    case 0: /* Bolt rolls his lead shoulder and keeps the rear fist high. */
+      arm(&p, 1, nr, .91f + .08f * lift, .26f, 1.58f, .08f);
+      arm(&p, 0, nr, .76f + .06f * follow, .34f, 2.02f, -.15f);
+      break;
+    case 1: /* Grit opens and closes his grip. */
+      arm(&p, 1, nr, .85f + .08f * lift, .43f, 1.64f, -.18f);
+      arm(&p, 0, nr, .66f + .05f * follow, .51f, 1.65f, -.20f);
+      hands(&p, .43f + .28f * follow);
+      break;
+    case 2: /* Vex leans under a raised glove. */
+      arm(&p, 1, nr, .56f + .13f * lift, .5f, 1.61f, .1f);
+      arm(&p, 0, nr, .96f + .06f * follow, .32f, 1.94f, -.18f);
+      break;
+    default: /* Mara leads with an open hand. */
+      arm(&p, 1, nr, .91f + .06f * lift, .41f, 1.52f, -.28f);
+      arm(&p, 0, nr, .55f + .08f * follow, .38f, 1.82f, -.08f);
+      hand(&p, 1, nr, .14f + .08f * follow);
+      break;
+    }
   }
   /* joints ease toward the target (about 3 ticks), so state changes read as motion, not snaps */
   float k = m->inited ? 1.0f - cw_exp(-dt * 28.0f) : 1.0f;
@@ -775,6 +829,18 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
     t3_quat q;
     quat_euler(m->cur[j], &q);
     m->bones[j]->quaternion = q;
+  }
+  /* The shoulder girdle moves with the humerus. Use the eased angle
+   * so the clavicle also settles as the hand returns to guard. */
+  for (int side = 0; side < 2; side++) {
+    int j = side ? UAR_R : UAR_L;
+    float up = sm(.55f, 2.25f, -m->cur[j][0]);
+    float reach = up * (1 - sm(.6f, 1.9f, -m->cur[side ? FAR_R : FAR_L][0]));
+    t3_vec3 pos = m->shoulder_rest[side];
+    pos.y += .026f * up;
+    pos.z += .033f * reach;
+    pos.x *= 1 - .042f * reach;
+    m->bones[j]->position = pos;
   }
   for (int h = 0; h < 2; h++) pose_hand(m, h, m->fist[h], m->claw[h]);
   pose_face(m, g, who, dt);

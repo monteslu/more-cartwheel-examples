@@ -528,19 +528,22 @@ function accNormals(pos, idx, nrm0) {
 export function eyePixel(iris, seed = 1) {
   return (u, v, o) => {
     const x = (u - 0.5) * 2.2, y = (v - 0.5) * 2.2, r = Math.hypot(x, y), a = Math.atan2(y, x);
-    o.r = 0.6; o.g = 0.57; o.b = 0.54; o.ro = 0.12; o.h = 0; o.ao = 1 - 0.45 * ss(0.5, 1.0, r);
+    o.r = 0.79; o.g = 0.76; o.b = 0.71; o.ro = 0.12; o.h = 0; o.ao = 1 - 0.45 * ss(0.5, 1.0, r);
     const rim = ss(0.45, 1.0, r); o.r -= 0.16 * rim; o.g -= 0.18 * rim; o.b -= 0.16 * rim; // the eyeball darkens toward the lids (they shadow it)
     const vein = Math.pow(Math.abs(Math.sin(a * 17 + seed + 3 * Math.sin(r * 9 + a * 3))), 40) * ss(0.6, 0.95, r);
     o.r -= 0.02 * vein; o.g -= 0.12 * vein; o.b -= 0.1 * vein;
-    const ir = 0.45;
+    const ir = 0.49;
     if (r < ir * 1.08) {
       const limb = ss(ir * 0.82, ir * 1.04, r), fib = 0.72 + 0.28 * Math.sin(a * 57 + seed) * Math.sin(a * 11 + r * 30);
       const crypt = 0.85 + 0.15 * Math.sin(a * 23 + seed * 2) * Math.sin(r * 55), coll = 1 + 0.35 * G(r - ir * 0.52, ir * 0.09);
-      const k = (0.62 + 0.45 * (1 - r / ir)) * fib * crypt * coll * (1 - 0.75 * limb);
+      const k = (0.84 + 0.58 * (1 - r / ir) + .22 * y / ir) * fib * crypt * coll * (1 - 0.75 * limb);
       const m = ss(ir * 1.08, ir * 1.0, r);
       o.r = lerp(o.r, iris[0] * k, m); o.g = lerp(o.g, iris[1] * k, m); o.b = lerp(o.b, iris[2] * k, m); o.h = -0.15 * m;
       const pr = ir * 0.38, pm = ss(pr * 1.06, pr * 0.94, r);
       o.r = lerp(o.r, 0.012, pm); o.g = lerp(o.g, 0.012, pm); o.b = lerp(o.b, 0.015, pm);
+      // Preserve a small soft catchlight as the corneal highlight falls below one pixel.
+      const glint = .92 * G(x+.15,.091)*G(y+.14,.08) + .46*G(x-.22,.046)*G(y-.17,.048);
+      o.r += glint; o.g += glint; o.b += glint;
     }
   };
 }

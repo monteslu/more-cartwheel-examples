@@ -63,14 +63,14 @@ far = 300
 interpolate = false
 
 [node name="NeonL0" parent="." type="OmniLight3D"]
-position = vec3(-6.5, 4.6, -4.6)
-color = color(1, 0.01, 0.2633, 1)
+position = vec3(-3.8, 2.77, -4.6)
+color = color(1, 0.0072, 0.089, 1)
 energy = 11
 range = 13
 decay = 2
 
 [node name="NeonL1" parent="." type="OmniLight3D"]
-position = vec3(6, 5.6, -4.6)
+position = vec3(3.8, 2.77, -4.6)
 color = color(0.01, 0.6921, 1, 1)
 energy = 11
 range = 13

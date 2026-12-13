@@ -181,7 +181,16 @@ function build(sp) {
   const prof = (y) => { // interpolate the profile at y
     let i = 0; while (i < PROF.length - 2 && PROF[i + 1][0] < y) i++;
     const A = PROF[i], Bq = PROF[i + 1], t = EASE.io(Math.max(0, Math.min(1, (y - A[0]) / (Bq[0] - A[0]))));
-    return A.map((v, k) => lerp(v, Bq[k], t));
+    if (!contour || y < yC || y >= Bq[0]) return A.map((v,k) => lerp(v,Bq[k],t));
+    // The shoulder has a continuous slope into the trapezius. Easing
+    // every sample to a horizontal tangent made a stack of ridges.
+    const prev=PROF[i-1], next=PROF[Math.min(i+2, PROF.length-1)];
+    const dt=Bq[0]-A[0], u=(y-A[0])/dt;
+    return A.map((v,k)=>{
+      const m0=(Bq[k]-prev[k])/(Bq[0]-prev[0]);
+      const m1=(next[k]-A[k])/(next[0]-A[0]);
+      return lerp(v,Bq[k],u*u*(3-2*u)) + dt*u*(1-u)*((1-u)*m0-u*m1);
+    });
   };
   const torsoMod = (y, extra = 0, foldList = null) => (a) => {
     let k = 1 + extra;
@@ -231,19 +240,19 @@ function build(sp) {
   // Intersecting cylinders left a dark collar when the head turned.
   const bareNeck = sp.harness && top === 'none';
   if (bareNeck) {
-    const rings = ys(waist - .01, yN, .013).map(y => ringAt(y, 1, 1, 0, torsoMod(y)));
+    const rings = ys(waist - .01, yN-.017, .009).map(y => ringAt(y, 1, 1, 0, torsoMod(y)));
     const base = rings.at(-1);
-    for (const y of ys(yN, yNT, .008).slice(1)) {
-      const t = ss(yN, yN+.052, y);
+    for (const y of ys(base.c[1], yNT, .006).slice(1)) {
+      const t = 1 - (1 - Math.min(1,(y-base.c[1])/.068))**2;
       const [width, depth, z] = neckR(y);
       rings.push({ c:[0, y, lerp(base.c[2], z, t)], U:X, V:Z,
         ru:lerp(base.ru, width, t), rv:lerp(base.rv, depth, t), e:lerp(base.e, 2.2, t),
-        mod:a => lerp(base.mod(a), 1 + .05 * gauss(wrapA(a-FRONT), .4), t) });
+        mod:a => lerp(base.mod(a), 1 + .065 * gauss(wrapA(a-FRONT),.32) + .052 * gauss(Math.abs(wrapA(a-FRONT))-.67-t*.36,.17), t) });
     }
     m.loft('skin', rings, {n:32, weights:(k,p,a) => p[1] < yN+.04 ? torsoW(p,a) : headW(p), tile:.5});
   } else if (top === 'none') m.loft('skin', ys(waist - 0.01, yN + 0.035, contour ? .013 : .025).map((y) => ringAt(y, 1, 1, 0, torsoMod(y))), { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
   else {
-    const rings = ys(hemY, shirtTop).map((y) => ringAt(y, 1.05, 1.06, 0.01, torsoMod(y, 0, shirtFolds)));
+    const rings = ys(hemY, shirtTop, contour ? .012 : .025).map((y) => ringAt(y, 1.05, 1.06, 0.01, torsoMod(y, 0, shirtFolds)));
     rings.unshift({ ...ringAt(hemY, 1.08, 1.1, 0.012, torsoMod(hemY)), c: [0, hemY - 0.005, prof(hemY)[3]] });
     m.loft(shirtMat, rings, { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
     if (top === 'tank') { // straps over the shoulders and skin above
@@ -252,7 +261,7 @@ function build(sp) {
         // Tailor the shirt up the sternum to a split neckline. Use the
         // same rib profile and bone weights as the layer below it.
         const hem = ys(shirtTop-.026, yN+.003, .009).map(y=>{
-          const cut = ss(shirtTop-.012,yN,y) * (sp.name === 'vex' ? .58 : .82);
+          const cut = ss(shirtTop,yN,y) * (sp.name === 'vex' ? .58 : .82);
           return {...ringAt(y,1.055,1.065,.014,torsoMod(y)),arc:[FRONT+cut,FRONT+2*PI-cut]};
         });
         m.loft(shirtMat,hem,{n:34,weights:(k,p,a)=>torsoW(p,a),tile:.4});
@@ -264,10 +273,16 @@ function build(sp) {
           m.loft(sp.name==='vex'?'trim':'belt',seam,{n:4,weights:(k,p,a)=>torsoW(p,a),tile:.28});
         }
         const choker = ys(yN+.007, yN+.043,.009).map(y=>({
-          c:[0,y,-.009],U:X,V:Z,ru:.079,rv:.073,e:2.24
+          c:[0,y,-.009],U:X,V:Z,ru:.072,rv:.068,e:2.24
         }));
         m.loft('belt',choker,{n:22,bone:BI.Neck,tile:.3});
-        m.ellipsoid(sp.name==='vex'?'glow':'metal',[0,yN+.019,.067],.014,.016,.006,
+        for (const offset of [.008,.04]) {
+          const edge = [offset,offset+.003].map(h=>({
+            c:[0,yN+h,-.009],U:X,V:Z,ru:.073,rv:.069,e:2.24
+          }));
+          m.loft(sp.name==='vex'?'trim':'metal',edge,{n:22,bone:BI.Neck,tile:.2});
+        }
+        m.ellipsoid(sp.name==='vex'?'glow':'metal',[0,yN+.025,.06],.014,.016,.006,
                     {steps:5,n:10,bone:BI.Neck});
       }
       for (const ac of [0.82, -0.82, PI - 0.82, -PI + 0.82]) // straps: front and back, left and right
@@ -358,7 +373,7 @@ function build(sp) {
         m.loft(sp.name === 'bolt' ? 'belt' : 'outer', lr, { n: 5, weights: (k, P, a) => torsoW(P, a), tile: 0.3 });
       }
     } else {
-    const rings = ys(y0, y1).map((y) => shoulderSeam(ringAt(y, 1.08, 1.11, 0.02 + 0.01 * ss(yC, y0, y), torsoMod(y, 0, of)), y));
+    const rings = ys(y0, y1, contour ? .012 : .025).map((y) => shoulderSeam(ringAt(y, 1.08, 1.11, 0.02 + 0.01 * ss(yC, y0, y), torsoMod(y, 0, of)), y));
     rings.push({ ...ringAt(yN + 0.01, 1.02, 1.02, 0.02), c: [0, yN + 0.01, prof(yN)[3] - 0.01] });
     rings.push({ ...ringAt(yN + 0.055, 1.25, 1.25, 0.03), c: [0, yN + 0.055, prof(yN)[3] - 0.015] }); // the collar stands and rolls out
     m.loft('outer', rings, { n: 36, arc: [FRONT + open, FRONT - open + PI * 2], weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
@@ -535,8 +550,8 @@ function build(sp) {
   if (sp.name === 'mara') {
     for (let i=0;i<7;i++) {
       const x = (i-3)*.014;
-      lock(add(hc,[x,HY*.72,RZ*.30]),add(hc,[x-.052,HY*.96,RZ*1.4]),
-           add(hc,[-R-.011+i*.003,HY*(.12+i*.075),.039-i*.011]),.027,.72);
+      lock(add(hc,[x,HY*.72,RZ*.30]),add(hc,[x-.052,HY*(.68+.04*i),RZ*(1.44-.038*i)]),
+           add(hc,[-R-.011+i*.003,HY*(-.14+i*.09),.058-i*.011]),.019,.83);
     }
     for (const s of [-1,1]) for (let i=0;i<3;i++) {
       lock(add(hc,[s*R*.56,HY*.57,RZ*.64]),add(hc,[s*R*1.31,HY*.52,.05-i*.022]),
@@ -573,10 +588,10 @@ function build(sp) {
   }
   if (sp.goatee) {
     // Beard follows the jaw, keeping the upper lip free to articulate.
-    for (let i=-5;i<=5;i++) {
-      const x=i*.011, h=Math.abs(i)/5;
+    for (let i=-9;i<=9;i++) {
+      const x=i*.0066, h=Math.abs(i)/9;
       const root=head.surf(x,head.layout.yE-.092+.028*h,-.004);
-      lock(root,add(root,[0,-.024,.022]),add(root,[-x*.32,-.058+.016*h+.002*Math.cos(4*i),-.006]),.015,1.16,()=>[[BI.Jaw,1]]);
+      lock(root,add(root,[0,-.024,.022]),add(root,[-x*.32,-.045+.021*h+.003*Math.cos(4*i),-.001]),.010,1.42,()=>[[BI.Jaw,1]]);
     }
   }
   if (cardStyle) {
@@ -1019,11 +1034,11 @@ function emit(sp) {
 // width); everything else is the look. Silhouette first: a gi with a headband and spiky hair, a broad, muscular grappler
 // in trunks and a harness, a lean runner in a cropped jacket with a mohawk, a long coat with a ponytail.
 export const SPECS = [
-  { name: 'bolt', face: { brow: 1.48, cheek: 1.28, browThick: 1.32, browArch: 0.73, age: 0.38, lips: 0.84, chin: 1.14, eyeSize: 1.04 }, eyes: 0x3a2412, scale: 1.0, bulk: 1.0, shoulder: 1.0, width: 1.08, chest: 1.08, arm: 1.14, leg: 1.04, head: 0.98, hand: 1.18, traps: .22, jaw: 1.05, abs: 1,
+  { name: 'bolt', face: { brow: 1.48, cheek: 1.28, browThick: 1.13, browArch: 0.73, age: 0.38, lips: 0.84, chin: 1.14, eyeSize: 1.04 }, eyes: 0x3a2412, scale: 1.0, bulk: 1.0, shoulder: 1.0, width: 1.08, chest: 1.08, arm: 1.14, leg: 1.04, head: 0.98, hand: 1.18, traps: .22, jaw: 1.05, abs: 1,
     hair: 'spiky', headband: true, wraps: true, stubble: true, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.29, sleeves: 'cut',
     bottom: 'gi', pantsFab: 'gi', obi: true, shoes: 'slipper',
     colors: { skin: 0xc68c62, outer: 0xe8e2d2, pants: 0xe2dccc, shoes: 0x201f30, hair: 0x251916, accent: 0xed3323, band: 0xe33427, belt: 0x1c253a, wrap: 0xe8e4da } },
-  { name: 'grit', face: { brow: 1.6, cheek: 1.2, width: 1.06, browThick: 1.06, browArch: 0.7, age: 0.8, lips: 0.9, chin: 1.25, eyeSize: 0.92, mouthW: 1.1 }, eyes: 0x4a5a6a, scale: 1.06, bulk: 1.38, shoulder: 1.25, width: 1.2, chest: 1.3, hips: 0.9, arm: 1.36, leg: 1.35, head: 1.05, hand: 1.35, jaw: 1.18, neck: 1.27, traps: 0.6, abs: 0.9,
+  { name: 'grit', face: { brow: 1.6, cheek: 1.2, width: 1.06, browThick: .93, browArch: 0.7, age: 0.8, lips: 0.9, chin: 1.25, eyeSize: 1.01, mouthW: 1.1 }, eyes: 0x4a5a6a, scale: 1.06, bulk: 1.38, shoulder: 1.25, width: 1.2, chest: 1.3, hips: 0.9, arm: 1.36, leg: 1.35, head: 1.05, hand: 1.35, jaw: 1.18, neck: 1.27, traps: 0.6, abs: 0.9,
     hair: 'none', goatee: true, stubble: true, scar: true, frown: true, top: 'none', harness: true, belt: true, champ: true, bottom: 'trunks', pantsFab: 'leather', kneepads: true, boots: true,
     bracers: true, wristband: true, gloves: true, fingerless: true,
     colors: { skin: 0xa8714c, pants: 0x2a2c34, shoes: 0x1a1612, hair: 0x2a1a10, accent: 0xe08a10, belt: 0x1e1814, metal: 0xc8a050, glove: 0x302822, pad: 0xd07a10, band: 0xe08a10, harness: 0x2a1e16 } },
@@ -1031,7 +1046,7 @@ export const SPECS = [
     hair: 'mohawk', mohawk: 1.06, shades: true, top: 'tank', shirtFab: 'knit', outer: true, outerKind: 'crop', outerFab: 'leather', openFront: 0.5, sleeves: 'long',
     bottom: 'joggers', pantsFab: 'cloth', gloves: true, fingerless: true, belt: true, war: 0x20c0e0,
     colors: { skin: 0x9a6a48, shirt: 0x12141a, pants: 0x212539, shoes: 0x1a1c22, hair: 0x35ebff, roots: 0x101014, accent: 0x18c8e8, outer: 0x283553, glove: 0x18181c, band: 0x18c8e8, belt: 0x0e0e10, glow: [0.06, 0.74, 1.25] } },
-  { name: 'mara', face: { brow: 0.96, cheek: 1.32, width: 1, browThick: 0.93, browArch: 1.18, lips: 1.25, eyeSize: 1.08, chin: 0.85, mouthW: 0.95, makeup: { shadow: 0x5a4a3a, blush: 0xd07070 } }, scale: 0.97, bulk: 0.88, shoulder: 0.92, width: 0.86, chest: 0.92, bust: 1, hips: 1.08, arm: 0.9, leg: 1.07, head: 0.97, hand: 1.04, jaw: 0.87, nose: 0.8,
+  { name: 'mara', face: { brow: 0.96, cheek: 1.32, width: 1.04, length: .965, browThick: 0.82, browArch: 1.18, lips: .94, eyeSize: 1.16, chin: 0.85, mouthW: 0.95, makeup: { shadow: 0x5a4a3a, blush: 0xd07070 } }, scale: 0.97, bulk: 0.88, shoulder: 0.92, width: 0.86, chest: 0.92, bust: 1, hips: 1.08, arm: 0.9, leg: 1.07, head: 0.97, hand: 1.04, jaw: 0.87, nose: 0.92,
     hair: 'ponytail', hairRoot: [0, 0.2, -0.1], hairB: [0, -0.13, -0.06], lip: 0xa03a48, top: 'tank', shirtFab: 'cloth', outer: true, outerKind: 'longcoat', outerFab: 'leather', openFront: 0.42,
     bottom: 'tight', pantsFab: 'leather', boots: true, gloves: true, belt: true, pads: true, padMat: 'metal', epaulette: true,
     colors: { skin: 0xe6b894, shirt: 0xd8b040, pants: 0x1c1e22, shoes: 0x2a1c14, hair: 0x9b361e, accent: 0xe0b030, outer: 0x116052, glove: 0x2a1c14, belt: 0x241810, metal: 0xd8b860, band: 0xe0b030 }, eyes: 0x2a6a3a },

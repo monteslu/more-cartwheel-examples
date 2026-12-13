@@ -268,7 +268,7 @@ static void select_scene(void) {
   shown_sel[0] = G.sel[0]; shown_sel[1] = b; shown_sel[2] = G.sel_stage;
   G.sim.training = true;
   ft_game_start(&G.sim, &G.roster, G.sel[0], b);
-  G.sim.f[0].x = -800; G.sim.f[1].x = 800; /* close together, turned three quarters to the camera, in their guard */
+  G.sim.f[0].x = -608; G.sim.f[1].x = 608; /* close together, turned three quarters to the camera, in their guard */
   G.sim.f[0].state = G.sim.f[1].state = S_IDLE;
   load_match();
   for (int i = 0; i < 2; i++) model_set_showcase(G.mdl[i], 0.9f);
@@ -561,15 +561,13 @@ static void update_camera(float dt, float aspect) {
   cw_frame_params p = { .yaw = 0, .pitch = -0.04f, .fov_y = 34.0f * 0.0174533f, .aspect = aspect, .margin = 0.12f, .min_dist = 5.4f, .max_dist = 15.0f };
   int npts = 2;
   if ((G.state == GS_SELECT || G.state == GS_RESULT) && g_cam[0] <= 0) {
-    /* portraits: a longer lens from further back (no wide-angle swelling of heads and fists), the fighters at three
-     * quarter body. The select screen frames both from the knees up with the heads in the band between the title and the
-     * cards; the result screen frames the winner alone a little closer, from a little to the side of the way they face.
-     * The camera sits at chest height and looks slightly up at the faces. */
+    /* Keep the pair within the safe horizontal field on narrow displays.
+     * A long lens leaves the forward hand in proportion to the face. */
     stage_set_showcase(true);
     int w = G.state == GS_RESULT ? g->match_winner : -1;
-    float fov = w >= 0 ? 24.0f : 25.0f, half = w >= 0 ? 0.78f : 1.12f; /* half the frame's height in metres */
+    float fov = w >= 0 ? 24.0f : 18.0f, half = w >= 0 ? 0.78f : fmaxf(.76f, 1.13f / aspect); /* half the frame's height in metres */
     float cx = w >= 0 ? (float)g->f[w].x / 1000.0f : ((float)g->f[0].x + (float)g->f[1].x) * 0.0005f;
-    float cy = w >= 0 ? 1.5f : 1.4f, yaw = w >= 0 ? (g->f[w].facing > 0 ? 0.32f : -0.32f) : 0.0f;
+    float cy = w >= 0 ? 1.5f : 1.48f, yaw = w >= 0 ? (g->f[w].facing > 0 ? 0.32f : -0.32f) : 0.0f;
     float dist = half / tanf(fov * 0.5f * 0.0174533f);
     t3_vec3 tgt = { cx, cy, 0 }, pos = { cx + sinf(yaw) * dist, 1.3f, cosf(yaw) * dist };
     cw_node_set(G.camera, "fov", cw_val_float(fov));
@@ -756,7 +754,7 @@ static float grow(cw_font f, float size) { return cw_text_drawn_size(f, size) / 
  * names sit at the far ends, the pips by the timer) */
 static float pip_y(float s) {
   float k = grow(G.font_bold, 20 * s);
-  return k < 1.001f ? 90 * s : 58 * s + 13 * s * k;
+  return k < 1.001f ? 68 * s : 58 * s + 13 * s * k;
 }
 static float text_w(cw_font f, const char *s, float size) { return cw_font_measure(f, s, &(cw_text_style){ .size = size }).width; }
 /* a hint line of parts split by `sep` (runs of spaces), wrapped onto as many lines as it needs to fit `maxw`: the
@@ -786,13 +784,27 @@ static int wrap_parts(cw_font f, const char *s, const char *sep, int player, flo
   return lines;
 }
 
+/* A cut corner points toward the clock. Keep each player's health anchored
+ * at the clock end even when the remaining fill is narrower than the cut. */
+static void ribbon(float x, float y, float w, float h, float cut, cw_color c) {
+  if (w <= 0) return;
+  cw_vec2 v[4] = {{x, y}, {x + w, y}, {x + w + cut, y + h}, {x + cut, y + h}};
+  cw_r2d_polygon(v, 4, c);
+}
+
 static void bar(float x, float y, float w, float h, float fill, float lag, cw_color c, bool right_to_left) {
-  cw_r2d_round_rect(cw_rect_make(x - 3, y - 3, w + 6, h + 6), h * 0.35f, 6, rgba(0.02f, 0.02f, 0.03f, 0.9f));
-  cw_r2d_round_rect(cw_rect_make(x, y, w, h), h * 0.3f, 6, rgba(0.15f, 0.12f, 0.12f, 1));
+  float d = (right_to_left ? 1 : -1) * h * .5f;
+  float edge = h * .12f, a = x - d * .5f;
   float lw = w * lag, fw = w * fill;
-  cw_r2d_rect(cw_rect_make(right_to_left ? x + w - lw : x, y, lw, h), rgba(0.95f, 0.8f, 0.2f, 1));
-  cw_r2d_rect(cw_rect_make(right_to_left ? x + w - fw : x, y, fw, h), c);
-  cw_r2d_rect(cw_rect_make(right_to_left ? x + w - fw : x, y, fw, h * 0.4f), rgba(1, 1, 1, 0.22f));
+  float fx = right_to_left ? a + w - fw : a;
+  ribbon(a - edge - d * .12f, y - edge, w + 2 * edge, h + 2 * edge, d * 1.24f, rgba(.012f,.018f,.035f,.96f));
+  ribbon(a, y, w, h, d, rgba(.17f,.11f,.14f,1));
+  ribbon(right_to_left ? a + w - lw : a, y, lw, h, d, rgba(1,.8f,.29f,1));
+  ribbon(fx, y, fw, h, d, c);
+  ribbon(fx, y, fw, h * .12f, d * .12f, rgba(1,1,1,.54f));
+  ribbon(fx + d * .73f, y + h * .73f, fw, h * .27f, d * .27f, rgba(.03f,.02f,.12f,.23f));
+  for (int i = 1; i < 10; i++)
+    ribbon(a + w * i * .1f + .69f*d, y + h * .69f, .07f*h, .31f*h, d * .31f, rgba(.02f,.02f,.08f,.49f));
 }
 
 static const char *btn_name(int b) { return b == 0 ? "P" : b == 1 ? "K" : "G"; }
@@ -998,7 +1010,11 @@ static void draw_hud(float W, float H, float s) {
   else snprintf(t, sizeof t, "%d", (g->timer + 59) / 60);
   {
     float tg = grow(G.font_score, 42 * s), tw = fmaxf(76 * s, text_w(G.font_score, t, 42 * s) + 16 * s);
-    cw_r2d_round_rect(cw_rect_make(W * 0.5f - tw * 0.5f, by - 6 * s, tw, 56 * s * tg), 12 * s, 8, rgba(0.02f, 0.02f, 0.03f, 0.85f));
+    float cx = W * .5f, top = by - 6*s, bottom = top + 56*s*tg;
+    cw_vec2 plate[] = {{cx-tw*.5f-7*s, top}, {cx+tw*.5f+7*s, top},
+                       {cx+tw*.5f-6*s, bottom}, {cx-tw*.5f+6*s, bottom}};
+    cw_r2d_polygon(plate, 4, rgba(.02f,.024f,.052f,.94f));
+    cw_r2d_rect(cw_rect_make(cx-tw*.5f+6*s, bottom, tw-12*s, 2*s), rgba(1,.76f,.36f,1));
   }
   text(G.font_score, t, W * 0.5f, by - 2 * s, 42 * s, g->timer < 600 && !g->training ? rgba(1, 0.4f, 0.3f, 1) : rgba(1, 1, 1, 1), CW_ALIGN_CENTER);
   /* banners */
@@ -1045,7 +1061,7 @@ static void draw_select(float W, float H, float s) {
   /* the two picked fighters stand on the stage behind this, framed on their faces (update_camera) */
   for (int i = 0; i < 32; i++) { /* a darkening toward the cards: bands that touch but never overlap (overlaps show as stripes) */
     float y0b = floorf(H * (0.6f + 0.4f * (float)i / 32.0f)), y1b = floorf(H * (0.6f + 0.4f * (float)(i + 1) / 32.0f));
-    cw_r2d_rect(cw_rect_make(0, y0b, W, y1b - y0b), rgba(0.02f, 0.025f, 0.05f, 0.2f + 0.7f * (float)i / 31.0f));
+    cw_r2d_rect(cw_rect_make(0, y0b, W, y1b - y0b), rgba(0.02f, 0.025f, 0.05f, 0.92f * fminf(1, (float)i / 12)));
   }
   /* everything is laid out from the drawn text, top down and bottom up: at 100% it sits where it always did, at a
    * bigger text size the lines move apart, the long hints wrap to the screen and the cards grow round their words.
@@ -1150,7 +1166,11 @@ static void draw_select(float W, float H, float s) {
     y_btn = y_nav - 0.8f * s - slot_h;
     y0 = y_btn - 2 * s - ch;
   }
-  cw_r2d_rect(cw_rect_make(0, 0, W, band), rgba(0.02f, 0.025f, 0.05f, 0.55f));
+  /* Feather the top of the stage into the typography. */
+  for (int i=0; i<32; i++) {
+    float a = floorf(band*i/32), b = floorf(band*(i+1)/32);
+    cw_r2d_rect(cw_rect_make(0,a,W,b-a), rgba(.013f,.017f,.04f,.93f-.56f*i/31));
+  }
   text(G.font_score, "CHOOSE YOUR FIGHTER", W * 0.5f, y_title, 34 * s, rgba(1, 0.9f, 0.5f, 1), CW_ALIGN_CENTER);
   ptext(G.font_ui, stage, 0, W * 0.5f, y_stage, 19 * s, rgba(1, 1, 1, 1), CW_ALIGN_CENTER);
   ptext(G.font_ui, mode, 0, W * 0.5f, y_mode, 17 * s, rgba(1, 0.9f, 0.6f, 1), CW_ALIGN_CENTER);
@@ -1162,16 +1182,17 @@ static void draw_select(float W, float H, float s) {
     float x = x0 + (float)i * (cw_ + gap), cx = x + cw_ * 0.5f;
     const float *c = FCOL[i & 3];
     bool p1 = G.sel[0] == i, p2 = G.players > 1 && G.sel[1] == i;
-    cw_r2d_round_rect(cw_rect_make(x, y0, cw_, ch), 12 * s, 8, rgba(0.06f, 0.07f, 0.1f, 0.88f));
-    cw_r2d_round_rect(cw_rect_make(x + 8 * s, y0 + 8 * s, cw_ - 16 * s, 5 * s), 2 * s, 4, rgba(c[0], c[1], c[2], 1));
+    cw_r2d_rect(cw_rect_make(x, y0, cw_, ch), rgba(.025f,.032f,.065f,.95f));
+    cw_r2d_rect(cw_rect_make(x, y0, cw_, 4*s), rgba(c[0], c[1], c[2], 1));
+    cw_r2d_rect(cw_rect_make(x, y0+4*s, cw_, y_life-5*s), rgba(c[0], c[1], c[2], p1||p2 ? .26f : .10f));
     text(G.font_bold, d->name, cx, y0 + 16 * s, 24 * s, rgba(1, 1, 1, 1), CW_ALIGN_CENTER);
     char b[96];
     snprintf(b, sizeof b, "Life %d", d->hp);
     text(G.font_ui, b, cx, y0 + y_life, 13 * s, rgba(0.8f, 0.85f, 0.95f, 1), CW_ALIGN_CENTER);
     text(G.font_ui, ROLE[i & 3], cx, y0 + y_role, 13 * s, rgba(0.75f, 0.8f, 0.9f, 1), CW_ALIGN_CENTER);
     for (int k = 0; k < 3 && !compact; k++) ptext(G.font_ui, sp[i][k], -1, cx, y0 + y_sp + sp_step * (float)k, 13 * s, rgba(1, 0.85f, 0.5f, 1), CW_ALIGN_CENTER);
-    if (p1) cw_r2d_round_rect_lines(cw_rect_make(x - 4 * s, y0 - 4 * s, cw_ + 8 * s, ch + 8 * s), 14 * s, 4 * s, 8, G.ready[0] ? rgba(1, 0.85f, 0.2f, 1) : rgba(1, 0.4f, 0.3f, 1));
-    if (p2) cw_r2d_round_rect_lines(cw_rect_make(x - 8 * s, y0 - 8 * s, cw_ + 16 * s, ch + 16 * s), 16 * s, 3 * s, 8, G.ready[1] ? rgba(1, 0.85f, 0.2f, 1) : rgba(0.3f, 0.6f, 1, 1));
+    if (p1) cw_r2d_round_rect_lines(cw_rect_make(x - 4 * s, y0 - 4 * s, cw_ + 8 * s, ch + 8 * s), 3 * s, 3 * s, 4, G.ready[0] ? rgba(1, 0.85f, 0.2f, 1) : rgba(1, 0.4f, 0.3f, 1));
+    if (p2) cw_r2d_round_rect_lines(cw_rect_make(x - 8 * s, y0 - 8 * s, cw_ + 16 * s, ch + 16 * s), 4 * s, 3 * s, 4, G.ready[1] ? rgba(1, 0.85f, 0.2f, 1) : rgba(0.3f, 0.6f, 1, 1));
     if (p1) text(G.font_bold, "P1", x + 10 * s, y0 - tag_h, 18 * s, rgba(1, 0.5f, 0.4f, 1), CW_ALIGN_LEFT);
     if (p2) text(G.font_bold, "P2", x + cw_ - 10 * s, y0 - tag_h, 18 * s, rgba(0.4f, 0.7f, 1, 1), CW_ALIGN_RIGHT);
   }
