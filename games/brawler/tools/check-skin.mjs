@@ -63,7 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const sharedPlants = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
+const sharedPlants = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -86,7 +86,7 @@ for (const name of names.length ? names : ALL) {
   }
   // stretch over every clip
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
-  const plant = name === 'dolly' ? sharedPlants : { ...sharedPlants, spin: 1 };
+  const plant = name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
   const contacts = new Set();
   let drift = 0, gap = 0;
   const badStrikes = new Set();
@@ -110,6 +110,19 @@ for (const name of names.length ? names : ALL) {
       const W = (i) => { if (world.has(i)) return world.get(i); const l = trs(loc[i].t, loc[i].r, loc[i].s); const m = parent.has(i) ? mm(W(parent.get(i)), l) : l; world.set(i, m); return m; };
       if (check) {
         contacts.add(an.name);
+        const tick = t*60;
+        const joint = id => W(joints[jname.indexOf(id)]);
+        // Opposite trajectories through the same 20–28 tick contact window.
+        if (an.name === 'finisher' && tick >= 20 && tick <= 28) {
+          const fist = joint('HandR');
+          if (fist[14] < .35 || (tick >= 24 && fist[13] < joint('Head')[13])) badStrikes.add(an.name);
+        }
+        if (an.name === 'hammer' && tick >= 20 && tick <= 28) {
+          for (const fist of [joint('HandL'), joint('HandR')])
+            if (fist[14] < .80 || fist[13] > joint('Head')[13]) badStrikes.add(an.name);
+        }
+        if (an.name === 'backfist' && tick >= 6 && tick <= 11 && joint('HandL')[14] < .65)
+          badStrikes.add(an.name);
         for (let k = 0; k < 2; k++) {
           const phase = check === 1 ? 0 : (f / steps + k * .5) % 1;
           if (phase > check) continue;
@@ -117,9 +130,29 @@ for (const name of names.length ? names : ALL) {
           const sole = Math.min(m[13] - .044*m[5] - .086*m[9], m[13] - .044*m[5] + .195*m[9]);
           // Check strike height through the active frames from sim.c.
           // Only the support leg plants, and a dash has a flight phase.
-          const tick = t*60;
           // Both soles settle on frame four and hold through compression.
           if (an.name === 'land' && tick < 4) continue;
+          if (an.name === 'punch1' || an.name === 'punch2' || an.name === 'backfist') {
+            const last = an.name === 'punch1' ? 13 : an.name === 'backfist' ? 11 : 15;
+            const rate = an.name === 'backfist' ? .025 : .05;
+            const travel = rate*Math.min(tick,last);
+            if (sole < -.006) badStrikes.add(an.name);
+            const contact = (last+1)/2;
+            if (tick > (k ? contact : 0) && tick < (k ? last : contact)) continue;
+            points[k].push([m[12],m[14]+travel-(tick > (k ? contact : 0) ? rate*last : 0)]);
+            gap = Math.max(gap,Math.abs(sole));
+            continue;
+          }
+          if (an.name === 'launcher') {
+            if (k) {
+              if (tick>=12 && tick<=20 && (m[14]<.64 || sole<.72 || (tick>=18 && sole<1.11))) badStrikes.add(an.name);
+              continue;
+            }
+            if (tick>29 && tick<37) continue;
+            points[0].push([m[12],m[14]+(tick>29 ? 0 : Math.min(tick,19)/60)]);
+            gap = Math.max(gap,Math.abs(sole));
+            continue;
+          }
           if (an.name === 'spin') {
             // Dolly uses a separate running lariat. The other three
             // turn on the front toe while the rear shoe clears the road.

@@ -80,8 +80,8 @@ const atk_data ATK[] = {
   [A_FLASH] = { "flash", 40, 2, 12, 8, 1.35f, 0.9f, 1, 0.5f }, /* the creep throws his coat open wide and lunges: a stagger (his own clip; the tell is its first 0.43 s) */
   /* the fighters' combo toolbox */
   [A_DASH] = { "dashkick", 34, 5, 18, 13, 1.4f, 0.75f, 2, 0.9f },    /* attack while running: a running kick that carries on through */
-  [A_BACK] = { "punch2", 24, 5, 12, 11, 1.25f, 0.75f, 1, 0.3f }, /* attack with the stick away and an enemy behind: a turning backfist */
-  [A_LAUNCH] = { "finisher", 38, 12, 20, 10, 1.35f, 0.8f, 3, 0.2f }, /* kick after two punches: knock 3 pops the body up for a juggle */
+  [A_BACK] = { "backfist", 24, 5, 12, 11, 1.25f, 0.75f, 1, 0.3f }, /* attack with the stick away and an enemy behind: a turning backfist */
+  [A_LAUNCH] = { "launcher", 38, 12, 20, 10, 1.35f, 0.8f, 3, 0.2f }, /* kick after two punches: knock 3 pops the body up for a juggle */
   [A_STOMP] = { "stomp", 30, 10, 16, 7, 1.05f, 0.7f, 0, 0.0f },   /* attack over a body on the ground with nobody standing in reach: a stomp */
 };
 /* attacks that need the long (heavy) telegraph and a danger ring on the street */
@@ -815,7 +815,12 @@ static void start_attack(ent *e, akind k) {
     /* the jukebox thump: the raised fist is the tell; the haymaker: its own wind-up (the first 0.43 s of the clip, 26 ticks) */
     char_restart(e, k == A_JUKE ? "thump" : k == A_HAYMAKER ? "haymaker" : k == A_FLASH ? "flash" : "block", k == A_JUKE ? 0.1f : 0.06f);
     e->hurtflash = 1.4f;
-  } else char_restart(e, atk_clip(e, k), 0.04f);
+  } else {
+    /* The advancing steps already start in guard. Finish blending
+     * before the first tick of travel so the rear shoe stays planted. */
+    bool step = k == A_PUNCH1 || k == A_PUNCH2 || k == A_BACK;
+    char_restart(e, atk_clip(e, k), step ? 1.0f / TPS : 0.04f);
+  }
   if (k == A_SLAM || k == A_SPIN || k == A_BSPIN) sfx(SFX_WHIFF);
   if (k == A_HAYMAKER) W.heckler.hay++;
   if (k == A_BARGE) W.heckler.barge++;
