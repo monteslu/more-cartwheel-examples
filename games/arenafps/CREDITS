@@ -49,7 +49,7 @@ Pickup truck (models/pickup.glb)
   https://creativecommons.org/licenses/by/4.0/
   Adapted for Arena with tools/import-pickup.py. The adaptation uses the same licence.
   Changes include scaling, reshaping the cab, hood and bed, relocating the steering wheel,
-  adding grille, lamps, steps, rail caps, fender trim, fuel door, mirrors, handles and spokes,
+  adding grille, lamps, steps, rail caps, fender trim, fuel door, mirrors, handles, headrests, instrument panel and spokes,
   separating the running gear, removing hidden parts, baking vertex colours and replacing
   textures with Arena's materials. The game adds a rear platform.
   Source GLB obtained via Allen Institute for AI's Objaverse collection

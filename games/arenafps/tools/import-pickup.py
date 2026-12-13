@@ -321,6 +321,24 @@ def trim_panels():
     panel((tail-2.774,1.167,0), rear, 1.408,.158,.103,.045,black)
     panel((tail-2.784,1.17,0), rear, .284,.072,.034,.021,steel)
     panel((tail-2.792,.539,0), rear, 1.84,.134,.213,.042,black)
+    # High stop lamp and two clear cargo lenses above the back glass.
+    panel((-.166,1.825,0), rear, .456,.081,.105,.028,black)
+    panel((-.177,1.826,0), rear, .268,.052,.024,.013,[.42,.008,.012])
+    for sign in (-1,1):
+        panel((-.176,1.826,.176*sign), rear, .056,.043,.021,.012,chrome)
+        # Seat posts land on the existing split cushions. Keep the front
+        # padding behind the driver's helmet throughout the steering pose.
+        seat = sign*.405
+        for post in (-.073,.073):
+            panel((.045,1.503,seat+post), front, .018,.123,.018,.006,chrome)
+        panel((.077,1.622,seat), front, .286,.193,.118,.049,[.078,.092,.107])
+        panel((.086,1.625,seat), front, .252,.151,.027,.038,[.144,.156,.167])
+    # Recess the display inside a satin surround on the dashboard.
+    panel((.719,1.32,0), rear, .344,.208,.083,.026,steel)
+    panel((.711,1.32,0), rear, .326,.193,.022,.022,black)
+    panel((.706,1.324,0), rear, .293,.158,.016,.012,[.038,.14,.21])
+    for row,w in enumerate((.121,.084,.107)):
+        panel((.701,1.36-row*.034,.116-w/2), rear, w,.009,.01,.004,[.32,.77,.88])
     # Driver-side filler door with a recessed perimeter and painted face.
     panel((-.84,1.045,-.961), (0,0,-1), .224,.209,.056,.039,black)
     panel((-.84,1.045,-.965), (0,0,-1), .211,.196,.017,.033,[1,1,1], 'Enamel')

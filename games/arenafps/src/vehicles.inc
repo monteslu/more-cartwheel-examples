@@ -83,6 +83,38 @@ static void deck_uv(mesh_build *b,int first) {
     uv[1]=.78f+.035f*(fabsf(n[1])>.72f ? p[2] : p[1]-.98f);
   }
 }
+/* Overlay the baked lenses only while lit. All active strips share one
+ * unlit draw, with no light sources or shadow passes per vehicle. */
+static void lamp_strip(vehicle a,float x,float y,float z,float h,float w,const float *color) {
+  vehicle_face(a,v3(x,y-h/2,z-w/2),v3(x,y-h/2,z+w/2),
+                 v3(x,y+h/2,z+w/2),v3(x,y+h/2,z-w/2),color);
+}
+static cw_node truck_lamps(bool reverse) {
+  mesh_build strips={0};
+  vehicle a=vehicle_at(0,0,0,0);
+  a.moving=&strips;
+  const float red[]={1.18f,.003f,.002f},white[]={1.9f,2.1f,2.2f};
+  for(int side=-1;side<=1;side+=2){
+    if(reverse) lamp_strip(a,-2.987f,.921f,.829f*side,.042f,.102f,white);
+    else {
+      const float lens[]={.17f,.001f,.001f};
+      lamp_strip(a,-2.984f,1.076f,.829f*side,.242f,.123f,lens);
+      lamp_strip(a,-2.984f,.856f,.829f*side,.069f,.123f,lens);
+      lamp_strip(a,-2.986f,1.008f,.782f*side,.409f,.023f,red);
+      lamp_strip(a,-2.986f,1.008f,.876f*side,.409f,.023f,red);
+    }
+  }
+  if(!reverse) lamp_strip(a,-.182f,1.826f,0,.046f,.256f,red);
+  t3_material *m=t3_mesh_basic_material_new(0xffffff);
+  m->vertex_colors=true;
+  m->transparent=true;
+  m->blending=T3_ADDITIVE_BLENDING;
+  m->depth_write=false;
+  cw_node node=ab_draw_mesh(&strips,m);
+  t3_release(m);
+  cw_node_set(node,"visible",cw_val_bool(false));
+  return node;
+}
 static void truck(const truck_model *model,float x,float z,float yaw,const float *paint,bool utility) {
   /* Muted enamel keeps direct sun from flattening the shoulder highlights. */
   float enamel[]={paint[0]*.53f+.012f,paint[1]*.63f+.009f,paint[2]*.64f+.01f};
@@ -208,6 +240,8 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   t->pod=ab_draw_mesh(&pod,m);
   pod_pose(t);
   t->body=ab_draw_mesh(&shell,m);
+  t->stop_lamps=truck_lamps(false);
+  t->reverse_lamps=truck_lamps(true);
   truck_pose(t);
   for(int i=0;i<4;i++){
     int side=i&2 ? 1 : -1;

@@ -189,6 +189,15 @@ static bool trucks_active(void) {
   for(int i=0;i<A.ntrucks;i++) if(A.trucks[i].rolling) return true;
   return false;
 }
+static void road_lamps(cw_node lamps,cw_xform3 pose,bool on) {
+  cw_node_set(lamps,"visible",cw_val_bool(on));
+  if(!on) return;
+  cw_node3d_set_position(lamps,pose.p);
+  cw_node3d_set_quaternion(lamps,pose.q);
+}
+static bool road_stopping(const road_vehicle *t) {
+  return t->brake || t->throttle*t->car.speed<-.6f;
+}
 static void road_tick(void) {
   for(int i=0;i<A.ntrucks;i++){
     road_vehicle *t=&A.trucks[i];
@@ -204,7 +213,7 @@ static void road_tick(void) {
     }
     cw_vehicle3d *c=&t->car;
     float mass=cw_body3d_mass(c->chassis);
-    bool stopping=t->brake || t->throttle*c->speed<-.6f;
+    bool stopping=road_stopping(t);
     float limit=t->throttle<0 ? 8 : A.id==ARENA_BATTLE ? 26 : 14;
     float power=stopping ? 0 : t->throttle*mass*5.5f*CW_CLAMP((limit-fabsf(c->speed))*.25f,0,1);
     float brake=mass*(stopping ? 9 : fabsf(t->throttle)<.05f ? 1.45f : 0);
@@ -234,6 +243,9 @@ static void road_tick(void) {
     fx_motor(t);
     pod_tick(t);
     truck_pose(t);
+    bool stop=t->driver>=0 && road_stopping(t);
+    road_lamps(t->stop_lamps,t->pose,stop);
+    road_lamps(t->reverse_lamps,t->pose,!stop && t->driver>=0 && t->throttle<-.05f);
     for(int k=0;k<4;k++){
       cw_xform3 w=cw_vehicle3d_wheel_world(c,k,1);
       cw_node3d_set_position(t->wheels[k],w.p);
@@ -301,7 +313,8 @@ static void cmd_truck(int argc,const char **argv,cw_reply *r) {
   }
   t3_quat q=t->pose.q;
   t3_vec3 local=t3_vec3_apply_quat(v3sub(f->mv.position,t->pose.p),(t3_quat){-q.x,-q.y,-q.z,q.w});
-  cw_reply_printf(r,"{\"driverTick\":%d,\"wheelError\":%g,\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
+  cw_reply_printf(r,"{\"stopLit\":%d,\"reverseLit\":%d,\"driverTick\":%d,\"wheelError\":%g,\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
+      cw_node_visible_in_tree(t->stop_lamps),cw_node_visible_in_tree(t->reverse_lamps),
       t->driver_tick,t->wheel_error,t->crew_tick,t->hand_error,local.x,local.y,local.z,t->gunner,t->cpu,t->pulses,t->aim_yaw,t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
 }
 #endif

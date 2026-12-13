@@ -143,7 +143,7 @@ extern const arena_info ARENA_INFO[ARENAS];
 typedef struct road_vehicle {
   cw_vehicle3d car;
   cw_xform3 home, pose;
-  cw_node body, windows, wheels[4], pod;
+  cw_node body, windows, wheels[4], pod, stop_lamps, reverse_lamps;
   int driver, gunner, tipped, parked;
   int pulse_wait, pulses, cpu_target;
 #ifdef ARENA_AUTOPILOT

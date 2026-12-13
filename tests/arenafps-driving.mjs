@@ -29,10 +29,14 @@ try {
     const at=await rd.cmd('truck 0 0 place');
     await rd.seq([[{},3],[use,3],[{},15]]);
     const start=await read();
+    const lamps = (state, stop, reverse) =>
+      assert.deepEqual([state.stopLit,state.reverseLit],[stop,reverse]);
+    lamps(at,0,0);
     assert.equal(start.driver,start.seat);
     assert.equal(start.wheels,4);
     await rd.seq([[forward,95]]);
     const run=await read();
+    lamps(run,0,0);
     console.log(gpu,'run',run);
     assert.ok(run.speed>6 && distance(at,run)>6 && run.gap<.05);
     await rd.seq([[{axes:{ly:-.7,lx:.8}},40]]);
@@ -40,12 +44,18 @@ try {
     assert.ok(turn.driverTick>run.driverTick && turn.wheelError<.001);
     assert.ok(Math.abs(turn.yaw-run.yaw)>.09,JSON.stringify(turn));
     await rd.seq([[brake,100]]);
-    assert.ok(Math.abs((await read()).speed)<.6);
+    const stopped=await read();
+    lamps(stopped,1,0);
+    assert.ok(Math.abs(stopped.speed)<.6);
+    await checkDraws();
     await rd.seq([[{axes:{ly:1}},42]]);
     const reverse=await read();
+    lamps(reverse,0,1);
+    await checkDraws();
     assert.ok(reverse.speed < -2,JSON.stringify(reverse));
     await rd.seq([[brake,60],[use,2],[{},8]]);
     const exit=await read();
+    lamps(exit,0,0);
     assert.ok(exit.driver===-1 && exit.gap>1.35 && exit.gap<3.2,JSON.stringify(exit));
     await checkDraws();
     for(const map of [1,0]){
