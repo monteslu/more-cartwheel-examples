@@ -65,6 +65,11 @@ static void wheel(vehicle a,float x,float y,int side) {
       old=prev[i]; prev[i]=last=p;
     }
   }
+  /* Five exposed wheel nuts around the centre cap. */
+  for(int j=0;j<5;j++){
+    float t=j*1.25663706f;
+    panel_box(a,x+.123f*cosf(t),y+.123f*sinf(t),side*.974f,.041f,.041f,.058f,alloy);
+  }
   panel_box(a,x,y,side*.97f,.15f,.15f,.098f,alloy);
 }
 static void truck(float x,float z,float yaw,const float *paint,bool van) {
@@ -103,7 +108,16 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
   for(int side=-1;side<=1;side+=2){
     panel_box(a,0,.965f,side*.904f,4.32f,.052f,.034f,ivory);
     panel_box(a,.1f,.452f,side*.895f,1.58f,.075f,.22f,alloy);
-    panel_box(a,-.616f,.837f,side*.878f,.023f,.548f,.08f,tyre);
+    /* Follow the outward slope of the doors, then turn in at the glass. */
+    t3_quat door=t3_quat_multiply(a.q,t3_quat_from_axis_angle(v3(1,0,0),side*.151f));
+    for(int end=0;end<2;end++)
+      mb_box(&MB[K_PAINT],vp(a,end ? .966f : -.616f,.837f,side*.874f),
+             door,v3(.018f,.55f,.018f),1,tyre);
+    t3_quat vent=t3_quat_multiply(a.q,t3_quat_from_axis_angle(v3(1,0,0),-side*.224f));
+    mb_box(&MB[K_PAINT],vp(a,.556f,1.486f,side*.826f),vent,v3(.044f,.625f,.031f),1,tyre);
+    panel_box(a,.168f,1.19f,side*.891f,1.46f,.029f,.032f,tyre);
+    panel_box(a,-.479f,1.027f,side*.907f,.249f,.076f,.032f,tyre);
+    panel_box(a,.84f,1.353f,side*1.074f,.099f,.131f,.132f,alloy);
     panel_box(a,-.479f,1.036f,side*.918f,.215f,.044f,.042f,alloy);
     panel_box(a,.83f,1.299f,side*.938f,.07f,.049f,.303f,tyre);
     panel_box(a,.84f,1.353f,side*1.074f,.089f,.163f,.16f,paint);
@@ -118,7 +132,10 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
     }
     panel_box(a,2.272f,.9f,side*.63f,.078f,.208f,.324f,ivory);
     panel_box(a,2.27f,.73f,side*.63f,.061f,.068f,.31f,ochre);
-    panel_box(a,-2.282f,.891f,side*.702f,.055f,.292f,.146f,vermilion);
+    panel_box(a,-2.271f,.891f,side*.702f,.074f,.366f,.172f,tyre);
+    panel_box(a,-2.3f,.933f,side*.702f,.049f,.232f,.139f,vermilion);
+    panel_box(a,-2.3f,.771f,side*.702f,.047f,.063f,.139f,ivory);
+    panel_box(a,-2.3f,1.014f,side*.702f,.051f,.061f,.14f,ochre);
     panel_box(a,side*2.268f,.548f,0,.16f,.171f,1.89f,alloy);
     panel_box(a,side*2.361f,.559f,0,.038f,.136f,.43f,navy);
     if(!van) panel_box(a,-1.48f,1.18f,side*.844f,1.57f,.213f,.104f,paint);
@@ -144,6 +161,14 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
       panel_box(a,-1.39f,1.671f,0,1.202f,.052f,1.391f,alloy);
       for(int i=-1;i<=1;i+=2) panel_box(a,-1.39f+i*.404f,1.438f,0,.082f,.55f,1.402f,ochre);
     }
+    /* Inset tailgate with rolled top lip, stamped ribs and centre latch. */
+    panel_box(a,-2.263f,.966f,0,.033f,.61f,1.226f,tyre);
+    panel_box(a,-2.277f,.971f,0,.03f,.577f,1.18f,paint);
+    panel_box(a,-2.285f,1.26f,0,.061f,.05f,1.192f,alloy);
+    panel_box(a,-2.296f,1.131f,0,.036f,.127f,.332f,tyre);
+    panel_box(a,-2.318f,1.156f,0,.031f,.041f,.255f,alloy);
+    for(int i=0;i<2;i++)
+      panel_box(a,-2.294f,.787f+i*.131f,0,.034f,.047f,1.051f,paint);
     panel_box(a,-2.209f,1.183f,0,.09f,.21f,1.625f,paint);
     for(int i=-3;i<=3;i++) panel_box(a,-1.47f,1.143f,i*.21f,1.44f,.023f,.047f,navy);
   }
