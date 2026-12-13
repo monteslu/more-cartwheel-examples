@@ -1497,7 +1497,7 @@ static void cmd_screen(int argc, const char **argv, cw_reply *r) {
   if (r) cw_reply_printf(r, "{\"state\":%d}", G.state);
 }
 static void cmd_match(int argc, const char **argv, cw_reply *r) {
-  if (argc < 2) { cw_reply_error(r, "usage: match <stage 0-2> [p1 0-3] [p2 0-3]"); return; }
+  if (argc < 2) { cw_reply_error(r, "usage: match <stage 0-2> [p1 0-4] [p2 0-4]"); return; }
   G.sel_stage = atoi(argv[1]) % STAGES;
   if (argc > 2) G.sel[0] = (unsigned)atoi(argv[2]) % G.roster.n;
   if (argc > 3) G.sel[1] = (unsigned)atoi(argv[3]) % G.roster.n;

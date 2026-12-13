@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# From the repo root after a native build:
+# From the repo root after a native build and an arenafps_auto cart build:
 # node deps/cartwheel-engine/tools/with-gpu-suite.mjs arena-art bash games/arenafps/tools/launcher-shots.sh
 # Review the actual match frames before copying the JPEGs into art/. Bot routes
 # and therefore the best frame numbers can change when a map is edited.
@@ -16,6 +16,7 @@ capture() {
 }
 # shot, arena, mode, players, frame
 capture 1 4 0 1 390
-capture 2 1 0 1 184
+node games/arenafps/tools/launcher-drive.mjs
+convert "$out/shot-2.png" -strip -quality 92 "$out/shot-2.jpg"
 capture 3 3 3 1 600
 capture 4 0 0 4 610

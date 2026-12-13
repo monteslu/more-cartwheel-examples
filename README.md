@@ -29,22 +29,20 @@ GPL-2.0-or-later. Each game's `CREDITS` file says what is what.
 
 ### arenafps
 
-![arenafps: four-way split screen deathmatch in the Foundry](docs/screenshots/arenafps.jpg)
+![arenafps: a cable car above the causeway at Skyvault](docs/screenshots/arenafps.jpg)
 
-A first-person arena shooter for one to four players in split screen, with
-bots that find their way over a navigation mesh, take the jump pads and drop
-from the roofs. Three two-level arenas (Foundry, Courtyard, Terraces), each
-with its own light design, and three modes: deathmatch, team deathmatch and
-co-op waves against the bots. Four weapons: a pulse rifle, a scatter gun,
-rockets and a rail gun. Move with the left stick, look with the right, fire
-with the right trigger, jump with the south face button, change weapons with
-the north and west ones.
-`games/arenafps/` (its [README](games/arenafps/README.md) has the full
-controls).
+This first-person shooter supports solo play with bots and split screen for
+up to four players. Bots use jump pads and drop from rooftops. Skyvault opens
+on two observatories overlooking a gorge. Take the high causeway or use the
+lower routes for cover. Pick a two-seat truck in Farmlands, Courtyard or Foundry,
+or head to Terraces for a rooftop fight at dusk. Choose deathmatch, team
+deathmatch, co-op waves or Battle, where two armies fight over command posts.
+Move with the left stick and look with the right. See the [Arena guide](games/arenafps/README.md)
+for the full controls and mode rules.
 
 ### Street Toughs (brawler)
 
-![Street Toughs: four players walk up the back alley](docs/screenshots/brawler.jpg)
+![Street Toughs: four players fight outside the noodle shop in Back Alley](docs/screenshots/brawler.jpg)
 
 Street Toughs, a side-scrolling street brawler for one to four players on one shared
 screen. Four stages (an alley, the docks, an arcade and a roof), a crowd that
@@ -83,7 +81,7 @@ floors are made).
 
 ### fighter
 
-![fighter: Vex lands a kick on Bolt on the rooftop stage](docs/screenshots/fighter.jpg)
+![fighter: Mara catches Grit in midair on the harbour rooftop](docs/screenshots/fighter.jpg)
 
 A one-on-one fighting game: 2D rules, 3D look. Two players, or one against
 the computer. Five fighters, three stages, special moves on stick motions,
