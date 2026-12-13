@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.65.0
+
+- **Arena FPS** adds three two-seat vehicle types with their own chassis and handling, led by a full-size pickup adapted from Daniel Zhabotinsky's Conquer '89 Pickup (CC BY 4.0). Capture flags wave and keep team colours readable in daylight. Farmlands gains ridge landmarks and a working windmill above Quarry, and Skyvault's gondolas and alpine skyline are reshaped.
+- **Fighter** opens its rooftop over a suspension bridge at sunset. Jumps are anchored and aerial attacks carry through the guard. Shoes and shadows fit the loaded foot, Tempo's dance transitions are grounded, and names, round wins, health and meter read more clearly.
+- **Street Toughs** strides turn the hips against the shoulders, and standing kicks carry through contact with their own recoveries. The heroes follow the camera with their eyes and take solo turns on the roster.
+
 ## 0.64.1
 
 - **Arena FPS** no longer stops on WebGPU when a four-player match moves from the Foundry to Farmlands.
