@@ -84,6 +84,8 @@ typedef struct ent {
   int buff; /* Arthur: ticks left on his theme (quicker to attack) */
   cw_node root, model, anim, wnode;
   const char *clipname;
+  int settle; /* ticks remaining in the blend from a stride to guard */
+  float turn_yaw; /* remaining visual turn after a stick reversal */
   float stride_yaw; /* presentation only, turn into lane changes */
   uint64_t agent;
   int fade;

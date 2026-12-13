@@ -322,7 +322,7 @@ static const char *atk_clip(const ent *e, int k) {
 static const char *taunt_clip(const ent *e) { return e->def == D_ARTHUR ? "comb" : "taunt"; }
 /* the model faces +x or -x; frozen for a screenshot it turns three quarters to the camera */
 float g_freeze_yaw = 0.45f; /* debug "freeze 1 <yaw>": how far a frozen body turns from the camera (1.57: side on) */
-static float ent_yaw(const ent *e) { return g_freeze ? (float)e->face * g_freeze_yaw : (float)e->face * 1.5708f + e->stride_yaw; }
+static float ent_yaw(const ent *e) { return g_freeze ? (float)e->face * g_freeze_yaw : (float)e->face * 1.5708f + e->stride_yaw + e->turn_yaw; }
 static int ent_index(const ent *e) { return e->player ? (int)(e - W.p) : MAXP + (int)(e - W.e); }
 
 /* a new scene (a game started again from the title) freed every rig's nodes: start the pool over */
@@ -467,7 +467,11 @@ void char_play(ent *e, const char *clip, float blend) {
   if (!e->anim.id) return;
   if (e == g_pose_e && g_pose_clip) clip = g_pose_clip;
   if (e->clipname == clip) return;
-  if (e->st != S_WALK && e->st != S_IDLE) e->stride_yaw = 0;
+  if (e->st != S_WALK && e->st != S_IDLE) {
+    e->stride_yaw = 0;
+    e->settle = 0;
+    if (e->st != S_ATK) e->turn_yaw = 0;
+  }
   cw_node_set(e->anim, "speed_scale", cw_val_float(1));
   e->clipname = clip;
   cw_anim_player_play(e->anim, clip, blend);
@@ -1149,6 +1153,9 @@ static void player_stride(ent *e, float x0, float z0) {
   float dz = z - z0;
   float speed = TPS * sqrtf(dx*dx + dz*dz);
   if (speed <= .025f) {
+    if (e->clipname == walk || e->clipname == shuffle || e->clipname == run || e->clipname == side)
+      e->settle = 8;
+    else if (e->settle) e->settle--;
     if (e->clipname != land || cw_anim_player_position(e->anim) >= 16.0f / TPS)
       char_play(e, idle_clip(e), .12f);
     e->stride_yaw *= .68f;
@@ -1156,6 +1163,7 @@ static void player_stride(ent *e, float x0, float z0) {
     return;
   }
 
+  e->settle = 0;
   /* A sidestep travels along local X while the guard faces the opponent.
    * Use separate entry and exit angles so a wavering stick holds its gait.
    * The other three cycles travel along local Z, including small backwards
@@ -1190,6 +1198,12 @@ static void player_update(int pi, const inputs *in) {
   if (!e->used) return;
   apply_invuln(e);
   if (e->hold > 0) { e->hold--; return; }
+  /* A strike can interrupt the step. Finish facing the target by the
+   * first active frame, even for a five-tick backfist. */
+  if (e->turn_yaw && e->st == S_ATK) {
+    int left = ATK[e->atk].a0 - e->t;
+    e->turn_yaw *= left > 1 ? (float)(left-1)/left : 0;
+  }
   if (e->combo_t > 0) e->combo_t--;
   if (e->refund_t > 0 && --e->refund_t == 0) e->refund = 0;
   if (common_state(e)) {
@@ -1234,11 +1248,20 @@ static void player_update(int pi, const inputs *in) {
     else if (e->back_face > 0) e->back_face--;
     float x0 = e->x, z0 = e->z;
     e->x += mx * spd / TPS, e->z += mz * spd * 0.8f / TPS;
+    int facing = e->face;
     if (mx > 0.2f) e->face = 1;
     if (mx < -0.2f) e->face = -1;
     bool mv = mx * mx + mz * mz > 0.04f;
     e->st = mv ? S_WALK : S_IDLE;
     player_stride(e, x0, z0);
+    /* Gameplay turns immediately. Swing through the camera-facing side,
+     * retaining the current angle if the stick reverses again mid-step. */
+    if (e->face != facing && !g_freeze) e->turn_yaw += (float)facing*3.1416f;
+    if (e->turn_yaw) {
+      float angle = fabsf(e->turn_yaw);
+      float step = clampf(.68f*angle,.18f,.43f);
+      e->turn_yaw -= clampf(e->turn_yaw,-step,step);
+    }
     if (in->jump) { e->st = S_JUMP, e->vy = 6.8f, e->vx = mx * spd, e->t = 0; char_restart(e, "jump", 0.05f); break; }
     if (in->grab) { /* grab a body in front, or a weapon underfoot */
       int best = -1;

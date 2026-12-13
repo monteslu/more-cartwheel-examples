@@ -145,6 +145,48 @@ static bool bind(int rid) {
   if (!o || !cw_pose_bind(&s->pose, o)) return false;
   return s->bound = true;
 }
+/* A quick change of lead. Spot the new direction before the pelvis
+ * comes around, gather the shoes under the body and clear the street
+ * during the crossing. The regular stride takes the landing. */
+static void turn_step(int rid, const ent *e) {
+  if (g_freeze || !bind(rid)) return;
+  cw_pose *p = &RS[rid].pose;
+  cw_pose_capture(p);
+  float left = fabsf(e->turn_yaw);
+  float swing = cw_sin(cw_clampf(left,0,3.14159f));
+  float lead = -cw_clampf(e->turn_yaw,-1,1) * (.38f+.62f*swing);
+  int chest = cw_pose_find(p,"Chest"), head = cw_pose_find(p,"Head");
+  if (chest >= 0) p->rot[chest] = t3_quat_multiply(cw_quat_axis_angle_det((t3_vec3){0,1,0},.32f*lead),p->rot[chest]);
+  if (head >= 0) p->rot[head] = t3_quat_multiply(cw_quat_axis_angle_det((t3_vec3){0,1,0},.51f*lead),p->rot[head]);
+  int hips = cw_pose_find(p,"Hips");
+  /* Load and catch on bent knees. The hips rise through the brief
+   * flight phase, with the feet gathered at the top of the turn. */
+  float settle = e->settle ? cw_sin((8-e->settle)*.39269908f) : 0;
+  float rise = swing*(.21f*swing-.183f) - .056f*settle;
+  if (hips >= 0) p->pos[hips].y += rise;
+  cw_pose_update_model(p);
+  for (int i = 0; i < 2; i++) {
+    int foot = cw_pose_find(p,i ? "FootR" : "FootL");
+    if (foot < 0 || p->parent[foot] < 0) continue;
+    int knee = p->parent[foot], thigh = p->parent[knee];
+    if (thigh < 0) continue;
+    t3_vec3 target = cw_pose_model_position(p,foot);
+    target.z *= 1-.61f*swing;
+    target.y -= rise;
+    target.y += (i == (e->face > 0) ? .092f : .041f)*swing;
+    cw_ik2_opts opt = CW_IK2_OPTS_DEFAULT;
+    opt.use_end_rotation = true;
+    opt.end_rotation = cw_pose_model_rotation(p,foot);
+    /* Blending bent leg rotations can carry a shoe through the floor.
+     * Use the same two sole probes as the contact shadows. */
+    float heel = t3_vec3_apply_quat((t3_vec3){0,-.044f,-.086f},opt.end_rotation).y;
+    float toe = t3_vec3_apply_quat((t3_vec3){0,-.044f,.195f},opt.end_rotation).y;
+    target.y = fmaxf(target.y, -char_scale(e->def)*fminf(heel,toe));
+    cw_ik_two_bone(p,thigh,knee,foot,target,&opt);
+  }
+  cw_pose_flush(p);
+}
+
 /* The authored steps assume an unobstructed lunge. Subtract the actual
  * displacement and bring the swinging foot to the projected end of the
  * shortened stride. Keep its authored height and sole angle throughout. */
@@ -291,6 +333,7 @@ void rag_tick(void) {
     if (rid < 0) continue;
     rstate *s = &RS[rid];
     if (e->player && e->st == S_ATK) fit_step(rid, e);
+    else if (e->player && (e->turn_yaw || e->settle) && (e->st == S_WALK || e->st == S_IDLE)) turn_step(rid,e);
     bool down = e->st == S_FALL || e->st == S_THROWN || e->st == S_DOWN || e->st == S_DEAD;
     bool fell = (e->st == S_FALL || e->st == S_THROWN) && !(prev == S_FALL || prev == S_THROWN);
     if (fell && !(s->mode == M_LIMP && prev == S_THROWN && e->st == S_FALL)) start(i, e, rid); /* a thrown body that lands stays the same ragdoll */
