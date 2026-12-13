@@ -1138,6 +1138,72 @@ static void carried(pose *p, int nr, int move, float t) {
   hands(p,.09f);
 }
 
+/* The contact pose holds in hitstop. After release the hips catch the
+ * weight, then the ribs unwind, then the hands find their own guard. */
+static void hit_response(pose *p, const ft_fighter *f, int nr) {
+  pose guard = *p;
+  float t = f->t, length = t+f->stun;
+  float side = (nr ? 1 : -1)*(f->combo_hits%2 ? 1 : -1);
+  float load = sm(0,4,t)*(1-sm(4,12,t));
+  float snap = 1-sm(0,6,t);
+  float strength = .78f+.22f*sm(10,19,length);
+  float twist = side*(.23f*snap+.09f);
+  p->off[1] -= .071f*load;
+  p->r[SPINE][1] += .42f*twist;
+  p->r[CHEST][1] += .58f*twist;
+  hands(p,.29f);
+  switch (f->reaction) {
+  case LV_HIGH:
+    p->off[2] = -.055f;
+    p->r[SPINE][0] = -.13f-.14f*load;
+    p->r[CHEST][0] = -.13f-.12f*snap;
+    p->r[HEAD][0] = .15f-.68f*snap;
+    p->r[HEAD][1] += .83f*twist;
+    p->r[HEAD][2] = -.19f*side*snap;
+    arm(p,1,nr,.73f-.37f*load,.51f+.24f*load,.9f-.39f*load,-.13f);
+    arm(p,0,nr,.87f,.37f+.18f*load,1.47f-.66f*load,.17f);
+    break;
+  case LV_LOW:
+    /* Keep the trailing boot under the body as the lead knee folds. */
+    p->off[1] -= .14f+.065f*load;
+    p->off[2] = -.084f;
+    p->r[SPINE][0] = .26f+.14f*load;
+    p->r[CHEST][2] = -.16f*side;
+    p->r[HEAD][0] = .19f*snap-.17f*load;
+    arm(p,1,nr,.57f,.77f+.15f*load,.56f,.12f);
+    arm(p,0,nr,.95f,.41f,1.42f,-.23f);
+    break;
+  case FT_GUARD_BREAK: {
+    float sag = sm(2,15,t);
+    p->off[1] -= .16f*sag;
+    p->r[SPINE][0] = -.25f+.61f*sag;
+    p->r[HEAD][0] = -.36f+.71f*sag;
+    arm(p,1,nr,1.34f-1.18f*sag,1.12f-.84f*sag,.46f,.09f);
+    arm(p,0,nr,1.05f-1.18f*sag,.91f-.66f*sag,.35f,-.15f);
+    hands(p,.06f);
+    break;
+  }
+  case FT_THROW_ESCAPE:
+    p->off[2] = -.058f;
+    p->r[SPINE][0] = -.11f;
+    arm(p,1,nr,1.32f,.17f,.26f+.82f*load,.12f);
+    arm(p,0,nr,1.51f,.21f,.58f+.67f*load,-.09f);
+    hands(p,.08f);
+    break;
+  default: /* Fold over a body shot, then lift the chin first. */
+    p->off[2] = -.096f;
+    p->off[1] -= .058f;
+    p->r[SPINE][0] = .36f+.14f*load;
+    p->r[CHEST][0] = .23f+.09f*snap;
+    p->r[HEAD][0] = .16f-.47f*load;
+    arm(p,1,nr,.6f,.20f,1.49f+.57f*load,-.19f);
+    arm(p,0,nr,.47f,.22f,1.97f,.19f);
+    break;
+  }
+  float recover = sm(.31f*length,length,t);
+  blend(p,&guard,p,strength*(1-recover));
+}
+
 static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   const ft_fighter *f = &g->f[who];
   const spec *s = m->sp;
@@ -1148,7 +1214,7 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   float t = (float)(g->tick + (unsigned)who * 17);
   stance(&base, s, nr, t);
   if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB || f->state == S_DASHF || f->state == S_DASHB ||
-      f->state == S_CROUCH || f->state == S_BLOCK)
+      f->state == S_CROUCH || f->state == S_BLOCK || f->state == S_HIT)
     guard_motion(&base, s, nr, t);
   *out = base;
   switch (f->state) {
@@ -1295,29 +1361,9 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     out->r[nr ? FAR_L : FAR_R][0] -= .25f*catch;
     break;
   }
-  case S_HIT: {
-    /* the reaction follows where the blow landed (the attacker's move's height) and how hard (the stun left): a high one
-     * snaps the head and chest back, a mid one folds the body over the gut, a low one buckles the front knee. A twist,
-     * one way or the other per blow, keeps two hits in a row from looking alike */
-    float k = cw_clampf((float)f->stun / 12.0f, 0, 1);
-    const ft_fighter *op = &g->f[1 - who];
-    int lv = g->roster->d[op->def].mv[op->mv].lv;
-    float tw = ((g->tick / 7u + (unsigned)op->mv) & 1) ? 0.16f : -0.16f;
-    arm(out, 1, nr, 0.5f, 0.6f, 0.8f, 0); arm(out, 0, nr, 0.4f, 0.7f, 0.7f, 0);
-    if (lv == LV_HIGH) {
-      out->r[SPINE][0] = -0.4f * k; out->r[CHEST][0] = -0.3f * k; out->r[HEAD][0] = -0.75f * k; out->r[HEAD][1] += tw * 2 * k; out->off[2] = -0.08f * k;
-      arm(out, 1, nr, 0.7f, 0.8f, 0.5f, 0); arm(out, 0, nr, 0.5f, 0.9f, 0.4f, 0);
-    } else if (lv == LV_LOW) {
-      out->off[1] = -0.07f - 0.14f * k; leg(out, 1, nr, 0.6f, s->stance, 1.3f * k + 0.5f); out->r[SPINE][0] = 0.22f * k; out->r[HEAD][0] = 0.15f * k;
-      arm(out, 1, nr, 0.6f, 1.0f, 0.4f, 0); arm(out, 0, nr, 0.3f, 1.1f, 0.3f, 0);
-    } else {
-      out->r[SPINE][0] = 0.45f * k; out->r[CHEST][0] = 0.3f * k; out->r[HEAD][0] = 0.25f * k; out->off[2] = -0.1f * k; out->off[1] = -0.07f - 0.06f * k;
-      arm(out, 1, nr, 0.7f, 0.2f, 2.0f, 0); arm(out, 0, nr, 0.6f, 0.25f, 2.1f, 0); /* the arms come in over the gut */
-    }
-    out->r[SPINE][1] += tw * k;
-    hands(out, 0.25f);
+  case S_HIT:
+    hit_response(out,f,nr);
     break;
-  }
   case S_THROWN:
     carried(out,nr,g->f[1-who].mv,f->t);
     break;
@@ -1494,7 +1540,15 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt, int
   uint32_t ph = (clock + (uint32_t)who * 97u + (uint32_t)m->def * 31u) % 211u;
   float blink = ph < 7 ? (float)cw_sin((float)ph / 7.0f * 3.14159265f) : 0;
   switch (f->state) {
-  case S_HIT: case S_AIRHIT: case S_THROWN: w[X_WINCE] = 1; w[X_BROWDOWN] = 0; w[X_SQUINT] = 0; jaw = 0.22f; break;
+  case S_HIT: {
+    float pain = sm(0,7,f->stun);
+    w[X_WINCE] = pain*(1-.56f*sm(1,9,f->t));
+    w[X_BROWPINCH] = .77f*pain;
+    w[X_SQUINT] = .26f*pain;
+    jaw = .02f+pain*(.1f+.16f*sm(0,4,f->t));
+    break;
+  }
+  case S_AIRHIT: case S_THROWN: w[X_WINCE] = 1; w[X_BROWDOWN] = 0; w[X_SQUINT] = 0; jaw = 0.22f; break;
   case S_KD: case S_KO: w[X_KO] = 1; w[X_BROWDOWN] = 0; w[X_SQUINT] = 0; jaw = 0.3f; blink = 0; break;
   case S_GETUP: w[X_WINCE] = 0.45f; w[X_BROWDOWN] = 0.5f; jaw = 0.06f; break;
   case S_WIN: w[X_SMILE] = 1; w[X_BROWUP] = 0.45f; w[X_BROWDOWN] = 0; w[X_SQUINT] = 0.35f; w[X_JAWOPEN] = 0.4f; jaw = 0.14f; break;
@@ -1590,7 +1644,7 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
     float clearance = drop + reach.y;
     /* Absorb the last few centimetres of hip travel on recovery and
      * let Tempo rock over his feet without carrying them along. */
-    if (f->state == S_CROUCH || f->state == S_BLOCK)
+    if (f->state == S_CROUCH || f->state == S_BLOCK || f->state == S_HIT)
       reach.z -= hip.z; /* include the hip joint's travel when the pelvis pitches */
     else if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB)
       reach.z -= cw_clampf(hip.z, -.05f, .05f);
@@ -1671,6 +1725,20 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
       reach.z += u*((lead ? .166f : -.272f)*sc - hip.z - reach.z);
       drop -= (lead ? .48f : .27f)*(1-u);
       plant = u;
+    }
+    if (f->state == S_HIT) {
+      /* Catch the push on the rear leg. Keep the lead toe behind until
+       * that heel lands, then draw it in. Use actual travel so a wall
+       * or a shortened combo cannot send a boot through the corner. */
+      bool lead = i == (f->facing > 0);
+      float travel = cw_clampf((m->step_origin-f->x)*f->facing*.001f,0,.21f);
+      float phase = f->t / cw_clampf(f->t + f->stun,1,10);
+      float u = lead ? sm(.4f,1,phase) : sm(0,.4f,phase);
+      float arc = 4*u*(1-u)*sm(0,.074f,travel);
+      if (lead) reach.z += travel*(1-u);
+      drop -= (lead ? .047f : .062f)*arc;
+      shoe_pitch = (lead ? .21f : -.18f)*arc;
+      plant = 1;
     }
     if (grip) {
       reach.z = (i == (f->facing>0) ? .166f : -.272f)*sc-hip.z;

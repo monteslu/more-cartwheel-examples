@@ -727,6 +727,7 @@ static void resolve(ft_game *g, int a, int dfn, const ft_move *m, bool proj, int
     if (D->guard >= FT_GUARD_MAX) {
       D->guard = 0;
       set_state(D, S_HIT);
+      D->reaction = FT_GUARD_BREAK;
       D->stun = 34;
       D->crouch_block = 0;
       g->hitstop = 16;
@@ -773,6 +774,7 @@ static void resolve(ft_game *g, int a, int dfn, const ft_move *m, bool proj, int
       D->y = D->y < 1 ? 1 : D->y;
     } else {
       set_state(D, S_HIT);
+      D->reaction = m->lv;
       int cut = D->combo_hits > FT_STUN_DECAY_FROM ? D->combo_hits - FT_STUN_DECAY_FROM : 0;
       D->stun = m->hs > cut ? (uint16_t)(m->hs - cut) : 1;
       D->crouch_block = 0;
@@ -816,7 +818,10 @@ static void detect_hits(ft_game *g) {
     if (!can_be_hit(g, d)) continue;
     if (m->flags & FM_THROW) {
       const ft_fighter *D = &g->f[d];
-      if (!(grounded_free(D) || D->state == S_DASHF || D->state == S_DASHB || D->state == S_LAND)) continue;
+      /* A simultaneous throw must reach the overlap and tech checks.
+       * Only admit another throw within the normal break window. */
+      bool counter = D->state == S_ATTACK && D->tech_age <= 7 && (DEF(g,d)->mv[D->mv].flags & FM_THROW);
+      if (!(counter || grounded_free(D) || D->state == S_DASHF || D->state == S_DASHB || D->state == S_LAND)) continue;
       if (D->state == S_BLOCK && D->stun > 0) { /* a blocking defender can still be thrown after blockstun only */ continue; }
       if (D->invuln) continue;
     }
@@ -841,11 +846,13 @@ static void detect_hits(ft_game *g) {
     const ft_move *m = &DEF(g, a)->mv[g->f[a].mv];
     if (m->flags & FM_THROW) {
       ft_fighter *D = &g->f[1 - a], *A = &g->f[a];
-      if (D->tech_age <= 7 || (g->f[1 - a].state == S_ATTACK && (DEF(g, 1 - a)->mv[D->mv].flags & FM_THROW))) {
+      if (D->tech_age <= 7) {
+        if (D->state == S_ATTACK) hits[1-a].yes = false; /* break the pair once */
         hits[a].yes = false;
         set_state(A, S_HIT); A->stun = 12; A->pvx = -A->facing * 50;
         set_state(D, S_HIT); D->stun = 12; D->pvx = -D->facing * 50;
-        D->tech_age = 200;
+        A->reaction = D->reaction = FT_THROW_ESCAPE;
+        A->tech_age = D->tech_age = 200;
         emit(g, EV_TECH, a, 0, (A->x + D->x) / 2, 1000);
         g->hitstop = 8;
       }

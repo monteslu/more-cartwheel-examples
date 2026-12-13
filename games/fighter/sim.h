@@ -24,6 +24,7 @@ typedef struct ft_input { uint8_t left, right, up, down; uint16_t btn; } ft_inpu
 typedef struct ft_box { int16_t x0, y0, x1, y1; } ft_box; /* x forward of the fighter, y up from the feet */
 
 enum { LV_HIGH, LV_MID, LV_LOW };
+enum { FT_GUARD_BREAK = LV_LOW+1, FT_THROW_ESCAPE };
 enum { FT_KD_NONE, FT_KD_HIT, FT_KD_FINAL };
 enum { FM_AIR = 1, FM_CROUCH = 2, FM_THROW = 4, FM_SPECIAL = 8, FM_SUPER = 16, FM_PROJ = 32 };
 /* move slots, numpad direction + button: punches (mid, high, low, forward), kicks (the same), the hop attacks, the
@@ -97,6 +98,7 @@ typedef struct ft_fighter {
   int32_t x, y, vx, vy, pvx;
   int8_t facing;
   uint8_t def, state, mv, connected, hit_count, air_used, crouch_block, tech_age, parry_win, parry_lock;
+  uint8_t reaction; /* S_HIT presentation: contact level or break/escape, never read by rules */
   uint16_t t, stun, rehit_t;
   int16_t hp, meter, strength, combo_hits, combo_dmg, lastdmg, guard;
   uint8_t jump_dir, invuln, wins, thrown_by_air;

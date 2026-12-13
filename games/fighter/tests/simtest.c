@@ -440,6 +440,19 @@ static void test_parry_and_guard_break(void) {
   tick(dpad(5, B_K), btn(B_G));
   for (int i = 0; i < 12; i++) tick(NONE, btn(B_G));
   CHECK(ft_stat.guard_breaks == gb + 1 && G.f[1].state == S_HIT);
+  CHECK(G.f[1].reaction == FT_GUARD_BREAK);
+  /* The next input or the source of a projectile can change the
+   * attacker's current move before the defender recovers. */
+  for (int i = 0; i < 3; i++) {
+    const int dir[] = { 8, 5, 2 };
+    fresh(0, 0, -360, 360);
+    tick(dpad(dir[i], B_P), NONE);
+    for (int j = 0; j < 12 && G.f[1].state != S_HIT; j++) tick(NONE, NONE);
+    CHECK(G.f[1].state == S_HIT && G.f[1].reaction == i);
+    G.f[0].mv = i == LV_LOW ? M_8P : M_2P;
+    tick(NONE, NONE);
+    CHECK(G.f[1].reaction == i);
+  }
   /* the gauge drains when the guard is down */
   fresh(0, 0, -450, 450);
   G.f[1].guard = 500;
@@ -636,7 +649,15 @@ static void test_throw(void) {
   /* a defender who presses punch + kick in time breaks it */
   fresh(0, 0, -450, 450);
   G.f[1].x = G.f[0].x + 700;
+  uint32_t before = G.ev_seq;
   tick(btn(B_P | B_K), btn(B_P | B_K));
+  for (int i = 0; i < 12 && G.f[1].state != S_HIT; i++) tick(NONE, NONE);
+  int escapes = 0;
+  for (uint32_t n = before; n < G.ev_seq; n++) escapes += G.ev[n & 63].type == EV_TECH;
+  CHECK(escapes == 1 && G.f[0].state == S_HIT && G.f[1].state == S_HIT);
+  CHECK(G.f[0].pvx < 0 && G.f[1].pvx > 0);
+  CHECK(G.f[0].hp == R.d[0].hp);
+  CHECK(G.f[0].reaction == FT_THROW_ESCAPE && G.f[1].reaction == FT_THROW_ESCAPE);
   for (int i = 0; i < 90; i++) tick(NONE, NONE);
   CHECK(G.f[1].hp == R.d[0].hp);
 }
