@@ -274,7 +274,8 @@ static void road_camera(road_vehicle *t,t3_vec3 *eye,float *yaw,float *pitch) {
     clear=fminf(clear,fmaxf(0,hit.fraction-.065f));
   t->arm=fminf(clear,t->arm+.045f);
   *eye=v3add(pivot,v3scale(arm,t->arm));
-  *pitch-=.11f*(1-t->arm);
+  /* Look below the boom pivot to keep the wheels above the control strip. */
+  *pitch-=.147f+.11f*(1-t->arm);
 }
 
 #ifdef ARENA_AUTOPILOT
