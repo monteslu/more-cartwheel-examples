@@ -146,17 +146,34 @@ typedef struct road_vehicle {
   cw_node body, wheels[4], pod;
   int driver, gunner, tipped, parked;
   int pulse_wait, pulses, cpu_target;
+#ifdef ARENA_AUTOPILOT
+  int crew_tick;
+  float hand_error;
+#endif
   bool cpu, trigger;
   float aim_yaw, aim_pitch;
-  bool van, rolling, brake;
+  bool utility, rolling, brake;
   float steering, throttle, orbit, tilt, rpm, camera_yaw, arm;
   cw_voice motor;
 } road_vehicle;
 
-/* The roof pod has its own orientation so the second view stays
+#define BED_X (-1.39f)
+#define BED_Y 1.16f
+/* The bed pod has its own orientation so the second view stays
  * level over uneven terrain. Local +X is its forward direction. */
 static inline t3_vec3 pod_origin(const road_vehicle *t) {
-  return v3add(t->pose.p,t3_vec3_apply_quat(v3(-.18f,2.44f,0),t->pose.q));
+  return v3add(t->pose.p,t3_vec3_apply_quat(v3(BED_X,2.31f,0),t->pose.q));
+}
+/* Project the operator's stance onto the moving bed, independent of
+ * the pitch of the view. The soldier faces local +Z. */
+static inline t3_quat crew_rotation(const road_vehicle *t) {
+  t3_quat q=t->pose.q, inv={-q.x,-q.y,-q.z,q.w};
+  t3_vec3 dir=t3_vec3_apply_quat(look_dir(t->aim_yaw,0),inv);
+  return t3_quat_multiply(q,t3_quat_from_axis_angle(v3(0,1,0),cw_atan2(dir.x,dir.z)));
+}
+static inline t3_vec3 crew_position(const road_vehicle *t) {
+  t3_vec3 deck=v3add(t->pose.p,t3_vec3_apply_quat(v3(BED_X,BED_Y,0),t->pose.q));
+  return v3add(deck,t3_vec3_apply_quat(v3(0,0,-.60f),crew_rotation(t)));
 }
 static inline void pod_pose(road_vehicle *t) {
   t3_quat yaw=t3_quat_from_axis_angle(v3(0,1,0),t->aim_yaw+1.57079633f);

@@ -60,21 +60,21 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 
 ### Driving
 
-Farmlands has five drivable pickups and vans, Courtyard has four and Foundry has two.
+Farmlands has five drivable pickups and open utility trucks, Courtyard has four and Foundry has two.
 Walk up to one and click the right stick to get in. Push the left stick forward to
 accelerate, back to brake and reverse, and sideways to steer. Hold South to brake.
 Use the right stick to look around. Click it again to get out by a clear door.
 If no exit is clear, move away from the obstruction and try again.
 
-Each pickup and van carries a driver and a gunner. A second player can click the
+A driver sits in the cab and a gunner stands in the truck bed. A second player can click the
 right stick beside a slow or stopped vehicle to join. In team modes the seats
 are reserved for teammates. In free-for-all two players can share a ride.
-The gunner aims the roof pulse pod with the right stick and fires with the right
+The gunner aims the bed-mounted heavy pulse gun with the right stick and fires with the right
 trigger or right shoulder button. Click the right stick to leave either seat.
 If the driver leaves first, the gunner can press North to take the wheel.
 
 Drivers can press North to toggle a CPU gunner when the second seat is empty.
-The CPU is built into the pod and earns points for the driver. A human joining
+The CPU takes the rear position and earns points for the driver. A human joining
 takes priority and switches off the CPU. The driver can turn it back on after
 the passenger leaves. Split-screen players can also drive separate vehicles.
 

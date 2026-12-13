@@ -124,7 +124,7 @@ static t3_vec3 pod_eye(const road_vehicle *t) {
   /* Keep the camera above the pod in its own frame, even looking up. */
   t3_vec3 d=look_dir(t->aim_yaw,t->aim_pitch);
   t3_vec3 up=v3cross(v3norm(v3cross(d,v3(0,1,0))),d);
-  return v3add(pod_origin(t),v3add(v3scale(up,.43f),v3scale(d,-.09f)));
+  return v3add(pod_origin(t),v3add(v3scale(up,.33f),v3scale(d,-.04f)));
 }
 static bool cpu_pod(road_vehicle *t,t3_vec3 eye) {
   fighter *driver=F(t->driver);
@@ -155,7 +155,7 @@ static void pod_tick(road_vehicle *t) {
   int owner=t->gunner;
   if(owner>=0){
     fighter *f=F(owner);
-    f->mv.position=road_point(t,-.45f,.58f,0);
+    f->mv.position=crew_position(t);
     f->mv.velocity=cw_body3d_velocity(t->car.chassis);
     f->yaw=t->aim_yaw;
     f->pitch=t->aim_pitch;
@@ -260,7 +260,7 @@ static void road_camera(road_vehicle *t,t3_vec3 *eye,float *yaw,float *pitch) {
   *pitch=-.24f+t->tilt;
   /* Arm starts above the roof, so even a rear bumper against a wall
    * leaves a view over the cab. Retract immediately, extend gradually. */
-  t3_vec3 pivot=v3add(t->pose.p,v3(0,2.72f,0));
+  t3_vec3 pivot=v3add(t->pose.p,v3(0,3.04f,0));
   t3_vec3 arm=v3scale(look_dir(*yaw,*pitch),-6.6f);
   cw_phys_filter filter=cw_phys_filter_layers(~(1u<<2));
   filter.ignore_body=t->car.chassis.id;
@@ -294,7 +294,9 @@ static void cmd_truck(int argc,const char **argv,cw_reply *r) {
     f->pitch=-.21f;
     A.test_pads |= 1u<<h;
   }
-  cw_reply_printf(r,"{\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
-      t->gunner,t->cpu,t->pulses,t->aim_yaw,t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
+  t3_quat q=t->pose.q;
+  t3_vec3 local=t3_vec3_apply_quat(v3sub(f->mv.position,t->pose.p),(t3_quat){-q.x,-q.y,-q.z,q.w});
+  cw_reply_printf(r,"{\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
+      t->crew_tick,t->hand_error,local.x,local.y,local.z,t->gunner,t->cpu,t->pulses,t->aim_yaw,t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
 }
 #endif

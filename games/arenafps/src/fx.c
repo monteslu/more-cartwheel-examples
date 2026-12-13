@@ -298,7 +298,7 @@ void fx_motor(road_vehicle *t) {
   float target=.83f+speed*ratio+.44f*load;
   t->rpm+=(target-t->rpm)*.12f;
   float gain=.24f+.18f*load;
-  float pitch=(t->van ? .87f : 1)*fmaxf(t->rpm,.6f);
+  float pitch=(t->utility ? .87f : 1)*fmaxf(t->rpm,.6f);
   if(!cw_voice_is_playing(t->motor)){
     cw_voice_3d sp={.position=t->pose.p,.model=CW_ATTEN_INVERSE,.ref_distance=7,.max_distance=72,.rolloff=1};
     t->motor=cw_audio_play(S[SND_MOTOR],&(cw_play_desc){.bus=cw_shell_sfx_bus(),.loop=true,.volume=gain,.pitch=pitch,.spatial=true,.space=sp});

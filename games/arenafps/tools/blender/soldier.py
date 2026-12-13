@@ -433,7 +433,7 @@ def build(team, fbx, hold):
     rifle.data.transform(M)
     rifle.data.materials.clear()
     rifle.data.materials.append(mat)
-    g = rifle.vertex_groups.new(name='hand_r')
+    g = rifle.vertex_groups.new(name='rifle')
     g.add([v.index for v in rifle.data.vertices], 1.0, 'REPLACE')
     parts.append(rifle)
 
@@ -486,7 +486,7 @@ def build(team, fbx, hold):
     pf = (M @ Vector((0, 0.1, 0, 1))).xyz
     pm = (M @ Vector((0, 0.89, 0, 1))).xyz
     b1 = eb.new('rifle')
-    b1.head, b1.tail, b1.parent, b1.use_deform = p0, pf, hr, False
+    b1.head, b1.tail, b1.parent, b1.use_deform = p0, pf, hr, True
     b2 = eb.new('muzzle')
     b2.head, b2.tail, b2.parent, b2.use_deform = pm, pm + (pf - p0), hr, False
     bpy.ops.object.mode_set(mode='OBJECT')

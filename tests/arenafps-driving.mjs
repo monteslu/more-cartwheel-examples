@@ -77,7 +77,12 @@ try {
       assert.equal(crew.driver,a.seat);
       assert.equal(crew.gunner,b.seat);
       assert.equal(crew.cpu,0);
-      assert.ok(distance(a,crew)>.5 && crew.gap<1);
+      assert.ok(distance(a,crew)>.5);
+      // The player rides inside the bed in truck space, even on a slope.
+      const [x,y,z]=crew.local;
+      assert.ok(x>-2.2 && x<-.7 && Math.abs(y-1.16)<.01 && Math.abs(z)<.78);
+      assert.ok(crew.crewTick>cpu.crewTick && crew.handError<.01);
+      await checkDraws();
       assert.ok(crew.pulses>=6 && Math.abs(crew.aim-cpu.aim)>.25);
       assert.ok(Math.abs(crew.yaw-crew.aim)<.001);
       await rd.seq([[brake,60,{}],[use,2,{}],[{},8,{}]]);
@@ -100,6 +105,7 @@ try {
                   [{},64,{axes:{ly:1}}],[{},92,{}]]);
     const auto=await read(), hp=await rd.read('fighters.hp');
     console.log(gpu,'CPU',auto.pulses,hp.slice(0,2));
+    assert.ok(auto.crewTick>0 && auto.handError<.01);
     assert.ok(auto.cpu && auto.pulses>0 && hp[1]<100 && hp[0]===100);
     await rd.seq([[change,2,{}],[{},25,{}]]);
     const off=await read();

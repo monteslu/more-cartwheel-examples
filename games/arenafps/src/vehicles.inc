@@ -72,7 +72,7 @@ static void wheel(vehicle a,float x,float y,int side) {
   }
   panel_box(a,x,y,side*.97f,.15f,.15f,.098f,alloy);
 }
-static void truck(float x,float z,float yaw,const float *paint,bool van) {
+static void truck(float x,float z,float yaw,const float *paint,bool utility) {
   vehicle a=vehicle_at(x,0,z,yaw);
   float ground[4]={0};
   if(A.id==ARENA_BATTLE){
@@ -86,7 +86,7 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
   t->home=t->pose=(cw_xform3){v3(x,a.y,z),a.q};
   t->driver=t->gunner=t->cpu_target=-1;
   t->aim_yaw=yaw-1.57079633f;
-  t->van=van;
+  t->utility=utility;
   cw_body3d_def bd=cw_body3d_default_def();
   bd.type=CW_BODY_STATIC; /* parked until the first driver gets in */
   bd.position=t->home.p;
@@ -163,28 +163,18 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
     panel_box(a,-2.3f,1.014f,side*.702f,.051f,.061f,.14f,ochre);
     panel_box(a,side*2.268f,.548f,0,.16f,.171f,1.89f,alloy);
     panel_box(a,side*2.361f,.559f,0,.038f,.136f,.43f,navy);
-    if(!van) panel_box(a,-1.48f,1.18f,side*.844f,1.57f,.213f,.104f,paint);
+    panel_box(a,-1.48f,1.18f,side*.844f,1.57f,.213f,.104f,paint);
   }
   panel_box(a,2.28f,.848f,0,.084f,.394f,.884f,tyre);
   for(int i=0;i<4;i++) panel_box(a,2.33f,.71f+i*.085f,0,.028f,.026f,.85f,alloy);
-  if(van){
-    coachwork(a,(section){1.08f,-2.29f,-.59f,.91f,.08f},
-              (section){2.04f,-2.29f,-.59f,.91f,.08f},paint,false);
-    coachwork(a,(section){2.04f,-2.29f,-.59f,.91f,.08f},
-              (section){2.17f,-2.17f,-.67f,.801f,.13f},ivory,true);
-    panel_box(a,-2.3f,1.57f,0,.026f,.94f,.035f,tyre);
-    for(int side=-1;side<=1;side+=2){
-      panel_box(a,-2.302f,1.71f,side*.416f,.035f,.438f,.63f,glass);
-      panel_box(a,-1.44f,1.52f,side*.918f,1.55f,.21f,.031f,ivory);
-      panel_box(a,-1.44f,1.32f,side*.918f,1.55f,.053f,.031f,ochre);
-    }
-  }else{
+  {
     panel_box(a,-1.47f,1.12f,0,1.5f,.035f,1.57f,tyre);
-    if(A.id==0){
-      /* Packed service gear on the mill trucks. */
-      panel_box(a,-1.39f,1.404f,0,1.161f,.526f,1.349f,navy);
-      panel_box(a,-1.39f,1.671f,0,1.202f,.052f,1.391f,alloy);
-      for(int i=-1;i<=1;i+=2) panel_box(a,-1.39f+i*.404f,1.438f,0,.082f,.55f,1.402f,ochre);
+    for(int side=-1;side<=1;side+=2){
+      float h=utility ? 1.45f : 1.34f;
+      panel_box(a,-1.47f,h,side*.842f,1.56f,.064f,.078f,alloy);
+      for(int end=-1;end<=1;end+=2)
+        panel_box(a,-1.47f+end*.71f,(h+1.25f)*.5f,side*.842f,.077f,h-1.25f,.066f,navy);
+      if(utility) panel_box(a,-1.47f,1.34f,side*.847f,1.33f,.113f,.069f,ivory);
     }
     /* Inset tailgate with rolled top lip, stamped ribs and centre latch. */
     panel_box(a,-2.263f,.966f,0,.033f,.61f,1.226f,tyre);
@@ -199,7 +189,7 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
   }
   /* The chassis clears the ground at full compression. Keep the heavier
    * frame below the cab so the suspension can absorb off-road landings. */
-  float cargo=van ? 1.03f : A.id==0 ? .57f : .15f;
+  float cargo=.15f;
   cw_shape3d_def sd=cw_shape3d_default_def();
   sd.density=172;
   cw_shape3d_box(chassis,&sd,v3(2.295f,.405f,.917f),(cw_xform3){v3(0,.723f,0),QI});
@@ -212,31 +202,46 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
   m->roughness=.59f;
   m->metalness=.2f;
   tex_apply(m,KM[K_PAINT].tex,1,KM[K_PAINT].normal*tune("normal",1),1);
-  /* A low, faceted pulse pod, with luminous cyan insets. */
-  a.moving=&shell;
-  coachwork(a,(section){1.88f,-.56f,.20f,.37f,.11f},
-              (section){2.03f,-.48f,.12f,.31f,.10f},navy,true);
-  panel_box(a,-.18f,2.127f,0,.34f,.22f,.36f,alloy);
+  /* Keep the cab roof clear. The deck plate and rotating console sit
+   * inside the rear rails on both the light and utility bodies. */
+  panel_box(a,BED_X,1.176f,0,.69f,.062f,.64f,tyre);
+  panel_box(a,BED_X,1.23f,0,.48f,.052f,.46f,alloy);
+  panel_box(a,BED_X,1.66f,0,.19f,.84f,.19f,navy);
+  panel_box(a,BED_X,1.72f,0,.218f,.11f,.218f,paint);
+  panel_box(a,BED_X,2.087f,0,.345f,.16f,.388f,alloy);
   mesh_build pod={0};
-  vehicle localpod=vehicle_at(0,0,0,0);
-  localpod.moving=&pod;
+  vehicle head=vehicle_at(0,0,0,0);
+  head.moving=&pod;
   static const float aqua[]={.12f,1.7f,2.2f};
-  coachwork(localpod,(section){-.24f,-.37f,.35f,.31f,.085f},
-                     (section){.063f,-.45f,.43f,.36f,.12f},tyre,false);
-  coachwork(localpod,(section){.063f,-.45f,.43f,.36f,.12f},
-                     (section){.21f,-.33f,.25f,.27f,.084f},paint,true);
-  for(int side=-1;side<=1;side+=2){
-    panel_box(localpod,.304f,.014f,side*.303f,.79f,.137f,.158f,ivory);
-    panel_box(localpod,.71f,.014f,side*.303f,.042f,.096f,.12f,aqua);
-    panel_box(localpod,-.24f,.004f,side*.35f,.201f,.074f,.074f,alloy);
+  coachwork(head,(section){-.145f,-.25f,.42f,.118f,.048f},
+                 (section){.079f,-.27f,.46f,.154f,.062f},tyre,false);
+  coachwork(head,(section){.079f,-.27f,.46f,.154f,.062f},
+                 (section){.136f,-.203f,.377f,.092f,.03f},alloy,true);
+  /* A tapered, fluted silhouette stays readable from both cameras. */
+  const float xring[]={.39f,.51f,.54f,.87f,.9f,1.16f,1.19f,1.30f,1.31f};
+  const float radius[]={.092f,.092f,.077f,.066f,.045f,.045f,.066f,.066f,.038f};
+  const float *tint[]={navy,alloy,tyre,alloy,navy,alloy,tyre,navy};
+  for(int j=0;j<12;j++){
+    float a0=j*.523598776f,a1=(j+1)*.523598776f;
+    t3_vec3 prev[2];
+    for(int i=0;i<9;i++){
+      t3_vec3 lo=v3(xring[i],.013f+radius[i]*cosf(a0),radius[i]*sinf(a0));
+      t3_vec3 hi=v3(xring[i],.013f+radius[i]*cosf(a1),radius[i]*sinf(a1));
+      if(i) vehicle_face(head,prev[0],prev[1],hi,lo,tint[i-1]);
+      prev[0]=lo; prev[1]=hi;
+    }
   }
-  panel_box(localpod,-.034f,.213f,0,.524f,.029f,.415f,navy);
-  for(int i=-2;i<=2;i++)
-    panel_box(localpod,.007f,.229f,i*.063f,.315f,.014f,.031f,i ? alloy : aqua);
-  panel_box(localpod,-.226f,.232f,0,.038f,.021f,.292f,aqua);
-  panel_box(localpod,-.443f,-.01f,0,.048f,.049f,.32f,aqua);
-  panel_box(localpod,.445f,.004f,0,.112f,.137f,.32f,lagoon);
-  panel_box(localpod,.509f,.004f,0,.03f,.079f,.25f,aqua);
+  panel_box(head,1.296f,.013f,0,.015f,.086f,.086f,aqua);
+  for(int side=-1;side<=1;side+=2){
+    panel_box(head,-.226f,-.036f,side*.19f,.093f,.167f,.064f,tyre);
+    panel_box(head,.176f,-.011f,side*.15f,.416f,.122f,.038f,navy);
+    for(int i=0;i<4;i++)
+      panel_box(head,.043f+.085f*i,.013f,side*.172f,.041f,.04f,.012f,alloy);
+    panel_box(head,.037f,-.152f,side*.185f,.27f,.21f,.054f,paint);
+  }
+  panel_box(head,-.27f,.022f,0,.031f,.055f,.167f,navy);
+  panel_box(head,-.29f,.022f,0,.012f,.021f,.124f,aqua);
+  panel_box(head,.056f,.154f,0,.247f,.045f,.081f,tyre);
   int left;
   mb_separate_coplanar(&pod,1,.005f,&left);
   t->pod=ab_draw_mesh(&pod,m);

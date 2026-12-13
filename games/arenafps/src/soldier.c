@@ -425,7 +425,104 @@ void soldier_free(int slot) {
   b->inst = NULL, b->mat = NULL, b->made = false;
 }
 
+/* A separate instance shares the team mesh without disturbing the
+ * walking animation or ragdoll of the soldier who leaves the vehicle.
+ * Allocate only for occupied seats and reuse it for the next ride. */
+typedef struct {
+  t3_object *inst;
+  cw_node node;
+  cw_pose pose;
+  int variant;
+} crew_actor;
+static crew_actor riders[MAXH];
+
+static void rider_free(crew_actor *r) {
+  if(!r->inst) return;
+  cw_pose_free(&r->pose);
+#ifdef CW_RIM_LIGHT_H
+  cw_rim_light_remove_tree(r->inst);
+#endif
+  t3_release(r->inst);
+  *r=(crew_actor){0};
+}
+
+void soldier_crew(int h,int slot,road_vehicle *t,cw_node world) {
+  crew_actor *r=&riders[h];
+  if(!t){
+    if(r->inst) cw_node_set(r->node,"visible",cw_val_bool(false));
+    return;
+  }
+  int variant=B[slot].variant;
+  if(r->inst && r->variant!=variant){
+    cw_node_free(r->node);
+    rider_free(r);
+  }
+  if(!r->inst){
+    if(!model_load(variant)) return;
+    t3_object *inst=cw_gltf_instantiate(MODEL[variant].res);
+    if(!inst) return;
+    if(!cw_pose_bind(&r->pose,inst)){ t3_release(inst); return; }
+    r->inst=inst;
+#ifdef CW_RIM_LIGHT_H
+    t3_material *mat=own_material(inst);
+    cw_rim_light_desc rim=cw_rim_light_default();
+    rim.color=variant ? (t3_color){1,.28f,.18f} : (t3_color){.25f,.55f,1};
+    rim.strength=2.4f; rim.power=2.6f; rim.near=8; rim.far=26; rim.close=.12f;
+    if(mat) cw_rim_light_apply(mat,&rim);
+#endif
+    r->variant=variant;
+    r->node=cw_node_new("Node3D","TruckCrew");
+    cw_node_add_child(world,r->node);
+    cw_node3d_set_object(r->node,inst);
+    set_cast(inst,true);
+  }
+  cw_node_set(r->node,"visible",cw_val_bool(true));
+  t3_quat q=crew_rotation(t), inv={-q.x,-q.y,-q.z,q.w};
+  t3_vec3 origin=crew_position(t);
+  cw_node3d_set_position(r->node,origin);
+  cw_node3d_set_quaternion(r->node,q);
+  cw_pose *p=&r->pose;
+  pose_rest(p);
+  int gear=cw_pose_find(p,"rifle");
+  if(gear>=0) p->scl[gear]=v3(.001f,.001f,.001f);
+  cw_pose_update_model(p);
+  float sway=cw_clampf(t->steering*t->car.speed*.017f,-.066f,.066f);
+  float flex=.098f+.034f*fabsf(t->steering)+.017f*cw_clampf(fabsf(t->car.speed)*.1f,0,1);
+  cw_pose_translate_model(p,cw_pose_find(p,"pelvis"),v3(sway,-flex,.014f));
+  cw_pose_rotate_model(p,cw_pose_find(p,"spine_01"),cw_quat_axis_angle_det(v3(1,0,0),.19f-.18f*t->aim_pitch));
+  cw_pose_rotate_model(p,cw_pose_find(p,"Head"),cw_quat_axis_angle_det(v3(1,0,0),-.19f-.6f*t->aim_pitch));
+#ifdef ARENA_AUTOPILOT
+  t->crew_tick++;
+  t->hand_error=0;
+#endif
+  t3_vec3 forward=look_dir(t->aim_yaw,t->aim_pitch);
+  t3_vec3 left=v3norm(v3cross(v3(0,1,0),forward));
+  for(int k=0;k<2;k++){
+    float side=k ? -1 : 1;
+    cw_ik2_opts o=CW_IK2_OPTS_DEFAULT;
+    o.use_pole=true;
+    o.pole=v3(side*.26f,.43f,.54f);
+    int foot=cw_pose_find(p,k ? "foot_r" : "foot_l");
+    o.use_end_rotation=true;
+    o.end_rotation=cw_pose_model_rotation(p,foot);
+    cw_ik_two_bone(p,cw_pose_find(p,k ? "thigh_r" : "thigh_l"),
+      cw_pose_find(p,k ? "calf_r" : "calf_l"),foot,v3(side*.19f,ANKLE,.04f+side*.082f),&o);
+    t3_vec3 hand=v3add(pod_origin(t),v3add(v3scale(forward,-.265f),v3scale(left,side*.19f)));
+    t3_vec3 target=t3_vec3_apply_quat(v3sub(hand,origin),inv);
+    o.use_end_rotation=false;
+    o.pole=v3(side*.55f,.82f,-.1f);
+    int wrist=cw_pose_find(p,k ? "hand_r" : "hand_l");
+    cw_ik_two_bone(p,cw_pose_find(p,k ? "upperarm_r" : "upperarm_l"),
+      cw_pose_find(p,k ? "lowerarm_r" : "lowerarm_l"),wrist,target,&o);
+#ifdef ARENA_AUTOPILOT
+    t->hand_error=fmaxf(t->hand_error,v3len(v3sub(cw_pose_model_position(p,wrist),target)));
+#endif
+  }
+  cw_pose_flush(p);
+}
+
 void soldier_free_all(void) {
+  for(int h=0;h<MAXH;h++) rider_free(&riders[h]);
   for (int i = 0; i < MAXF + CROWD_MAX; i++) soldier_free(i);
   crowd_n = 0;
   rag_live = 0;

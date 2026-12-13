@@ -3444,6 +3444,11 @@ static void sync_nodes(void) {
     if (ne) chase_view(&eyes[0], &target);
 #endif
     PROF_AT(7); soldier_tick(G.f, G.nf, eyes, ne, G.views < 2);
+    for(int h=0;h<MAXH;h++){
+      road_vehicle *ride=h<G.players ? driving(SF(h)) : NULL;
+      bool crew=ride && (ride->gunner==SEAT[h] || (ride->cpu && ride->driver==SEAT[h]));
+      soldier_crew(h,SEAT[h],crew ? ride : NULL,G.world);
+    }
     PROF_AT(8); crowd_tick(G.world, eyes, ne); PROF_AT(9); /* the background battle (the Battle mode; off otherwise) */
   }
   if (G.views < 2 && G.nf > 0) { /* no view hook with one view: this player's own gun, not own body */
@@ -4487,7 +4492,7 @@ static void hud_view(int h) {
         ride && ride->gunner<0 ? "{move_forward|move_back} drive   {jump} brake   {weapon_next} CPU gunner   {vehicle} exit" :
         ride ? "{move_forward|move_back} drive   {move_left|move_right} steer   {jump} brake   {vehicle} exit" :
         nearby->driver>=0 ? "{vehicle} Join as gunner" :
-        nearby->van ? "{vehicle} Drive van" : "{vehicle} Drive pickup";
+        nearby->utility ? "{vehicle} Drive utility truck" : "{vehicle} Drive pickup";
     float size=body(.63f*u);
     cw_vec2 dim=cw_prompt_text_size(G.font,msg,h,size);
     if(dim.x>r.w*.9f) size*=r.w*.9f/dim.x,dim=cw_prompt_text_size(G.font,msg,h,size);
