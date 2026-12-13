@@ -2144,7 +2144,7 @@ static int sk_vert(t3_vec3 p, t3_vec3 n, const float alb[3]) {
     f *= 1-.76f*lift;
     if (SK.id == ARENA_SKYVAULT) {
       float near = CW_CLAMP((135-sqrtf(p.x*p.x+p.z*p.z))/75,0,1);
-      f *= .64f-.45f*near;
+      f *= .54f-.43f*near;
       f += .22f*CW_CLAMP((-p.y-6)/26,0,1)*(1-f);
     }
   }
@@ -2295,19 +2295,27 @@ static void sk_ground(float (*hf)(float, float), bool town) {
       float c[3];
       if (town) { /* fields, groves and dry grass in patches, darker in the folds */
         float m = 0.5f + 0.5f * sinf(x * 0.05f + 0.3f) * sinf(z * 0.043f + 1.7f), q = 0.5f + 0.5f * sinf(x * 0.11f - z * 0.09f + 0.8f);
+        if (SK.id == ARENA_SKYVAULT) {
+          /* The gorge map carries its own snow line. Keep the vertex
+           * lighting broad so it survives the texture mip chain. */
+          float sun = CW_CLAMP(n.x*sinf(SK.sun_az)+n.z*cosf(SK.sun_az),0,1);
+          float light = (.45f+.74f*sun)*(.83f+.34f*m);
+          c[0] = .75f*light; c[1] = .91f*light; c[2] = 1.08f*light;
+          sk_vert(p,n,c);
+          continue;
+        }
         float g[3], dry[3], field[3];
         sk_srgb(0.27f, 0.32f, 0.15f, g), sk_srgb(0.48f, 0.43f, 0.27f, dry), sk_srgb(0.40f, 0.30f, 0.19f, field);
-        bool gorge = SK.id == ARENA_SKYVAULT;
-        float stone = gorge ? 1 : CW_CLAMP((r-130)/23, 0, 1);
+        float stone = CW_CLAMP((r-130)/23, 0, 1);
         float strata = .5f+.24f*sk_ledge(x,z,p.y);
         float facing = CW_CLAMP(n.x*sinf(SK.sun_az)+n.z*cosf(SK.sun_az),0,1);
         float ridge = (.44f+.48f*q+.25f*strata)*(.6f+.8f*facing);
         float drift = 8*m + 6*strata - 4*facing;
-        float snow = CW_CLAMP((p.y+drift-(gorge ? 38 : 46))/8,0,1)*CW_CLAMP((n.y-.26f)*2.8f,0,1);
+        float snow = CW_CLAMP((p.y+drift-46)/8,0,1)*CW_CLAMP((n.y-.26f)*2.8f,0,1);
         for (int k = 0; k < 3; k++) {
           float grass = g[k]*m + dry[k]*(1-m)*(1-q*.6f) + field[k]*(1-m)*q*.6f;
-          float rock = (.042f+.034f*k)*ridge*(gorge ? 2.5f : 1.87f);
-          float ice = (.59f+.075f*k)*(.55f+.45f*facing)*(gorge ? 1.85f : 1.36f);
+          float rock = (.042f+.034f*k)*ridge*1.87f;
+          float ice = (.59f+.075f*k)*(.55f+.45f*facing)*1.36f;
           c[k] = grass*(1-stone) + (rock*(1-snow)+ice*snow)*stone;
         }
       } else sk_srgb(0.07f, 0.07f, 0.08f, c);
@@ -2729,14 +2737,91 @@ static float sk_gorge(float x, float z) {
    * the far range peeks through the saddles of the nearest one. */
   float h = -38;
   for (int i = 0; i < 3; i++) {
-    float u = a + 1.31f*i + .0021f*r + .024f*sinf(7*a+2*i);
+    float u = a + 1.31f*i + .0034f*r + .042f*sinf(7*a+2*i);
     float crest = 81 + 40*i + 9*sinf(5*u) + 4*sinf(13*u);
     float ravine = fabsf(sinf(7*u)) + .43f*fabsf(sinf(19*u)) + .19f*fabsf(sinf(47*u));
-    float y = 15 + 26*i + (8+4*i)*sinf(4*u) + 6*sinf(11*u+.9f) - (11+5*i)*ravine;
+    float y = 9 + 24*i + (9+4*i)*sinf(4*u) + 6*sinf(11*u+.9f) - (8+3*i)*ravine;
+    y += (3+4*i)*sinf(3*a+1.83f*i);
     float d = r-crest;
     h = fmaxf(h, y - fabsf(d)*(d>0 ? 1.65f : .97f+.3f*sinf(17*u)));
   }
   return h + sk_ledge(x,z,h);
+}
+
+/* The distant ridges lie beyond the live shadow map. Trace the sun
+ * over the polar grid once at map construction, leaving skylight in
+ * the lee of each ridge. The mist remains independent of this tint. */
+static void sk_ridge_light(t3_vec3 sun) {
+  int cols = SK.cols, rows = SK.rows;
+  for (int v=0; v<cols*rows; v++) {
+    const float *p = SK.b.pos+3*v;
+    if (p[1]<-24) continue;
+    float shade = 0;
+    for (float d=4; d<100; d*=1.55f) {
+      float x = p[0]+sun.x*d, z = p[2]+sun.z*d;
+      float r = sqrtf(x*x+z*z);
+      if (r>=175) break;
+      if (r<40) continue;
+      /* Invert the quadratic ring spacing in sk_ground. */
+      float t = (1.51f-sqrtf(1.51f*1.51f-2.04f*(r-1)/174))/1.02f;
+      int row = CW_CLAMP((int)(t*(rows-1)+.5f),0,rows-1);
+      int col = (int)((1+atan2f(x,z)/6.2831853f)*(cols-1)+.5f)%(cols-1);
+      float above = SK.b.pos[3*(row*cols+col)+1]-p[1]-sun.y*d;
+      shade = fmaxf(shade,CW_CLAMP((above-1)/(2+.12f*d),0,1));
+      if (shade>=1) break;
+    }
+    float *c = SK.b.col+3*v;
+    c[0] *= 1-.78f*shade;
+    c[1] *= 1-.64f*shade;
+    c[2] *= 1-.42f*shade;
+  }
+}
+
+/* Distant firs are narrow, stepped silhouettes facing the playable
+ * basin. Sample the exact triangle under each root. Reuse its polar UV
+ * across the crown so it inherits the shelf's haze and local light. */
+static void sk_firs(void) {
+  uint32_t rs = 6317;
+  int cols = SK.cols;
+  for (int clump = 0; clump < 190; clump++) {
+    float az = sk_rnd(&rs)*(cols-1), row = 10+13*sk_rnd(&rs);
+    for (int tree = 0; tree < 32; tree++) {
+      float u = az + 7*(sk_rnd(&rs)+sk_rnd(&rs)-1);
+      if (u < 0) u += cols-1;
+      if (u >= cols-1) u -= cols-1;
+      float v = row + 2*(sk_rnd(&rs)+sk_rnd(&rs)-1);
+      int i = (int)u, j = (int)v, base = j*cols+i;
+      float a = u-i, b = v-j;
+      int idx[] = {base,base+cols+1,base+(a>b ? 1 : cols)};
+      float wt[] = {1-fmaxf(a,b),fminf(a,b),fabsf(a-b)};
+      t3_vec3 p = {0};
+      float up = 0;
+      for (int k=0; k<3; k++) {
+        float *q = SK.b.pos+3*idx[k];
+        p = sk_add(p,sk_mul(sk_v3(q[0],q[1],q[2]),wt[k]));
+        up += wt[k]*SK.b.nor[3*idx[k]+1];
+      }
+      float r = sqrtf(p.x*p.x+p.z*p.z);
+      if (r<55 || r>127 || p.y < -19 || p.y>17 || up<.62f) continue;
+      float h = (1.06f+2.05f*sk_rnd(&rs))*(1-.42f*CW_CLAMP(p.y/15,0,1));
+      float w = h*(.12f+.092f*sk_rnd(&rs));
+      t3_vec3 n = sk_v3(-p.x/r,0,-p.z/r), right = sk_v3(n.z,0,-n.x);
+      float light = .56f+1.5f*sk_rnd(&rs);
+      static const float height[] = {-.28f,.28f,.34f,.59f,.64f,1};
+      static const float width[] = {.86f,.54f,.95f,.35f,.65f,.01f};
+      for (int k=0; k<6; k++) {
+        float shade = light*(.32f+height[k])*(k==2 || k==4 ? .52f : 1);
+        float tint[] = {.055f*shade,.135f*shade,.105f*shade};
+        for (int side=-1; side<=1; side+=2) {
+          t3_vec3 pos = sk_add(p,sk_mul(right,side*w*width[k]*(.52f+.78f*sk_rnd(&rs))));
+          pos.y += h*(height[k]+.12f*(sk_rnd(&rs)-.5f));
+          int t = mb_vert(&SK.b,pos,n,(u+.5f+.08f*side)/cols,(v+.5f+.03f*k)/SK.rows);
+          mb_color(&SK.b,t,tint[0],tint[1],tint[2]);
+          if (k && side==1) mb_quad(&SK.b,t-3,t-2,t,t-1);
+        }
+      }
+    }
+  }
 }
 
 static void skyline(int id) {
@@ -2753,7 +2838,10 @@ static void skyline(int id) {
   SK.sun_az = atan2f(sun.x, sun.z);
   if (id == 1 || id == ARENA_SKYVAULT) SK.k = tune("hzk", 1 / 194.0f), SK.hscale = 168, SK.fmax = tune("hzmax", 0.85f); /* morning: the far ridges pale toward the sky */
   else SK.k = tune("hzk", 1 / 200.0f), SK.hscale = 110, SK.fmax = tune("hzmax", 0.6f); /* dusk: the towers toward the sunset stay dark against it */
-  if (id == ARENA_SKYVAULT) sk_ground(sk_gorge, true);
+  if (id == ARENA_SKYVAULT) {
+    sk_ground(sk_gorge, true);
+    sk_ridge_light(sun);
+  }
   else sk_ground(id == 1 ? sk_hill : sk_city, id == 1);
   if (id == 1) sk_town();
   else if (id != ARENA_SKYVAULT) sk_city_build();
@@ -2831,7 +2919,7 @@ static void skyline(int id) {
   mt->roughness = 0.9f;
   mt->metalness = 0;
   if (crags) {
-    t3_texture *stone = tex_crags(id == 1 ? (float)SK_HZ/(SK.rows+SK_HZ) : 0);
+    t3_texture *stone = tex_crags(id == 1 ? (float)SK_HZ/(SK.rows+SK_HZ) : 0, &SK.b, SK.cols, SK.rows);
     t3_material_set_texture(mt, T3_MAP, stone);
     t3_release(stone);
   } else t3_material_set_texture(mt, T3_MAP, tw);
@@ -2840,11 +2928,18 @@ static void skyline(int id) {
   t3_material_set_texture(mt, T3_AO_MAP, tw);
   t3_material_set_texture(mt, T3_EMISSIVE_MAP, lut);
   mt->normal_scale = (t3_vec2){ 0, 0 };
+  if (id == ARENA_SKYVAULT) {
+    t3_texture *detail = tex_schist();
+    t3_material_set_texture(mt,T3_NORMAL_MAP,detail);
+    t3_release(detail);
+    mt->normal_scale = (t3_vec2){ .84f,.84f };
+  }
   mt->ao_map_intensity = 0;
   mt->emissive = (t3_color){ E, E, E };
   mt->emissive_intensity = 1;
   for (int i = 0; i < 3; i++) t3_release(ts[i]);
   t3_release(lut);
+  if (id == ARENA_SKYVAULT) sk_firs();
   cw_info("arena %s: skyline %d vertices, %d triangles", ARENA_INFO[id].name, SK.b.nv, SK.b.ni / 3);
   t3_geometry *geo = mb_finish(&SK.b);
   t3_mesh *mesh = t3_mesh_new(geo, mt);
