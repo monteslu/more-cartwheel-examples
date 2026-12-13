@@ -43,9 +43,10 @@ def image(index):
 
 images = {k: image(k) for k in (0, 3, 6, 8, 11)}
 parts = {}
-# The original faces -X. Use the single-cab Hilux as a size reference.
-# Bumpers span 5.325 m, wheelbase 3.085 m and roof height 1.795 m.
-scale = np.array([-2.94/118.62, .026, -.0275])
+# The original faces -X. Use a regular-cab F-150 4x4 with a 6.5 ft bed as a size reference.
+# Keep the existing 3.085 m suspension spacing (Ford uses 3.119 m).
+# https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2026/specs/2026_Ford_F150_Specs.pdf
+scale = np.array([-2.94/118.62, .026, -.02931])
 origin = np.array([2.1, -80.59, -.21])
 
 
@@ -88,7 +89,7 @@ def bake(i, matrix):
             norm[:, 0] /= .4
             norm[:, 1] /= .8
         if i == 96:
-            pos += np.array([.418, 1.155, -.38]) - (pos.min(0)+pos.max(0))/2
+            pos += np.array([.418, 1.275, -.405]) - (pos.min(0)+pos.max(0))/2
         else:
             # Move the axle arches as units. Extend the bed ahead of the
             # rear wheel and the nose beyond the front wheel.
@@ -97,11 +98,19 @@ def bake(i, matrix):
                          [-3.02, -2.798, -2.0125, -1.0725, -.425, .035, .75, 1.1125,
                           1.9725, 2.527, 2.717])
             if i == 99:
-                pos[:, 1] -= .1  # Seat cushion follows the driver's hips.
+                pos[:, 1] += .02  # Seat cushion follows the driver's hips.
             else:
-                # Add depth to the bedsides and lower the roof above the beltline.
+                # Raise the shoulder line and deepen the box above the wheel tubs.
                 reshape_axis(pos, norm, 1, [0, .82, 1.21, 1.919, 2.2],
-                             [0, .82, 1.265, 1.795, 2.076])
+                             [0, .85, 1.40, 1.953, 2.234])
+                # Flatten the hood by lifting the leading edge. The bumper
+                # stays low. Carry the slope into both components of the normal.
+                x, y = pos[:, :2].T
+                run = np.clip((x-.96)/1.44, 0, 1)
+                rise = np.clip((y-.65)/.41, 0, 1)
+                norm[:, 1] /= 1 + .246/.41*run*((y>.65) & (y<1.06))
+                norm[:, 0] -= .246/1.44*rise*((x>.96) & (x<2.4))*norm[:, 1]
+                y += .246*run*rise
     norm /= np.maximum(np.linalg.norm(norm, axis=1, keepdims=True), 1e-8)
     x, y, z = pos.T
     idx = read(prim['indices']).reshape(-1, 3)
@@ -114,7 +123,7 @@ def bake(i, matrix):
     elif mat == 4:
         name = 'Windows'
         color[:] = [.139, .32, .418]
-        color *= (.23+1.13*np.clip((y-1.27)/.43, 0, 1))[:, None]
+        color *= (.23+1.13*np.clip((y-1.40)/.43, 0, 1))[:, None]
     else:
         tex = images[src['materials'][mat]['pbrMetallicRoughness']['baseColorTexture']['index']]
         u, v = (read(attr['TEXCOORD_0']) % 1).T
@@ -125,15 +134,17 @@ def bake(i, matrix):
         if mat == 3:
             color[:] = {21: [.83,.79,.68], 57: [1,.27,.021], 60: [.82,.87,.89],
                         84: [1,.24,.02], 87: [.82,.016,.008]}[i]
+        if i in (57, 60):
+            color[:] = [.043, .057, .074]
         if mat == 6:
             color[:] = np.where((norm[:, 0:1]**2 > .8), [.58,.55,.43], [.06,.055,.045])
         if mat == 5:
             # Pick out the pressed steel dish and centre cap. Preserve
             # the darker inset around the lug holes and the rubber shoulder.
             radius = np.hypot(x,y)
-            color[radius<.218] = [.16,.17,.18]
+            color[radius<.218] = [.033,.038,.043]
             color[(radius<.218) & (z>-.082)] = [.036,.038,.042]
-            color[(radius<.218) & (z<-.105)] = [.32,.33,.32]
+            color[(radius<.218) & (z<-.105)] = [.066,.073,.08]
             color[radius<.05] = [.365,.37,.35]
             name = 'Wheel'
     # Split the faces at atlas boundaries, never across the middle of
@@ -142,7 +153,7 @@ def bake(i, matrix):
     tri = pos[idx].mean(axis=1)
     if mat == 0:
         finish[:] = 'coat'
-        finish[(np.abs(tri[:, 2])>.72) & (tri[:, 1]<1.24)] = 'spray'
+        finish[(np.abs(tri[:, 2])>.72) & (tri[:, 1]<1.37)] = 'spray'
     if mat == 5:
         r = np.hypot(x, y)
         finish[r[idx].mean(1)<.222] = 'hub'
@@ -175,11 +186,109 @@ def bake(i, matrix):
         parts.setdefault(name, []).append((pos[ids], norm[ids], uv, c, inverse))
 
 
+def wheel_spokes():
+    # Machined split spokes use the shared wheel mesh and the hub atlas band.
+    verts, indices = [], []
+    for angle in np.arange(6)*np.pi/3:
+        for sign in (-1,1):
+            for r, a, w, z in [(.045, .03, .224, -.125), (.113, .09, .106, -.139),
+                               (.195, .215, .073, -.123)]:
+                for offset in (-1,1):
+                    theta = angle+sign*a+offset*w
+                    verts.append([r*np.cos(theta), r*np.sin(theta), z])
+            i = len(verts)-6
+            for j in (i, i+2):
+                indices.extend([j,j+1,j+2,j+1,j+3,j+2])
+    p = np.array(verts)
+    parts['Wheel'].append((p, np.tile([0,0,-1],(len(p),1)), [.15,.52]+.45*p[:,:2],
+                           np.tile([.42,.45,.46], (len(p),1)), np.array(indices)))
+
+
+def trim_panels():
+    # Chamfered mouldings, built once into the existing trim batch. Each
+    # local frame has an outward normal and two axes in the face plane.
+    def panel(center, face, width, height, depth, cut, color):
+        n = np.array(face)
+        v = np.array([0, 1, 0] if not n[1] else [0, 0, 1])
+        u = np.cross(v, n)
+        w, h = width/2, height/2
+        bevel = min(.012, cut*.65)
+
+        def ring(inset, offset):
+            a, b, c = w-inset, h-inset, cut-inset*.5
+            corners = ((-a+c,-b),(a-c,-b),(a,-b+c),(a,b-c),
+                       (a-c,b),(-a+c,b),(-a,b-c),(-a,-b+c))
+            ring = np.array([center + x*u + y*v + offset*n for x,y in corners])
+            if n[0] == 1 and center[1] > .8:
+                # Sweep the lamps back around the fender corners.
+                ring[:, 0] -= .014 + .365*np.maximum(abs(ring[:, 2])-.536, 0)
+            return ring
+        front = ring(bevel, 0)
+        base = ring(0, -depth)
+        shoulder = ring(0, -bevel)
+        vertices, normals, triangles = [], [], []
+
+        def polygon(points):
+            normal = np.cross(points[1]-points[0], points[-1]-points[0])
+            normal /= np.linalg.norm(normal)
+            start = len(vertices)
+            vertices.extend(points)
+            normals.extend([normal]*len(points))
+            for i in range(1, len(points)-1):
+                triangles.extend((start, start+i, start+i+1))
+
+        polygon(front)
+        for a,b in ((base, shoulder), (shoulder, front)):
+            for j in range(8):
+                polygon([a[j-1], a[j], b[j], b[j-1]])
+        p = np.array(vertices)
+        uv = np.column_stack((.5+.14*(p@u), .78+.025*(p@v)))
+        parts['Trim'].append((p, normals, uv, np.tile(color, (len(p),1)), np.array(triangles)))
+
+    black, steel = [.018,.022,.028], [.18,.216,.235]
+    chrome, ice = [.49,.54,.56], [.86,.97,1]
+    front, rear, top = (1,0,0), (-1,0,0), (0,1,0)
+    panel((2.442,1.074,0), front, 1.805,.448,.151,.074,black)
+    panel((2.454,1.075,0), front, 1.084,.426,.038,.054,steel)
+    panel((2.462,1.075,0), front, 1.041,.388,.025,.043,black)
+    for row in range(4):
+        panel((2.476,.955+row*.08,0), front, 1.02,.021,.021,.007,steel)
+    panel((2.492,1.073,0), front, .213,.098,.042,.037,chrome)
+    panel((2.496,1.073,0), front, .179,.069,.016,.026,black)
+    panel((2.50,.776,0), front, 1.77,.088,.178,.037,steel)
+    panel((-2.774,1.167,0), rear, 1.408,.158,.103,.045,black)
+    panel((-2.784,1.17,0), rear, .284,.072,.034,.021,steel)
+    panel((-2.792,.539,0), rear, 1.84,.134,.213,.042,black)
+    for sign in (-1,1):
+        side = (0,0,sign)
+        panel((2.453,1.076,.711*sign), front, .324,.351,.094,.046,[.047,.066,.088])
+        for y in (.989,1.155):
+            panel((2.468,y,.697*sign), front, .184,.084,.034,.027,steel)
+            panel((2.478,y,.697*sign), front, .129,.047,.026,.014,ice)
+        for y in (.921,1.228):
+            panel((2.476,y,.706*sign), front, .289,.028,.025,.011,ice)
+        panel((2.477,1.074,.842*sign), front, .029,.302,.027,.011,ice)
+        panel((2.472,1.075,.732*sign), front, .239,.027,.025,.009,[1,.361,.029])
+        panel((.19,.433,.992*sign), top, 1.74,.281,.072,.055,black)
+        for x in (-.294,.704):
+            panel((x,.484,.949*sign), top, .098,.214,.108,.023,black)
+        panel((.19,.397,1.135*sign), side, 1.64,.026,.034,.011,steel)
+        panel((-1.55,1.414,.90*sign), top, 2.176,.113,.049,.03,black)
+        panel((-2.736,.991,.829*sign), rear, .159,.518,.108,.044,[.14,.008,.012])
+        for z in (.782,.876):
+            panel((-2.746,1.008,z*sign), rear, .026,.418,.025,.01,[1,.028,.016])
+        panel((-2.747,.921,.829*sign), rear, .108,.048,.02,.012,ice)
+
+
 for root in src['scenes'][0]['nodes']:
     bake(root, np.eye(4))
+trim_panels()
+wheel_spokes()
 # Check the standard body without the utility variant's extra front guard.
 body = np.vstack([chunk[0] for group in ('Enamel', 'Trim') for chunk in parts[group]])
-np.testing.assert_allclose([np.ptp(body[:, 0]), body[:, 1].max()], [5.325, 1.795], atol=.005)
+paint = np.vstack([chunk[0] for chunk in parts['Enamel']])
+np.testing.assert_allclose([np.ptp(body[:, 0]), body[:, 1].max(), np.ptp(paint[:, 2])],
+                           [5.325, 1.953, 2.030], atol=.005)
 
 doc = dict(asset=dict(version='2.0', extras=src['asset']['extras']), scene=0,
            scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[])

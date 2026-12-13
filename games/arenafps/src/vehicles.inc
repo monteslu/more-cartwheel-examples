@@ -91,7 +91,7 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   float ground[4]={0};
   if(A.id==ARENA_BATTLE){
     for(int i=0;i<4;i++){
-      t3_vec3 p=vp(a,i&1 ? TRUCK_AXLE : -TRUCK_AXLE,0,i&2 ? .83f : -.83f);
+      t3_vec3 p=vp(a,i&1 ? TRUCK_AXLE : -TRUCK_AXLE,0,i&2 ? .874f : -.874f);
       ground[i]=bg_height(p.x,p.z);
       a.y+=ground[i]*.25f;
     }
@@ -118,7 +118,7 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   for(int i=0;i<4;i++){
     int side=i&2 ? 1 : -1;
     float axle=i&1 ? TRUCK_AXLE : -TRUCK_AXLE;
-    int k=cw_vehicle3d_def_add_wheel(&def,v3(axle,.552f,side*.83f),i&1 ? 0 : 1);
+    int k=cw_vehicle3d_def_add_wheel(&def,v3(axle,.552f,side*.874f),i&1 ? 0 : 1);
     cw_wheel3d_def *w=&def.wheels[k];
     w->radius=.39f;
     w->travel=.24f;
@@ -147,12 +147,12 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   for(int i=-4;i<=4;i++) panel_box(a,BED_X,BED_Y-.012f,i*.152f,2.08f,.024f,.07f,graphite);
   /* The chassis clears the ground at full compression. Keep the heavier
    * frame below the cab so the suspension can absorb off-road landings. */
-  float cargo=.15f;
+  float cargo=.26f;
   cw_shape3d_def sd=cw_shape3d_default_def();
-  sd.density=150;
-  cw_shape3d_box(chassis,&sd,v3(2.61f,.405f,.917f),(cw_xform3){v3(-.135f,.723f,0),QI});
+  sd.density=129;
+  cw_shape3d_box(chassis,&sd,v3(2.61f,.451f,.977f),(cw_xform3){v3(-.135f,.769f,0),QI});
   sd.density=36;
-  cw_shape3d_box(chassis,&sd,v3(.66f,.33f,.801f),(cw_xform3){v3(.225f,1.455f,0),QI});
+  cw_shape3d_box(chassis,&sd,v3(.66f,.36f,.863f),(cw_xform3){v3(.225f,1.58f,0),QI});
   cw_shape3d_box(chassis,&sd,v3(1.095f,cargo*.5f,.89f),(cw_xform3){v3(BED_X,1.125f+cargo*.5f,0),QI});
   cw_vehicle3d_init(&t->car,chassis,&def);
   t3_material *m=t3_mesh_physical_material_new(0xffffff);
