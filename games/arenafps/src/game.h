@@ -173,11 +173,11 @@ static inline void truck_pose(road_vehicle *t) {
 }
 
 #define BED_X (-1.39f)
-#define BED_Y 1.16f
+#define BED_Y .94f
 /* The bed pod has its own orientation so the second view stays
  * level over uneven terrain. Local +X is its forward direction. */
 static inline t3_vec3 pod_origin(const road_vehicle *t) {
-  return v3add(t->pose.p,t3_vec3_apply_quat(v3(BED_X,2.31f,0),t->pose.q));
+  return v3add(t->pose.p,t3_vec3_apply_quat(v3(BED_X,BED_Y+1.15f,0),t->pose.q));
 }
 /* Project the operator's stance onto the moving bed, independent of
  * the pitch of the view. The soldier faces local +Z. */

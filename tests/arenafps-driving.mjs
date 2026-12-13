@@ -82,7 +82,7 @@ try {
       assert.ok(distance(a,crew)>.5);
       // The player rides inside the bed in truck space, even on a slope.
       const [x,y,z]=crew.local;
-      assert.ok(x>-2.2 && x<-.7 && Math.abs(y-1.16)<.01 && Math.abs(z)<.78);
+      assert.ok(x>-2.2 && x<-.7 && Math.abs(y-.94)<.01 && Math.abs(z)<.78);
       assert.ok(crew.driverTick>cpu.driverTick && crew.wheelError<.001);
       assert.ok(crew.crewTick>cpu.crewTick && crew.handError<.01);
       await checkDraws();

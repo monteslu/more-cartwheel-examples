@@ -1,6 +1,6 @@
 arenafps (working title) credits
 
-Everything in this game is made by its own code, but for the fighters' body and motion below:
+Original assets and tools
   - textures (concrete, gravel, grass, paint, steel, wood): procedural PBR sets (albedo, normal, roughness,
     occlusion) generated at load by src/gfx.c, the same generators as cartwheel-examples' demolition derby
     game (MIT, https://github.com/monteslu/cartwheel-examples),
@@ -41,7 +41,18 @@ Fighters' body and motion: from CC0 libraries
 
 Fonts: the engine's built-in UI font; its licence is in the cartwheel-engine NOTICE (open font licence).
 
-Third-party assets: the CC0 body and motion sources above.
+Pickup truck (models/pickup.glb)
+  Daniel Zhabotinsky, Conquer '89 Pickup, originally Generic 90s light pickup
+  https://sketchfab.com/DanielZhabotinsky
+  https://sketchfab.com/3d-models/conquer-89-pickup-low-poly-model-6c48c94be8974dc7a5932f697c0ba68f
+  Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Adapted for Arena with tools/import-pickup.py. The adaptation uses the same licence.
+  Changes include scaling, shortening the rear overhang, relocating the steering wheel,
+  separating the running gear, removing hidden parts, baking vertex colours and
+  replacing textures with Arena's materials. The game adds a rear platform.
+  Source GLB obtained via Allen Institute for AI's Objaverse collection
+  https://huggingface.co/datasets/allenai/objaverse (database under ODC-By 1.0).
 
 Engine libraries: see the cartwheel-engine NOTICE (three.c, Box3D, Recast and Detour (zlib), RVO2 (Apache-2.0),
 miniaudio and the rest).

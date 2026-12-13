@@ -651,6 +651,20 @@ static void g_truck(float u,float v,texel *t) {
     rgb(t,tone,tone*(1-.09f*dust),tone*(1-.22f*dust));
     return;
   }
+  /* The left of the clear-coat band holds the stamped wheel face.
+   * Recess the cooling slots and leave a polished lip around each. */
+  if(u<.285f && v>.34f && v<.70f){
+    float x=(u-.15f)/.45f, y=(v-.52f)/.45f;
+    float radius=sqrtf(x*x+y*y);
+    if(radius>.085f && radius<.176f){
+      float phase=fractf(cw_atan2(y,x)*(10.f/(2*CW_PI))+.5f)-.5f;
+      float slot=phase*phase*13+(radius-.131f)*(radius-.131f)*1800;
+      float hole=clamp01((1-slot)*6);
+      t->h-=.11f*hole;
+      t->ao=1-.73f*hole;
+      tone=mixf(tone,.15f,hole);
+    }
+  }
   if(v>.72f){
     tone=.74f+.18f*cloud+.09f*grit;
     t->rough=.76f+.19f*grain;

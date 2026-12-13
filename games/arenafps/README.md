@@ -78,6 +78,13 @@ The CPU takes the rear position and earns points for the driver. A human joining
 takes priority and switches off the CPU. The driver can turn it back on after
 the passenger leaves. Split-screen players can also drive separate vehicles.
 
+The body, wheels and cab are adapted from Daniel Zhabotinsky’s
+[Conquer ’89 Pickup](https://sketchfab.com/3d-models/conquer-89-pickup-low-poly-model-6c48c94be8974dc7a5932f697c0ba68f)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The adapted
+GLB ships in the repository. To rebuild it, use Python 3 with NumPy and Pillow
+and run `python3 tools/import-pickup.py /path/to/source.glb` from this directory.
+The script lists the source URL and verifies the download before conversion.
+
 The trucks use Cartwheel’s four-wheel suspension and tire physics. Parked trucks
 stop simulating when they settle. The navigation mesh uses their starting positions.
 Regular match bots stay on foot and the skiffs on Terraces remain scenery.

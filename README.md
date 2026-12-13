@@ -19,7 +19,7 @@ player and in RetroArch, with GL and WebGPU in the same cart.
 
 In most of the games everything is made by code in this repository (models,
 textures, levels, sound and music) except a few fonts, which ship with their
-licence (SIL Open Font License). Sky Fighter also builds on CC0 and
+licence (SIL Open Font License). Arena uses a CC BY 4.0 pickup and CC0 animation sources. Sky Fighter also builds on CC0 and
 public-domain sources (Poly Haven surface scans, an F-15 model, open
 elevation data, a U.S. Air Force engine recording), and Tux Racer is a
 reimplementation of the GPL original with its data, so that one game is
@@ -373,4 +373,6 @@ MIT, see [LICENSE](LICENSE), except `games/tuxracer`, which is
 GPL-2.0-or-later (its [LICENSE](games/tuxracer/LICENSE) and
 [CREDITS](games/tuxracer/CREDITS): the original Tux Racer's courses, model,
 music and sounds are GPL v2). The fonts keep their own licence (SIL Open Font
-License 1.1), shipped beside each font.
+License 1.1), shipped beside each font. Arena’s [pickup model](games/arenafps/models/pickup.glb)
+is adapted from Daniel Zhabotinsky’s Conquer ’89 Pickup under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the [Arena credits](games/arenafps/CREDITS).
