@@ -15,6 +15,10 @@ try {
   await rd.step(240);
   assert.equal(await rd.read('game.arena'), 0);
   assert.equal(await rd.read('game.players'), 4);
+  assert.equal(await rd.read('level.coplanar_left'), 0);
+  assert.equal(await rd.read('nav.links'), 8);
+  assert.equal(await rd.read('nav.links_connected'), 8);
+  for (const name of ['cw.three.undrawn', 'cw.three.missing']) assert.equal(await rd.read(name), 0, name);
   for (const [arena, mode, players] of [[3, 3, 4], [4, 0, 1], [1, 1, 2], [3, 3, 4], [2, 0, 4]]) {
     await rd.cmd('text scale 1');
     assert.equal((await rd.cmd(`match ${arena} ${mode} 5 ${players}`)).ok, true);

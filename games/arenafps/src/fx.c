@@ -111,6 +111,8 @@ static cw_node part(cw_node boom, const char *name, int amount, float life, floa
 }
 static cw_node mk_boom(int i) {
   cw_node b = cw_node_new("Explosion3D", "Boom");
+  /* Pool entries wait below the map until their first explicit fire. */
+  cw_node_set(b, "autostart", cw_val_bool(false));
   cw_node_set(b, "duration", cw_val_float(3.0));
   cw_node_set(b, "flash_energy", cw_val_float(220));
   cw_node_set(b, "flash_color", cw_val_color(1, 0.62f, 0.3f, 1));

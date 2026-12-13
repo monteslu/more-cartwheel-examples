@@ -337,6 +337,10 @@ static cw_node accent_light(float x, float y, float z, float r, float g, float b
   cw_node_set(l, "color", cw_val_color(r, g, b, 1));
   cw_node_set(l, "energy", cw_val_float(energy));
   cw_node_set(l, "range", cw_val_float(range * tune("arange", 1)));
+  /* Fog takes the first eight lights in tree order. Reserve it for the sun,
+   * the four perimeter floods (15 m), the centre fill and Skyvault's
+   * tunnel lights. Short-range fixtures still illuminate surfaces. */
+  if (range < 15 && A.id != ARENA_SKYVAULT) cw_node_set(l, "fog_energy", cw_val_float(0));
   cw_node3d_set_position(l, v3(x, y, z));
   cw_node_add_child(A.root, l);
   return l;
@@ -1669,6 +1673,21 @@ static void field_edge(void) {
   }
 }
 
+/* The mill fronts face the arena. Only their silhouettes need depth at
+ * this distance. Recesses and glazing share the hull's vertex colours. */
+static t3_vec3 mill_point(float sa, float ca, float r, float x, float y) {
+  return v3(sa*r + ca*x, y, ca*r - sa*x);
+}
+static void mill_panel(mesh_build *b, float sa, float ca, float r, float x, float y, float w, float h, const float tint[3]) {
+  int start = b->nv;
+  for (int i = 0; i < 4; i++) {
+    float u = i >= 2 ? w : 0, v = i == 1 || i == 2 ? h : 0;
+    int j = mb_vert(b, mill_point(sa, ca, r, x+u, y+v), v3(-sa,0,-ca), u/5, v/5);
+    mb_color(b, j, tint[0], tint[1], tint[2]);
+  }
+  mb_quad(b, start, start+1, start+2, start+3);
+}
+
 static void skyline_foundry(void) {
   const int id = 0;
   mesh_build hull = { 0 }, lit = { 0 };
@@ -1680,34 +1699,78 @@ static void skyline_foundry(void) {
     for (int i = 0; i < 22; i++) {
       float a = 6.2831853f * ((float)i + sk_rand() * 0.6f) / 22.0f, r = 55 + sk_rand() * 50, sa, ca;
       cw_sincos(a, &sa, &ca);
-      float w = 18 + sk_rand() * 22, d = 12 + sk_rand() * 14, h = 14 + sk_rand() * 16, yaw = a + 1.5708f;
-      t3_quat q = { 0, sinf(yaw * 0.5f), 0, cosf(yaw * 0.5f) };
-      mb_box(&hull, (t3_vec3){ sa * r, h * 0.5f - 1, ca * r }, q, (t3_vec3){ w, h, d }, 8, shed);
-      for (int k = 0; k < 3; k++) { /* the saw teeth: sloped slabs along the shed */
-        float off = ((float)k - 1) * w / 3, sy, cy;
-        cw_sincos(yaw, &sy, &cy);
-        mb_box(&hull, (t3_vec3){ sa * r + cy * off, h + 1.4f, ca * r - sy * off }, sk_q(yaw + 1.5708f, 0.35f), (t3_vec3){ d * 0.95f, 0.4f, w / 3 - 0.4f }, 8, shed);
+      float w = 18 + sk_rand() * 22, d = 12 + sk_rand() * 14, h = 13 + sk_rand() * 16, yaw = a;
+      t3_quat q = sk_q(yaw, 0);
+      int bays = w > 33 ? 4 : w < 25 ? 2 : 3;
+      float front = r - d/2, bay = w/bays;
+      const float iron[] = { .105f, .12f, .135f }, glass[] = { .24f, .39f, .47f }, amber[] = { .98f, .54f, .17f };
+      mb_box(&hull, mill_point(sa,ca,r,0,h/2-1), q, v3(w,h+2,d), 8, shed);
+      mb_box(&hull, mill_point(sa,ca,front,0,h-.38f), q, v3(w+.45f,.6f,.85f), 6, iron);
+      /* Folded roof, with closed gables and a vertical return at each ridge. */
+      for (int k = 0; k < bays; k++) {
+        float slope = .25f + .08f*(i%3);
+        float x = k*bay - w/2, rise = slope*bay;
+        mb_box(&hull, mill_point(sa,ca,r,x+bay/2,h+rise/2), sk_q(yaw+1.5708f,atanf(slope)), v3(d+.8f,.32f,sqrtf(bay*bay+rise*rise)+.18f), 6, iron);
+        mb_box(&hull, mill_point(sa,ca,r,x+.09f,h+rise/2), q, v3(.18f,rise,d), 6, glass);
+        int base = hull.nv;
+        for (int j = 0; j < 3; j++) {
+          float u = j == 2 ? bay : 0, v = j == 1 ? rise : 0;
+          int idx = mb_vert(&hull, mill_point(sa,ca,front,x+u,h+v), v3(-sa,0,-ca), u/6,v/6);
+          mb_color(&hull,idx,steel[0],steel[1],steel[2]);
+        }
+        mb_tri(&hull,base,base+1,base+2);
+        mb_box(&hull,mill_point(sa,ca,front,x+.22f,h/2),q,v3(.5f,h,.74f),6,steel);
+        mill_panel(&hull,sa,ca,front-.06f,x+.45f,h-5,bay-.8f,3.9f,iron);
+        for (int j = 0; j < 5; j++) {
+          float pane = (bay-1.2f)/5;
+          bool hot = (i*7+k*3+j*11)%17 < 3;
+          mill_panel(&hull,sa,ca,front-.14f,x+.65f+j*pane,h-4.7f,pane-.16f,3.2f,hot ? amber : glass);
+        }
       }
       if (i % 4 == 1) { /* a stack beside the shed */
         float sh = 50 + sk_rand() * 30;
         sk_cyl(&hull, sa * (r + d), -1, ca * (r + d), 2.2f, 1.6f, sh, 12, stack);
+        for (int j = 0; j < 3; j++) {
+          float y = sh - 5 - j*10;
+          sk_cyl(&hull, sa*(r+d), y, ca*(r+d), 2.55f, 2.55f, .6f, 12, iron);
+          sk_cyl(&hull, sa*(r+d), y+1.1f, ca*(r+d), 2.45f, 2.45f, .18f, 12, steel);
+        }
         sk_cyl(&lit, sa * (r + d), sh - 3, ca * (r + d), 1.62f, 1.62f, 0.6f, 12, (const float[3]){ 1.0f, 0.3f, 0.15f }); /* an aircraft warning band */
       }
       if (i % 5 == 3) { /* a gas holder */
-        sk_cyl(&hull, sa * (r + 14), -1, ca * (r + 14), 11, 11, 22 + sk_rand() * 10, 16, tank);
+        float x = sa*(r+14), z = ca*(r+14), height = 21+sk_rand()*10;
+        sk_cyl(&hull, x, -1, z, 11, 11, height+1, 16, tank);
+        sk_cyl(&hull, x, height, z, 11, 2, 2.5f, 16, iron);
+        sk_cyl(&hull, x, height+2.5f, z, 2, 2, 1.2f, 12, steel);
+        for (int j = 0; j < 3; j++)
+          sk_cyl(&hull, x, height-.5f-5*j, z, 11.28f, 11.28f, .45f, 16, iron);
+        for (int j = 0; j < 16; j++) {
+          float sn, cs;
+          cw_sincos(j*.39269908f, &sn, &cs);
+          mb_box(&hull, v3(x+sn*11,height-6,z+cs*11), q, v3(.38f,13,.38f), 6, steel);
+        }
+        sk_cyl(&hull, x, height+.5f, z, 11.12f, 11.12f, .16f, 16, steel);
       }
       if (i % 6 == 0) { /* a gantry crane: two legs and the beam over them */
-        float cr = r - 12, sy, cy;
-        cw_sincos(yaw, &sy, &cy);
-        for (int s = -1; s <= 1; s += 2) mb_box(&hull, (t3_vec3){ sa * cr + cy * (float)s * 9, 11, ca * cr - sy * (float)s * 9 }, q, (t3_vec3){ 1.4f, 24, 1.4f }, 8, steel);
-        mb_box(&hull, (t3_vec3){ sa * cr, 23.5f, ca * cr }, q, (t3_vec3){ 26, 2.2f, 2 }, 8, steel);
+        float cr = front-4, top = h+7;
+        for (int side = -1; side <= 1; side += 2) {
+          mb_box(&hull, mill_point(sa,ca,cr,side*9,top/2), q, v3(1.1f,top,1.4f), 8, steel);
+          mb_box(&hull, mill_point(sa,ca,cr,0,top+side*1.35f), q, v3(28,.5f,1.8f), 8, steel);
+        }
+        for (int j = 0; j < 10; j++)
+          mb_box(&hull, mill_point(sa,ca,cr,j*2.8f-12.6f,top), sk_q(yaw+1.5708f,j%2 ? .77f : -.77f), v3(.7f,.3f,3.9f), 6, steel);
+        mb_box(&hull, mill_point(sa,ca,cr,-6,top-2.7f), q, v3(3,2.6f,2.8f), 6, iron);
+        mill_panel(&lit,sa,ca,cr-1.45f,-7.2f,top-3,2.4f,.72f,amber);
       }
     }
     { /* the flare stack: a thin tower and a burning tip (lit) */
       float a = 2.3f, r = 120, sa, ca;
       cw_sincos(a, &sa, &ca);
       sk_cyl(&hull, sa * r, -1, ca * r, 1.4f, 0.8f, 52, 8, stack);
-      sk_cyl(&lit, sa * r, 51, ca * r, 1.2f, 0.2f, 5, 8, (const float[3]){ 1.0f, 0.55f, 0.15f });
+      sk_cyl(&hull, sa*r, 48, ca*r, 2.3f, 2.3f, .65f, 10, steel);
+      sk_cyl(&lit, sa*r, 51, ca*r, .82f, 1.25f, 1.35f, 8, (const float[3]){1,.55f,.15f});
+      for (int j = 0; j < 3; j++)
+        sk_cyl(&lit, sa*r+.6f*j-.55f, 52, ca*r, .72f, .08f, j == 1 ? 3.9f : 2+j*.4f, 6, (const float[3]){1,.34f,.12f});
     }
   }
   mb_macro = macro;
@@ -2040,6 +2103,7 @@ static void ab_items(void) {
     if (tune("itemlight", 1) < 0.5f) continue;
     it->light = cw_node_new("OmniLight3D", "ItemLight");
     cw_node_set(it->light, "color", cw_val_color(c.r, c.g, c.b, 1));
+    cw_node_set(it->light, "fog_energy", cw_val_float(0));
     cw_node_set(it->light, "energy", cw_val_float(14));
     cw_node_set(it->light, "range", cw_val_float(5));
     cw_node3d_set_position(it->light, v3(it->pos.x, it->floor_y + 1.5f, it->pos.z));

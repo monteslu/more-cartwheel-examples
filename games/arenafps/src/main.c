@@ -2198,6 +2198,7 @@ static void power_nodes(void) { /* a dark plinth with a glowing ring, and the po
   cw_node_set(PW.gem, "visible", cw_val_bool(false));
   cw_node_add_child(PW.node, PW.gem);
   PW.light = cw_node_new("OmniLight3D", "PowerLight");
+  cw_node_set(PW.light, "fog_energy", cw_val_float(0));
   cw_node_set(PW.light, "energy", cw_val_float(0));
   cw_node_set(PW.light, "range", cw_val_float(7));
   cw_node3d_set_position(PW.light, v3(0, 1.4f, 0));
@@ -2419,6 +2420,7 @@ static void build_world_end(int arena_id) {
       cw_node_add_child(p->node, p->trail);
     }
     p->light = cw_node_new("OmniLight3D", "RocketLight");
+    cw_node_set(p->light, "fog_energy", cw_val_float(0));
     cw_node_set(p->light, "color", cw_val_color(1, 0.55f, 0.2f, 1));
     cw_node_set(p->light, "energy", cw_val_float(0));
     cw_node_set(p->light, "range", cw_val_float(9));
@@ -2506,6 +2508,7 @@ static void setup_fighters(void) {
     f->goal = v3(0, -1000, 0);
     make_body(G.mode == MODE_DM ? i : G.mode == MODE_BATTLE ? (f->team ^ 1) : f->team, f);
     f->light = cw_node_new("OmniLight3D", "Muzzle");
+    cw_node_set(f->light, "fog_energy", cw_val_float(0));
     cw_node_set(f->light, "color", cw_val_color(1, 0.75f, 0.4f, 1));
     cw_node_set(f->light, "energy", cw_val_float(0));
     cw_node_set(f->light, "range", cw_val_float(11));
@@ -2540,6 +2543,7 @@ static void spawn_wave(void) {
     f->goal = v3(0, -1000, 0);
     make_body(1, f);
     f->light = cw_node_new("OmniLight3D", "Muzzle");
+    cw_node_set(f->light, "fog_energy", cw_val_float(0));
     cw_node_set(f->light, "color", cw_val_color(1, 0.75f, 0.4f, 1));
     cw_node_set(f->light, "energy", cw_val_float(0));
     cw_node_set(f->light, "range", cw_val_float(11));
