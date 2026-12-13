@@ -50,10 +50,13 @@ void model_park(fighter_model *m); /* visible, out of sight under the floor (war
 void model_free(fighter_model *m);
 /* pose from the sim state: alpha is the render interpolation across the tick */
 void model_grip(fighter_model *a, fighter_model *b, const ft_game *g, int who);
-void model_pose(fighter_model *m, const ft_game *g, int who, float dt);
+void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int result_tick);
 void model_set_visible(fighter_model *m, bool v);
 /* the select and result screens turn a fighter toward the camera by this many radians (0 in a fight) */
 void model_set_showcase(fighter_model *m, float turn);
+#ifdef FIGHTER_SCRIPTED
+void model_gaze(const fighter_model *m, float out[6]);
+#endif
 void model_look_at(fighter_model *m, t3_vec3 p); /* where the eyes look (world) */
 t3_vec3 model_joint(fighter_model *m, int joint); /* world position of a joint, for effects */
 float model_spring_speed(const fighter_model *m); /* summed spring tip speed (a probe for the secondary motion) */

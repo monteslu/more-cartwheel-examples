@@ -85,7 +85,7 @@ struct fighter_model {
   float jaw, xw[XN], showcase; /* expression now: jaw open, morph weights */
   t3_vec3 look;
   bool look_valid;
-  float eye_yaw, eye_pitch;
+  float eye_yaw[2], eye_pitch[2];
   t3_vec3 hips_rest, shoulder_rest[2];
   float cur[JN][3], root_off[3], yaw, tilt, fist[2], claw[2];
   cw_pose grip;
@@ -327,6 +327,23 @@ void model_set_visible(fighter_model *m, bool v) { if (m) { cw_node_set(m->node,
 /* drawn far under the floor for a few frames at start-up, so its first real appearance creates nothing on the GPU */
 void model_park(fighter_model *m) { if (m) { cw_node3d_set_position(m->node, (t3_vec3){ 0, -80, 0 }); model_set_visible(m, true); } }
 void model_set_showcase(fighter_model *m, float turn) { if (m) m->showcase = turn; }
+#ifdef FIGHTER_SCRIPTED
+/* Measure the rendered optical axes, including all parent transforms. */
+void model_gaze(const fighter_model *m, float out[6]) {
+  for (int i=0; i<2; i++) {
+    if (!m->eye[i]) continue;
+    const float *e = m->eye[i]->matrix_world.e;
+    float x = m->look.x-e[12], y = m->look.y-e[13], z = m->look.z-e[14];
+    float dot = e[8]*x+e[9]*y+e[10]*z;
+    float mag = sqrtf((x*x+y*y+z*z)*(e[8]*e[8]+e[9]*e[9]+e[10]*e[10]));
+    out[i] = mag > 0 ? dot/mag : 0;
+    out[2+i] = atan2f(e[8],e[10]);
+  }
+  const float *head = m->bones[HEAD]->matrix_world.e;
+  out[4] = atan2f(head[8],head[10]);
+  out[5] = m->xw[X_BLINK];
+}
+#endif
 void model_look_at(fighter_model *m, t3_vec3 p) { if (m) { m->look = p; m->look_valid = true; } }
 t3_vec3 model_joint(fighter_model *m, int j) {
   static const int MAP[] = { [J_HEAD] = HEAD, [J_HAND_F] = HAND_R, [J_HAND_B] = HAND_L, [J_FOOT_F] = FOO_R, [J_FOOT_B] = FOO_L, [J_CHEST] = CHEST, [J_HIPS] = HIPS, [J_KNEE_F] = SHI_R };
@@ -1469,11 +1486,12 @@ static float portrait_phase(const ft_game *g, int who) {
  * lands; gritted teeth behind a block; a wince when hit; eyes shut and the jaw slack when down; a grin when winning;
  * a confident half smile on the select and result screens. Each expression is a morph target (tools/facemesh.mjs)
  * eased toward its goal; the Jaw bone opens the mouth. The eyes follow model_look_at (the opponent, or the camera). */
-static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
+static void pose_face(fighter_model *m, const ft_game *g, int who, float dt, int result_tick) {
   const ft_fighter *f = &g->f[who];
   float w[XN] = { 0 }, jaw = 0.02f;
   w[X_BROWDOWN] = 0.2f; w[X_SQUINT] = 0.15f;
-  uint32_t ph = (g->tick + (uint32_t)who * 97u + (uint32_t)m->def * 31u) % 211u;
+  uint32_t clock = result_tick >= 0 ? (uint32_t)result_tick + 117u : g->tick;
+  uint32_t ph = (clock + (uint32_t)who * 97u + (uint32_t)m->def * 31u) % 211u;
   float blink = ph < 7 ? (float)cw_sin((float)ph / 7.0f * 3.14159265f) : 0;
   switch (f->state) {
   case S_HIT: case S_AIRHIT: case S_THROWN: w[X_WINCE] = 1; w[X_BROWDOWN] = 0; w[X_SQUINT] = 0; jaw = 0.22f; break;
@@ -1506,6 +1524,14 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
     default: w[X_BROWDOWN] = .36f; w[X_SQUINT] = .22f; w[X_SMILE] = .24f * breath; break;
     }
   }
+  if (result_tick >= 0) {
+    float smile = sm(19,44,result_tick);
+    w[X_SMILE] = .28f+.65f*smile;
+    w[X_BROWUP] = .18f+.32f*smile;
+    w[X_SQUINT] = .18f+.2f*smile;
+    w[X_JAWOPEN] = .43f*smile*(1-sm(52,89,result_tick));
+    jaw = .014f+.26f*w[X_JAWOPEN];
+  }
   if (blink > w[X_BLINK]) w[X_BLINK] = blink;
   float k = 1.0f - cw_exp(-dt * 24.0f);
   for (int i = 0; i < XN; i++) {
@@ -1515,30 +1541,30 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
   m->jaw += (jaw - m->jaw) * k;
   if (m->jaw_bone) { t3_quat q; float r[3] = { m->jaw * 0.45f, 0, 0 }; quat_euler(r, &q); m->jaw_bone->quaternion = q; }
   /* the eyes: toward the look point in the head's frame (last frame's matrices), within what eyes can turn */
-  float ey = 0, ep = 0;
-  if (m->look_valid && m->eye[0]) {
-    const t3_mat4 *hw = &m->bones[HEAD]->matrix_world, *ew = &m->eye[0]->matrix_world;
-    t3_vec3 d = { m->look.x - ew->e[12], m->look.y - ew->e[13], m->look.z - ew->e[14] };
-    float l3[3];
-    for (int c = 0; c < 3; c++) { /* the transpose of the head's rotation (its columns are its axes; normalised for scale) */
-      float ax = hw->e[c * 4], ay = hw->e[c * 4 + 1], az = hw->e[c * 4 + 2], l = sqrtf(ax * ax + ay * ay + az * az);
-      l3[c] = l > 1e-6f ? (d.x * ax + d.y * ay + d.z * az) / l : 0;
+  const float *hw = m->bones[HEAD]->matrix_world.e;
+  float beat = portrait_phase(g,who);
+  float glance = m->showcase > 0 && f->state == S_IDLE && result_tick < 0 ?
+      sm(154,163,beat)*(1-sm(204,215,beat)) : 0;
+  /* Compensate for the fast head nod in Tempo’s close-up. */
+  float ke = 1-cw_exp(-dt*(m->showcase > 0 ? 72 : 18));
+  for (int i=0; i<2; i++) if (m->eye[i]) {
+    const float *e = m->eye[i]->matrix_world.e;
+    float x = m->look.x-e[12], y = m->look.y-e[13], z = m->look.z-e[14];
+    float local[3], ey = 0, ep = 0;
+    /* All three axes inherit the same uniform character scale. */
+    for (int j=0; j<3; j++)
+      local[j] = x*hw[4*j]+y*hw[4*j+1]+z*hw[4*j+2];
+    if (m->look_valid && local[2] > .01f) {
+      ey = cw_clampf(atan2f(local[0],local[2]),-.55f,.55f);
+      ep = cw_clampf(-atan2f(local[1],sqrtf(local[0]*local[0]+local[2]*local[2])),-.3f,.3f);
     }
-    if (l3[2] > 0.01f) { ey = cw_clampf(atan2f(l3[0], l3[2]), -0.55f, 0.55f); ep = cw_clampf(-atan2f(l3[1], sqrtf(l3[0] * l3[0] + l3[2] * l3[2])), -0.3f, 0.3f); }
+    ey += ((f->facing > 0 ? .49f : -.49f)-ey)*glance;
+    ep *= 1-glance;
+    m->eye_yaw[i] += (ey-m->eye_yaw[i])*ke;
+    m->eye_pitch[i] += (ep-m->eye_pitch[i])*ke;
+    float r[3] = {m->eye_pitch[i],m->eye_yaw[i],0};
+    quat_euler(r,&m->eye[i]->quaternion);
   }
-  if (m->showcase > 0) {
-    ey = cw_clampf(ey, -.38f, .38f);
-    ep = cw_clampf(ep, -.16f, .16f);
-    if (f->state == S_IDLE) {
-      float beat = portrait_phase(g, who);
-      float glance = sm(154,163,beat) * (1-sm(204,215,beat));
-      ey += ((f->facing > 0 ? .34f : -.34f) - ey)*glance;
-      ep -= ep*glance;
-    }
-  }
-  float ke = 1.0f - cw_exp(-dt * 18.0f);
-  m->eye_yaw += (ey - m->eye_yaw) * ke; m->eye_pitch += (ep - m->eye_pitch) * ke;
-  for (int s = 0; s < 2; s++) if (m->eye[s]) { t3_quat q; float r[3] = { m->eye_pitch, m->eye_yaw, 0 }; quat_euler(r, &q); m->eye[s]->quaternion = q; }
 }
 
 /* The fighting surface in all three arenas is y=0. Solve from this frame's
@@ -1718,13 +1744,83 @@ void model_grip(fighter_model *a, fighter_model *b, const ft_game *g, int who) {
   cw_pose_flush(p);
 }
 
-void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
+/* The fight clock has stopped. Play the close-up on the panel clock,
+ * then settle into a breathing hold while the players choose a rematch. */
+static void victory(pose *p, const spec *s, int nr, float t) {
+  float side = nr ? 1 : -1;
+  float breath = cw_sin(.046f*t + s->kind);
+  float wind = sm(0,18,t)*(1-sm(20,42,t));
+  float hit = sm(19,34,t)*(1-sm(48,81,t));
+  float turn = sm(2,38,t);
+  int wrist = nr ? HAND_R : HAND_L;
+  leg(p,1,nr,.19f,.22f,.22f);
+  leg(p,0,nr,.05f,.21f,.19f);
+  p->off[1] = -.034f-.042f*wind+.009f*breath;
+  p->yaw = -.26f*side*turn;
+  p->r[SPINE][1] = side*(.18f-.15f*turn);
+  p->r[CHEST][1] = side*(.12f+.16f*wind);
+  p->r[SPINE][0] = .05f+.19f*wind-.08f*hit;
+  p->r[CHEST][0] = .026f*breath;
+  p->r[HEAD][1] = -side*(.28f+.15f*wind);
+  p->r[HEAD][0] = .06f+.13f*wind-.038f*breath;
+  p->r[HEAD][2] = side*.052f*cw_sin(.038f*t-.6f);
+  switch (s->kind) {
+  case 0: /* Bolt draws the fist in, then punches the air. */
+    arm(p,1,nr,.83f+1.17f*hit,.51f+.17f*hit,1.94f-1.18f*hit,.12f);
+    arm(p,0,nr,.57f-.39f*hit,.38f,1.63f+.13f*breath,-.26f);
+    p->r[CHEST][1] -= side*.28f*hit;
+    hands(p,1);
+    break;
+  case 1: /* Grit opens his chest and flexes both arms. */
+    for (int i=0; i<2; i++) {
+      float flex = sm(17+i*6,38+i*6,t);
+      arm(p,i,nr,.65f+.63f*flex,.44f+.85f*flex,1.68f+.48f*flex+.07f*breath,.23f);
+    }
+    p->r[CHEST][0] -= .13f*turn;
+    p->r[HEAD][0] += .14f*turn;
+    hands(p,1);
+    break;
+  case 2: /* Vex opens a palm toward the crowd, turning the wrist last. */
+    arm(p,1,nr,1.02f+.53f*hit,.31f+.61f*turn,1.38f-1.21f*hit,.32f);
+    arm(p,0,nr,.34f,.47f,1.27f+.17f*breath,-.34f);
+    p->r[wrist][0] = -.43f*sm(29,42,t);
+    p->r[wrist][1] = side*(.69f*sm(36,60,t)-.4f);
+    hand(p,1,nr,1-.92f*sm(26,38,t));
+    break;
+  case 3: { /* Mara bows, then raises her chin after the shoulders. */
+    float bow = sm(6,36,t)*(1-sm(49,91,t));
+    p->r[SPINE][0] = .05f+.44f*bow;
+    p->r[HEAD][0] += .24f*sm(2,27,t)*(1-sm(54,98,t));
+    arm(p,1,nr,.72f-.20f*bow,.21f,1.53f+.38f*bow,-.42f);
+    arm(p,0,nr,.19f,.34f+.19f*bow,.47f+.08f*breath,.03f);
+    hands(p,.12f);
+    break;
+  }
+  case TEMPO: { /* A wrist wave travels from one arm to the other. */
+    float beat = .108f*t;
+    for (int i=0; i<2; i++) {
+      float phase = beat-2.38f*i, wave = cw_sin(phase);
+      arm(p,i,nr,1.02f+.52f*wave,.59f+.22f*hit,1.15f+.38f*cw_sin(phase+.73f),.12f);
+      p->r[i==nr ? HAND_R : HAND_L][0] = .76f*cw_sin(phase+1.37f);
+    }
+    p->r[CHEST][2] = .13f*cw_sin(beat-.58f);
+    p->r[HEAD][0] += .11f*cw_sin(beat*2);
+    hands(p,.09f);
+    break;
+  }
+  }
+}
+
+void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int result_tick) {
   if (!m) return;
   const ft_fighter *f = &g->f[who];
   pose p;
   step_motion(m, g, who);
-  pose_for(m, g, who, &p);
-  if (m->showcase > 0 && (f->state == S_IDLE || f->state == S_INTRO)) { /* portraits: fists at chest height, the face clear of them */
+  if (result_tick >= 0) {
+    memset(&p,0,sizeof p);
+    victory(&p,m->sp,f->facing > 0,(float)result_tick);
+  } else pose_for(m, g, who, &p);
+  if (result_tick < 0 && m->showcase > 0 && (f->state == S_IDLE || f->state == S_INTRO)) { /* portraits: fists at chest height, the face clear of them */
     int nr = f->facing > 0;
     float t = .046f * (float)g->tick + who * 1.7f;
     float lift = cw_sin(t), follow = cw_sin(t - .86f);
@@ -1734,7 +1830,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
     float side = nr ? 1 : -1;
     float beat = portrait_phase(g, who);
     float glance = sm(162,192,beat) * (1-sm(204,248,beat));
-    float turn = side * (.19f - .22f*glance);
+    float turn = side * (.19f - .59f*glance);
     p.r[NECK][1] -= .58f*turn;
     p.r[HEAD][1] -= .42f*turn;
     p.r[NECK][0] += .053f;
@@ -1804,7 +1900,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
     m->bones[j]->position = pos;
   }
   for (int h = 0; h < 2; h++) hand_pose(m->fing[h], h, m->fist[h], m->claw[h]);
-  pose_face(m, g, who, dt);
+  pose_face(m, g, who, dt, result_tick);
   /* hips carry the body's offset and lean (the knockdown pitch) */
   float sc = m->sp->scale;
   m->bones[HIPS]->position = (t3_vec3){ m->hips_rest.x + m->root_off[0], m->hips_rest.y + m->root_off[1] * sc, m->hips_rest.z + m->root_off[2] };

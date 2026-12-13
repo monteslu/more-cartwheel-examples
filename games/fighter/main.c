@@ -82,7 +82,7 @@ static struct {
   int no_slowmo; /* FIGHTER_NO_SLOWMO (test builds): the knockout at full speed, as before (the slow-motion gate's control) */
   float d_cam[3], d_spring;
 #ifdef FIGHTER_SCRIPTED
-  float d_pair[32];
+  float d_pair[32], d_gaze[12];
   int32_t d_move[2];
 #endif
 } G;
@@ -606,6 +606,15 @@ static void update_camera(float dt, float aspect) {
     float fov = w >= 0 ? 24.0f : 18.0f, half = w >= 0 ? 0.78f : fmaxf(.76f, 1.13f / aspect); /* half the frame's height in metres */
     float cx = w >= 0 ? (float)g->f[w].x / 1000.0f : ((float)g->f[0].x + (float)g->f[1].x) * 0.0005f;
     float cy = w >= 0 ? 1.5f : 1.48f, yaw = w >= 0 ? (g->f[w].facing > 0 ? 0.32f : -0.32f) : 0.0f;
+    if (w >= 0) {
+      /* Start wide for the arm sweep, then move in as the winner
+       * settles. Raise the aim with the move to clear the score band. */
+      float u = cw_clampf((G.result_t-22)/104.f,0,1);
+      float ease = u*u*(3-2*u);
+      half = fmaxf(.78f-.112f*ease,.76f/aspect);
+      cy += .075f*ease;
+      yaw *= 1-.29f*ease;
+    }
     float dist = half / tanf(fov * 0.5f * 0.0174533f);
     t3_vec3 tgt = { cx, cy, 0 }, pos = { cx + sinf(yaw) * dist, 1.3f, cosf(yaw) * dist };
     cw_node_set(G.camera, "fov", cw_val_float(fov));
@@ -752,7 +761,10 @@ static void update(void *u, double dtd) {
     cw_voice_set_pitch(G.music_voice, 1.0f + 0.0595f * lift);
     cw_voice_set_volume(G.music_voice, 0.55f + 0.2f * lift);
   }
-  for (int i = 0; i < 2; i++) model_pose(G.mdl[i], &G.sim, i, dt);
+  for (int i = 0; i < 2; i++) {
+    int result = G.state == GS_RESULT && G.sim.match_winner == i ? G.result_t : -1;
+    model_pose(G.mdl[i], &G.sim, i, dt, result);
+  }
   for (int i = 0; i < 2; i++) if (G.sim.f[1-i].state == S_THROWN) model_grip(G.mdl[i],G.mdl[1-i],&G.sim,i);
   super_cine(dt);
   G.d_spring = model_spring_speed(G.mdl[0]) + model_spring_speed(G.mdl[1]);
@@ -1404,7 +1416,8 @@ static void draw_result(float W, float H, float s) {
 static void render(void *u, double alpha) {
   (void)u; (void)alpha;
 #ifdef FIGHTER_SCRIPTED
-  if (G.state == GS_MATCH && G.mdl[0]) {
+  for (int i=0; i<2; i++) if (G.mdl[i]) model_gaze(G.mdl[i],G.d_gaze+6*i);
+  if (G.mdl[0]) {
     const ft_fighter *actor = &G.sim.f[0];
     G.d_move[0] = actor->state == S_ATTACK ? actor->mv : -1;
     G.d_move[1] = actor->t;
@@ -1659,6 +1672,7 @@ static void init_rest(void) {
   cw_debug_i32("seat.wait", &G.wait_t); cw_debug_field("seat.cpu", G.cpu_seat, CW_DBG_I32, 2); /* the select screen's wait for a seat, the seats the computer plays */
 #ifdef FIGHTER_SCRIPTED
   cw_debug_field("fighter.move", G.d_move, CW_DBG_I32, 2);
+  cw_debug_f32_array("fighter.gaze", G.d_gaze, 12);
   cw_debug_f32_array("fighter.pair", G.d_pair, 32);
   cw_debug_f32_array("fighter.pose", G.d_pair, 12);
   cw_debug_f32_array("fighter.feet", G.d_pair+12, 4);
