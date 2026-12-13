@@ -38,6 +38,10 @@ const DEFS = {
   bulb: { set: null, emissive: [7, 6, 4] },
   neon_pink: { set: null, emissive: [4, 0.6, 2.2] }, neon_cyan: { set: null, emissive: [0.5, 3, 4] }, neon_amber: { set: null, emissive: [4, 2.4, 0.5] },
   neon_violet: { set: null, emissive: [1.8, 0.6, 4] },
+  bark: { set: 'wood_grey', tint: [.29,.19,.135], rough: 1, metal: 0 },
+  russet: { set: null, tint: [.19,.035,.009], rough: .94 },
+  ginkgo: { set: null, tint: [.84,.39,.046], rough: .91 },
+  ochre: { set: null, tint: [.46,.115,.017], rough: .95 },
   packing: { set: null, tint: [.28,.151,.064], rough: .95 },
   slate: { set: null, tint: [.024,.034,.052], rough: .95 },
   oxide: { set: null, tint: [.38,.087,.022], rough: .62 },
@@ -256,9 +260,112 @@ function writeProp(name, fn) {
   glb.write(join(OUT, `${name}.glb`));
   console.log(name);
 }
+// Pruned street trees. The curb runs at z=-3.4, game traffic stays
+// in front of it. Keep the low forks above the standing fighters.
+function streetTree(m, x, seed) {
+  const z = -4.27;
+  let count = 0;
+  const rand = () => hf(seed+371, ++count);
+  const mix = (a,b,t) => a+(b-a)*t;
+  const bed = (mat,y,w,h,d) => m.box(mat,[x,y,z],[w,h,d],{uv:1});
+  bed('slate',.194,1.68,.056,1.04);
+  bed('steel_dark',.282,1.55,.16,.96);
+  bed('slate',.366,1.43,.03,.84);
+  // Taper each limb through a chain of shared rings. Lateral branches
+  // use an oblique section so even a nearly horizontal fork has volume.
+  function limb(path) {
+    const g = m.g('bark');
+    // Subdivide the boughs with a small irregular bend between forks.
+    const knots = [path[0]];
+    for (let i=1; i<path.length; i++) {
+      const a = path[i-1], b = path[i];
+      const knot = a.map((v,k)=>mix(v,b[k],.48));
+      knot[0] += .11*(rand()-.5);
+      knot[1] += .072*(rand()-.5);
+      knot[2] += .15*(rand()-.5);
+      knots.push(knot,b);
+    }
+    path = knots;
+    for (let i=0; i<path.length; i++) {
+      const [px,y,pz,r] = path[i];
+      const prev = path[Math.max(0,i-1)], next = path[Math.min(i+1,path.length-1)];
+      const a = Math.atan2(next[0]-prev[0],next[1]-prev[1]);
+      const u = Math.cos(a), v = -Math.sin(a);
+      const base = g.pos.length/3;
+      for (let j=0; j<=7; j++) {
+        const t = j*2*Math.PI/7, c = Math.cos(t), s = Math.sin(t);
+        const radius = r*(1+.093*Math.sin(3*t+px*4+i*.3));
+        g.pos.push(px+radius*c*u,y+radius*c*v,pz+radius*s);
+        g.nrm.push(c*u,c*v,s);
+        g.uv.push(y*.49,j/7);
+        if (i && j) {
+          const k = base+j;
+          g.idx.push(k-9,k-1,k,k-9,k,k-8);
+        }
+      }
+    }
+  }
+  // Small sprays catch the amber shop light at different angles. Use
+  // opaque, single-sided plates, with a tilted normal at each corner.
+  function spray(cx,cy,cz,size,n) {
+    const warm = rand();
+    for (let j=0; j<n; j++) {
+      const a = 2.4*j, radius = Math.sqrt(rand())*size;
+      const px = cx+radius*Math.cos(a), py = cy+radius*.57*Math.sin(a);
+      const pz = cz+size*(rand()-.5);
+      const angle = (rand()-.5)*2.4, l = (.09+rand()*.147)*Math.min(1,size*2.7);
+      const u = l*Math.cos(angle), v = l*Math.sin(angle);
+      const light = (py-cy)/size*.34+.36*warm+.64*rand();
+      const mat = light>.83 ? 'ginkgo' : light>.52 ? 'ochre' : light>.18 ? 'russet' : 'slate';
+      const p = (s,t,d) => [px+s*u-t*v,py+s*v+t*u,pz+d*l];
+      m.quad(mat,p(-.62,0,0),p(.12,-.292,.13),p(.61,0,.18),p(.07,.255,-.08),
+        null,[0,0],[.12,0],[.12,.1],[0,.1],[[0,-.28,.96],[.28,0,.96],[0,.6,.8],[-.28,0,.96]]);
+    }
+  }
+  const lean = (rand()-.5)*.63, y = 1.84+rand()*.54, fork = x+lean;
+  const wind = (rand()-.5)*.84, breadth = .76+.36*rand();
+  limb([[x,.35,z,.23],[x,.66,z,.132],[x+lean*.48,1.55,z-.08,.114],
+        [fork,y,z,.1],[fork-.14,y+.77,z,.084],[fork+.13,y+1.47,z,.05],[fork,y+2.05,z,.018]]);
+  for (let k=0; k<6; k++) {
+    const side = k%2 ? 1 : -1;
+    const base = k<2 ? [fork,y,z,.083] : k<4 ? [fork-.14,y+.77,z,.061] : [fork+.13,y+1.47,z,.05];
+    const dx = wind+side*breadth*(1.41+.54*rand()-.093*k);
+    const end = [fork+dx,base[1]+.82+rand()*.56,z+rand()*.56-.32,.015];
+    const mid = [mix(base[0],end[0],.28+.33*rand()),base[1]+.57+.29*rand(),end[2],.051];
+    limb([base,mid,end]);
+    const tip = [mid[0]+(.08+.46*rand())*side,mid[1]+.39+.25*rand(),mid[2]-.24,.013];
+    limb([[...mid.slice(0,3),.036],tip]);
+    spray(...end.slice(0,3),.61,52);
+    spray(...tip.slice(0,3),.51,42);
+    spray(mid[0],mid[1]+.08,mid[2]+.13,.43,29);
+  }
+  for (const side of [-1,1]) {
+    // Dense grass around the root flare, a few leaves caught between blades.
+    spray(x+side*.39,.423,z+.05,.24,16);
+    for (let i=0; i<38; i++) {
+      const px = x+side*(.14+rand()*.53), pz = z+(rand()-.5)*.68;
+      const h = .44+rand()*.22;
+      m.tri(i%3 ? 'steel_green' : 'slate',[px-.026,.38,pz],[px+.026,.38,pz],
+        [px+.26*(rand()-.5),h,pz+.09],[0,.28,.96],[0,0],[.06,0],[.03,.32]);
+    }
+    for (let i=0; i<58; i++) {
+      const px=x+side*(.34+rand()*2.32), gutter=i>=24;
+      const pz = gutter ? -3.36+rand()**3*.82 : z+(rand()-.45)*1.31;
+      const h=(gutter ? .018 : .177)+rand()*.007, r=.034+rand()*.052;
+      m.tri(rand()<.36?'ginkgo':'ochre',[px-r,h,pz],[px,h,pz-r],[px+r,h+.019,pz+r],
+        [0,1,0],[0,0],[1,0],[1,1]);
+    }
+  }
+}
+
 // Street furniture outside the lightmapped shell. Continue the footway through
 // the alleys and build deep, ribbed door surrounds with a lit canopy.
 writeProp('stoops', m => {
+  // Leave the counter, arcade displays, doors and street lights clear.
+  for (const x of [-15,-5.4,3.85,10.8,19,28.4,40.7,48,55.3,63.1,70.2,81,85.3,97.5])
+    streetTree(m,x,Math.round(x*10));
+  // Untextured leaves only need positions and normals.
+  for (const mat of ["ginkgo","ochre","russet"]) m.g(mat).uv.length = 0;
   const box = (mat, x, y, z, w, h, d) => m.box(mat, [x,y,z], [w,h,d], { uv: 1.6 });
   box('steel_dark', (X0 + X1) / 2, .07, -11.15, X1 - X0, .19, 10.02);
   // Fill the slivers of sky where the two rows' alley gaps line up.
