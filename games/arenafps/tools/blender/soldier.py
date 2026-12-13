@@ -30,15 +30,17 @@ def srgb(c):
     return c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
 
 
-# the palette: cell -> (base colour linear, roughness, metal, glow linear); 4 x 4 cells of 16 px
-CELLS = ['suit', 'webbing', 'armor', 'plate', 'rubber', 'trim', 'visor', 'gunmetal', 'glove', 'joint']
+# the palette: cell -> (base colour linear, roughness, metal, glow linear); 4 x 4 cells of 64 px
+CELLS = ['suit', 'webbing', 'armor', 'plate', 'rubber', 'trim', 'visor', 'gunmetal', 'glove', 'joint', 'insignia', 'glass']
 
 
 def palette(col):
     return {
-        'suit': ((0.028, 0.042, 0.063), 0.95, 0.0, None),
-        'webbing': ((0.085, 0.087, 0.099), 0.95, 0.0, None),
-        'armor': ((0.06 + col[0] * 0.34, 0.06 + col[1] * 0.32, 0.06 + col[2] * 0.34), 0.42, 0.25, None),
+        'suit': ((0.048, 0.067, 0.09), 0.95, 0.0, None),
+        'webbing': ((0.119, 0.122, 0.125), 0.95, 0.0, None),
+        'armor': (tuple(.032 + .50*c for c in col), .41, .26, tuple(.012*c for c in col)),
+        'insignia': (tuple(.023 + .32*c for c in col), .43, .24, tuple(.008*c for c in col)),
+        'glass': ((.102, .18, .22), .17, .48, None),
         'plate': ((0.24, 0.25, 0.27), 0.5, 0.55, None),
         'rubber': ((0.03, 0.03, 0.03), 0.8, 0.0, None),
         'trim': (col, 0.4, 0.0, tuple(c * 0.32 for c in col)),
@@ -54,26 +56,63 @@ def cell_uv(name):
     return ((i % 4) + 0.5) / 4.0, 1.0 - ((i // 4) + 0.5) / 4.0
 
 
+# A padded square in each atlas cell. UVs stay inside the padding even on
+# simple beveled panels. The cloth has a diagonal weave and a sewn border,
+# enamel wears thin and exposes metal along the lip.
+def finish(cell, team, base, rough, metal, glow, x, y):
+    u = min(1, max(0, (x-8)/47))
+    v = min(1, max(0, (y-8)/47))
+    edge = min(u, 1-u, v, 1-v)
+    mid = abs(u-.5)
+    noise = (((x*15823 ^ y*7687) * 8677) % 997) / 997
+    if cell in ('suit', 'joint', 'webbing', 'glove'):
+        k = .75 + .34*noise + .24*((x+y) % 4 < 2)
+        if cell == 'webbing':
+            if .04 < edge < .08:
+                k *= 1.8 if (x+y) % 5 < 3 else .45
+            if .17 < v < .22:
+                k *= .52
+        base = tuple(c*k for c in base)
+    if cell in ('armor', 'plate', 'insignia'):
+        wear = edge < .016 + .034*noise and noise > .38
+        k = (.76 + .15*noise + .35*(1-v)) * (.64 if .05 < edge < .09 else 1)
+        base = tuple(c*k for c in base)
+        rough += .22*(noise-.5)
+        if wear:
+            base, rough, metal = (.43, .46, .48), .45, .58
+        if cell == 'insignia':
+            # Split chevrons on blue, a broken diamond on orange.
+            mark = mid < .36 and any(abs(v-t-mid*.65)<.052 for t in (.20,.43)) if team == 'a' else (
+                .28 < mid+abs(v-.5) < .39 and mid > .03)
+            if mark and noise > .04:
+                base, rough, metal = (.87,.86,.76), .6, .11
+    if cell == 'glass':
+        # Sky reflection above the dark lower edge of the visor.
+        k = .12 + .84*(1-v)**2
+        base = tuple(c*k for c in base)
+    return base, rough, metal, glow
+
+
 def make_material(team, col):
     P = palette(col)
-    N = 64
+    N = 256
     imgs = {}
     for kind, cs in (('base', 'sRGB'), ('mr', 'Non-Color'), ('glow', 'sRGB')):
         im = bpy.data.images.new('soldier_%s_%s' % (team, kind), N, N, alpha=False)
         im.colorspace_settings.name = cs
         px = [0.0] * (N * N * 4)
         for i, nm in enumerate(CELLS):
-            base, rough, metal, glow = P[nm]
-            if kind == 'base':
-                c = [srgb(x) for x in base]
-            elif kind == 'mr':
-                c = [1.0, rough, metal]
-            else:
-                c = [srgb(x) for x in glow] if glow else [0.0, 0.0, 0.0]
             cx, cy = i % 4, i // 4
             for y in range(N // 4):
                 row = N - 1 - (cy * (N // 4) + y)  # images are stored bottom row first
                 for x in range(N // 4):
+                    base, rough, metal, glow = finish(nm, team, *P[nm], x, y)
+                    if kind == 'base':
+                        c = [srgb(a) for a in base]
+                    elif kind == 'mr':
+                        c = [1.0, rough, metal]
+                    else:
+                        c = [srgb(a) for a in glow] if glow else [0.0, 0.0, 0.0]
                     k = (row * N + cx * (N // 4) + x) * 4
                     px[k:k + 4] = [c[0], c[1], c[2], 1.0]
         im.pixels = px
@@ -105,8 +144,19 @@ def paint(ob, cell):
         me.uv_layers.new(name='UVMap')
     uv = me.uv_layers.active.data
     u, v = cell_uv(cell)
-    for l in uv:
-        l.uv = (u, v)
+    # Project a single continuous panel per piece, without splitting any
+    # vertices. The thinnest dimension is normally the depth of the panel.
+    lo = [min(p.co[k] for p in me.vertices) for k in range(3)]
+    spans = [max(p.co[k] for p in me.vertices)-lo[k] for k in range(3)]
+    axes = sorted(sorted(range(3), key=lambda k: -spans[k])[:2])
+    if ob.name.startswith(('helmet', 'glass', 'pack', 'crest')):
+        axes = (0, 2)
+    a, b = axes
+    for loop in me.loops:
+        pos = me.vertices[loop.vertex_index].co
+        x = (pos[a]-lo[a])/max(spans[a], .0001)
+        y = (pos[b]-lo[b])/max(spans[b], .0001)
+        uv[loop.index].uv = (u + (x-.5)*47/256, v + (y-.5)*47/256)
 
 
 def build(team, fbx, hold):
@@ -197,6 +247,16 @@ def build(team, fbx, hold):
         smooth(ob, .76)
         return add(ob, bone, cell)
 
+    def blend_edge(piece, other, influence):
+        # Only the fabric bridges a joint. Its hard shell keeps its shape.
+        primary = piece.vertex_groups[0]
+        secondary = piece.vertex_groups.new(name=other)
+        for v in piece.data.vertices:
+            w = max(0, min(1, influence(v.co)))
+            if w:
+                primary.add([v.index], 1-w, 'REPLACE')
+                secondary.add([v.index], w, 'REPLACE')
+
     # the body's landmarks (the rig at rest: a T-pose facing -Y, its left at +X)
     chest_f = -0.125   # the chest's front (y)
     # --- the hips: a belt of webbing with pouches, a groin plate
@@ -206,6 +266,10 @@ def build(team, fbx, hold):
     for i, x in enumerate((-0.11, 0.11, -0.145, 0.145)):
         y = -0.12 if i < 2 else 0.06
         box('beltpouch%d' % i, (0.07, 0.05, 0.08), (x, y, 1.03), 'pelvis', 'webbing', 0.012, 2)
+    shell('belt_back', 'pelvis', 'webbing', [
+        (944,0,93,139,54), (989,0,100,161,59), (1056,0,99,147,48)])
+    for sx in (-1, 1):
+        box('belt_tab', (.046,.041,.079), (sx*.082,.144,1.012), 'pelvis', 'plate', .009)
     # --- the trunk: two stomach plates, a shaped chest plate and a back plate, a chest rig of pouches, a radio, straps
     box('abs1', (0.22, 0.04, 0.07), (0, -0.112, 1.13), 'spine_01', 'armor', 0.02, 2)
     box('abs2', (0.25, 0.04, 0.075), (0, -0.135, 1.215), 'spine_02', 'armor', 0.02, 2)
@@ -235,18 +299,25 @@ def build(team, fbx, hold):
         box('strap%.2f' % x, (0.05, 0.27, 0.025), (x, 0.0, 1.535), 'spine_03', 'webbing', 0.008, 1)
     box('collar', (0.2, 0.17, 0.05), (0, 0.0, 1.535), 'spine_03', 'armor', 0.02, 2)
     # --- the pack: a bag with a lid, a rolled mat under it, an antenna
-    box('pack', (0.25, 0.12, 0.28), (0, 0.22, 1.36), 'spine_03', 'webbing', 0.03, 3)
-    box('packlid', (0.26, 0.13, 0.05), (0, 0.22, 1.51), 'spine_03', 'webbing', 0.015, 2)
+    shell('pack', 'spine_03', 'webbing', [
+        (1204,0,198,84,45), (1238,0,205,129,68), (1360,0,207,143,79),
+        (1472,0,200,131,77), (1512,0,192,107,61)])
+    box('packlid', (.234,.118,.050), (0,.204,1.489), 'spine_03', 'armor', .021, rot=(.09,0,0))
+    box('badge', (.154,.039,.158), (0,.274,1.366), 'spine_03', 'insignia', .014)
+    for sx in (-1, 1):
+        box('edging', (.031,.061,.23), (sx*.099,.247,1.366), 'spine_03', 'rubber', .012)
+        box('signal', (.016,.012,.112), (sx*.099,.278,1.41), 'spine_03', 'trim', .004)
+        box('clasp', (.04,.024,.037), (sx*.099,.277,1.297), 'spine_03', 'plate', .006)
+        box('strap_end', (.032,.062,.099), (sx*.081,.248,1.215), 'spine_03', 'webbing', .008)
     tube('packroll', 0.042, 0.27, (0, 0.23, 1.19), 'spine_03', 'plate', rot=(0, math.pi / 2, 0))
-    box('packtrim', (0.06, 0.012, 0.15), (0, 0.282, 1.36), 'spine_03', 'trim', 0.004, 1)
-    tube('antenna', 0.005, 0.4, (-0.09, 0.24, 1.68), 'spine_03', 'rubber', verts=6)
+    tube('antenna', 0.004, 0.32, (-0.09, 0.24, 1.65), 'spine_03', 'rubber', verts=6)
     # --- the head: a helmet with a brim, ear cups and a wrap visor; a face mask under it; a crest
     # Sloping brow, smoked wraparound glass and a narrow luminous line.
     shell('helmet', 'Head', 'armor', [
         (1630,0,37,86,87), (1690,0,12,119,124), (1744,0,4,123,139),
         (1795,0,16,105,117), (1832,0,20,70,81), (1840,0,21,46,56)], count=18)
     shell('brim', 'Head', 'plate', [(1734,0,-3,122,145),(1746,0,-4,126,147),(1757,0,1,120,135)], count=18)
-    shell('glass', 'Head', 'rubber', [(1654,0,-51,91,84),(1672,0,-48,113,103),
+    shell('glass', 'Head', 'glass', [(1654,0,-51,91,84),(1672,0,-48,113,103),
           (1712,0,-42,117,115),(1737,0,-39,114,110)], count=20)
     shell('visor', 'Head', 'visor', [(1704,0,-42,118,117),(1719,0,-42,118,117)], count=20)
     shell('chin', 'Head', 'armor', [(1582,0,-64,56,59),(1602,0,-72,75,68),
@@ -255,6 +326,10 @@ def build(team, fbx, hold):
         tube('earcup', .047, .034, (sx*.109,.005,1.687), 'Head', 'plate', rot=(0,math.pi/2,0))
         tube('seal', .032, .014, (sx*.126,.005,1.687), 'Head', 'rubber', rot=(0,math.pi/2,0))
         box('cheek', (.036,.096,.041), (sx*.077,-.081,1.646), 'Head','plate',.009,rot=(.38,0,-sx*.52))
+        tube('earhub', .019, .008, (sx*.134,.005,1.687), 'Head', 'trim', rot=(0,math.pi/2,0), verts=8)
+    box('nape', (.128,.040,.061), (0,.121,1.699), 'Head', 'rubber', .014)
+    for sx in (-1, 1):
+        box('reflector', (.046,.008,.013), (sx*.03,.142,1.703), 'Head', 'trim', .003)
     for z in (1.615,1.631,1.647):
         box('vent', (.068,.012,.008), (0,-.144,z), 'Head', 'rubber', .003)
     if team == 'b':
@@ -280,8 +355,9 @@ def build(team, fbx, hold):
                   (206,-sg*1482,65,99,110),(240,-sg*1472,65,96,106)], sg)
         else:
             shell('piping', upper, 'plate', [(250,-sg*1463,65,104,115),(264,-sg*1460,65,104,114)], sg)
-        shell('elbow', lower, 'joint', [(433,-sg*1441,74,53,56),(477,-sg*1441,74,62,65),
+        elbow = shell('elbow', lower, 'joint', [(433,-sg*1441,74,53,56),(477,-sg*1441,74,62,65),
               (514,-sg*1441,67,58,60)], sg)
+        blend_edge(elbow, upper, lambda p: (.501-abs(p.x))/.077)
         shell('bracer', lower, 'armor', [(503,-sg*1441,68,61,65),(535,-sg*1441,64,74,72),
               (580,-sg*1441,63,71,68),(684,-sg*1441,64,49,52),(693,-sg*1441,64,45,48)], sg)
         shell('wrist', lower, 'plate', [(662,-sg*1441,64,56,58),(682,-sg*1441,64,54,56)], sg)
@@ -289,14 +365,16 @@ def build(team, fbx, hold):
         th = J('thigh_' + s)
         an = J('foot_' + s)
         x = sg * 89
-        shell('trouser', 'thigh_'+s, 'suit', [
+        leg = shell('trouser', 'thigh_'+s, 'suit', [
             (528,x,0,59,65),(597,x,-2,67,73),(722,x+sg*6,-5,84,99),
             (821,x+sg*5,3,89,113),(912,x,16,85,119),(978,x,23,77,95)])
+        blend_edge(leg, 'pelvis', lambda p: (p.z-.86)/.182)
         shell('wrap', 'thigh_'+s, 'webbing', [(628,x,-4,76,85),(665,x,-4,80,92)])
-        shell('gaiter', 'calf_'+s, 'joint', [
+        gaiter = shell('gaiter', 'calf_'+s, 'joint', [
             (127,x,34,53,61),(220,x,32,51,65),(354,x,27,73,86),
             (401,x,22,74,84),(482,x,6,61,70),(541,x,2,59,63)])
-        box('thighplate_' + s, (0.052, 0.151, 0.2), (th.x + sg * 0.086, th.y - 0.005, 0.76), 'thigh_' + s, 'armor', 0.018, 2)
+        blend_edge(gaiter, 'thigh_'+s, lambda p: (p.z-.467)/.15)
+        box('thighplate_' + s, (0.052, 0.151, 0.2), (th.x + sg * 0.086, th.y - 0.005, 0.76), 'thigh_' + s, 'insignia', 0.018, 2)
         if s == 'r':
             box('holster', (0.06, 0.1, 0.15), (th.x - 0.09, th.y + 0.03, 0.66), 'thigh_' + s, 'webbing', 0.015, 2)
         shell('kneepad', 'calf_'+s, 'armor', [
@@ -315,7 +393,14 @@ def build(team, fbx, hold):
         for h in (0, 1):
             box('lace', (.104,.032,.016), (an.x,-.111+h*.037,.095+h*.028),
                 'foot_'+s, 'webbing', .006, rot=(.67,0,0))
-        box('sole_' + s, (0.132, 0.29, 0.03), (an.x, -0.044, 0.015), 'foot_' + s, 'rubber', 0.01, 1)
+        # The forefoot flexes at the ball. Tread sits on two separate
+        # sections so the sole no longer passes through the toe on push-off.
+        for fore, y, length in ((True,-.136,.109), (False,.012,.188)):
+            joint = ('ball_' if fore else 'foot_') + s
+            box('sole', (.132,length,.026), (an.x,y,.020), joint, 'rubber', .009, 1)
+            for offset in (-.28, .28):
+                box('tread', (.111,length*.36,.012), (an.x,y+offset*length,.006),
+                    joint, 'joint', .004, 1)
         box('toecap_' + s, (0.124, 0.092, 0.069), (an.x, -0.151, 0.051), 'ball_' + s, 'plate', 0.02, 2)
         box('bootcuff_' + s, (0.11, 0.12, 0.06), (an.x, 0.02, 0.15), 'calf_' + s, 'webbing', 0.02, 2)
 
@@ -357,7 +442,7 @@ def build(team, fbx, hold):
     from mathutils.bvhtree import BVHTree
     dg = bpy.context.evaluated_depsgraph_get()
     trees = {o.name: BVHTree.FromObject(o, dg) for o in [body] + parts}
-    on = {'packlid': 'pack', 'packroll': 'pack', 'packtrim': 'pack', 'antenna': 'pack', 'buckle': 'belt', 'chesttrim': 'chestplate',
+    on = {'packlid': 'pack', 'packroll': 'pack', 'antenna': 'pack', 'buckle': 'belt', 'chesttrim': 'chestplate',
           'radio_ant': 'radio', 'brim': 'helmet', 'crest': 'helmet', 'visor': 'helmet', 'neckguard': 'helmet', 'magflap0': 'magpouch0',
           'magflap1': 'magpouch1', 'magflap2': 'magpouch2', 'Rifle': None}
     worst = 0.0

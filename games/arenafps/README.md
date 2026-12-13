@@ -108,7 +108,7 @@ is built for Farmlands.
 
 ## How it is made (the look)
 
-- Fighters are one skinned mesh and one material (a small palette texture) on a 65 bone humanoid skeleton, moving on
+- Fighters are one skinned mesh and one material (three 256 × 256 maps for colour, surface finish and glow) on a 65 bone humanoid skeleton, moving on
   captured motion: the CC0 Universal Animation Library's walk, sprint, jumps, hits, throw and fall, turned and mirrored
   into eight directions of locomotion, a left handed grenade throw and hits from every side, with the arms solved onto a
   shouldered rifle (`tools/fetch-anims.sh`, `tools/blender/anims.py`), retargeted onto each soldier when the cart is
@@ -117,7 +117,14 @@ is built for Farmlands.
   shoots at once), one-shots for the recoil, the jump and landing, the reload (a weapon change), the bash, the throw and
   the hits by direction; the spine, chest and head turn the rifle onto the aim line, the feet are placed on stairs and
   ramps, and the dead fall as ragdolls. Animation detail falls with distance (update rate, feet, aim, fingers, shadows,
-  mesh LODs). `tests/arenafps-motion.mjs` measures it from the bones.
+  mesh LODs). Damped springs carry torso motion through changes of direction and add follow-through on landing.
+  Fabric bends across the hip, knee and elbow joints. The plates stay rigid. The forefoot and heel have separate
+  soles so the toe can flex at push-off. `tests/arenafps-motion.mjs` measures movement from the bones.
+- The Foundry has vented panels and steel frames under the covered walkways. Courtyard pairs a warmer limestone
+  pavement with shuttered houses, flowering window boxes and cypresses on the hills beyond the rooftops.
+  The Terraces have glazed galleries and amber markers around the island. Farmlands scatters grass directly
+  on its field triangles and places windbreaks beyond the field wall. This scenery shares the level's material
+  batches and leaves the movement surfaces and navigation mesh intact.
 - The four weapons are first person models with gloved hands that sway, bob, kick and drop in when drawn; arena props
   (crates, barrels, barriers, columns, planters, pipes, vents, floodlights) are merged into the level meshes per material.
   They and the soldiers' kit are modelled by the Blender scripts in `tools/blender/` (`soldier.py`, `weapons.py`,

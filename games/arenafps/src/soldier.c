@@ -122,6 +122,7 @@ typedef struct body {
   cw_node model, anim, tree, feet, look[4];
   cw_blend_id shot[NSHOT], legs, loco[2][NLOCO], idle[2], top;
   float bx, by, rate, kick, look_w, feet_w, back, lean_s, lean_f, last_vx, last_vz;
+  float roll_rate, pitch_rate, descent;
   int air_t, last_weapon, act_t, act, last_mhold, last_hit_t, last_throw_t, last_bash_t;
   bool was_alive, was_floor, lying;
   int lod, divisor, mesh_lod;
@@ -699,6 +700,8 @@ static void tick_body(int i, fighter *f, body *b, const t3_vec3 *eyes, int neyes
   if (f->alive && !b->was_alive) { /* up again: back on its feet */
     rag_end(b);
     b->still = false, b->lying = false;
+    b->roll_rate = b->pitch_rate = b->descent = b->lean_s = b->lean_f = 0;
+    b->last_vx = v.x, b->last_vz = v.z;
     cw_animtree_set_param(b->tree, "lying", 0);
     cw_node_set(b->feet, "active", cw_val_bool(true));
     for (int k = 0; k < 4; k++) cw_node_set(b->look[k], "active", cw_val_bool(true));
@@ -744,8 +747,14 @@ static void tick_body(int i, fighter *f, body *b, const t3_vec3 *eyes, int neyes
   if (f->alive && !floor && b->was_floor && v.y > 3) shot(b, SH_JUMP);
   if (f->alive && floor && !b->was_floor) {
     /* a landing after a real fall (it was in the air at least a third of a second) */
-    if (b->act >= 20) shot(b, SH_LAND);
+    if (b->act >= 20) {
+      shot(b, SH_LAND);
+      /* The clip folds the knees. Let the pack follow through at the
+       * shoulders in proportion to the speed just before touchdown. */
+      b->pitch_rate += CW_CLAMP((b->descent - 2) * .027f, 0, .27f);
+    }
   }
+  b->descent = !floor && f->alive ? fmaxf(0, -v.y) : 0;
   b->act = floor ? 0 : b->act + 1;
   b->was_floor = floor;
   cw_node t = b->tree;
@@ -765,9 +774,13 @@ static void tick_body(int i, fighter *f, body *b, const t3_vec3 *eyes, int neyes
       ws = CW_CLAMP(v3dot(accel, lt) / 13.0f, -1, 1);
       wf = CW_CLAMP(v3dot(accel, fw) / 20.0f, -1, 1);
     }
-    /* Load the outside leg quickly and settle more slowly after braking. */
-    b->lean_s += (ws - b->lean_s) * (fabsf(ws) > fabsf(b->lean_s) ? .19f : .105f);
-    b->lean_f += (wf - b->lean_f) * (fabsf(wf) > fabsf(b->lean_f) ? .16f : .09f);
+    /* Damped springs in fixed 60 Hz ticks. The torso carries momentum
+     * through a change of direction, then settles over the planted foot.
+     * Keep the overshoot inside the additive clips' weight range. */
+    b->roll_rate = .64f*b->roll_rate + .112f*(ws - b->lean_s);
+    b->pitch_rate = .68f*b->pitch_rate + .085f*(wf - b->lean_f);
+    b->lean_s = CW_CLAMP(b->lean_s + b->roll_rate, -1, 1);
+    b->lean_f = CW_CLAMP(b->lean_f + b->pitch_rate, -1, 1);
     if (adv) {
       cw_animtree_set_param(t, "lean_l", fmaxf(0, b->lean_s));
       cw_animtree_set_param(t, "lean_r", fmaxf(0, -b->lean_s));
