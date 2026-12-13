@@ -1,6 +1,6 @@
 /* arenafps (working title): split screen arena shooter for one to four
- * players, with navmesh bots. Deathmatch, team deathmatch and a co-op wave
- * mode, three arenas.
+ * players, with navmesh bots. Deathmatch, team deathmatch, co-op waves and
+ * Battle on five arenas.
  *
  *   shell (title, join, pause, settings) -> a setup panel (arena, mode, bots)
  *   -> the match -> results -> setup again.
@@ -325,6 +325,7 @@ typedef struct post {
   const char *name;
 #define POST_SEGS 20
   cw_node node, seg[POST_SEGS], flag;
+  t3_mesh *cloth; /* borrowed from the flag node for this match */
   float drawn; /* the meter the look was last set for */
 } post;
 static const char *BSIDE_NAME[2] = { "BLUE", "RED" };
@@ -2601,6 +2602,105 @@ static int battle_live(void) {
   else if (q == CW_QUALITY_LOW) n = n * 3 / 4;
   return CW_MAX(n, G.players + 1);
 }
+/* The cloth shares one print per match. Its two sides use the same markings. */
+static t3_texture *flag_texture(t3_map_slot slot) {
+  enum { W = 128, H = 80 };
+  uint8_t pixels[H][W][4];
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+    int u = abs(2*x+1-W), v = abs(2*y+1-H);
+    int edge = CW_MIN(W-u, H-v);
+    int ink = 240;
+    if (u+v < 47 && u+v > 30) ink = 52;
+    if (u+v < 14 || (v < 4 && u > 54 && u < 87)) ink = 67;
+    if (edge < 10 || x < 10) ink = 83;
+    if (edge == 5 && (x+y)%4 < 2) ink = 181;
+    if (x < 5) ink = 38;
+    uint8_t *p = pixels[y][x];
+    p[0] = p[1] = p[2] = (uint8_t)(ink - ((x^y)&1)*11);
+    if (slot == T3_NORMAL_MAP) {
+      /* Raised stitching at the edge and a shallow alternating weave. */
+      p[0] = (uint8_t)(128 + (x%2 ? 14 : -14));
+      p[1] = (uint8_t)(128 + (y%2 ? 12 : -12) + (H-v == 9 ? (y < H/2 ? -44 : 44) : 0));
+      p[2] = 253;
+    } else if (slot == T3_ROUGHNESS_MAP) {
+      p[0] = p[1] = p[2] = ink < 100 ? 184 : 225;
+    }
+    p[3] = 255;
+  }
+  t3_texture *t = t3_texture_new(W, H, &pixels[0][0][0]);
+  t->wrap_s = t->wrap_t = T3_REPEAT;
+  t->color_space = slot == T3_MAP ? T3_SRGB_COLOR_SPACE : T3_NO_COLOR_SPACE;
+  t->generate_mipmaps = true;
+  t->min_filter = T3_LINEAR_MIPMAP_LINEAR;
+  return t;
+}
+
+enum { FLAG_COLS = 17, FLAG_ROWS = 5 };
+static void flag_wave(post *p) {
+  t3_geometry *g = p->cloth->geometry;
+  t3_attribute *pos = g->attributes[T3_ATTR_POSITION], *nor = g->attributes[T3_ATTR_NORMAL];
+  float *xyz = pos->array, *normal = nor->array;
+  float phase = G.match_ticks*.075f + p->pos.x*.13f + p->pos.z*.05f;
+  float gust = .44f + .12f*sinf(phase*.37f);
+  float width = A.id == ARENA_BATTLE ? 1.86f : 1.0f;
+  float root = A.id == ARENA_BATTLE ? .063f : .044f;
+  t3_vec3 grid[FLAG_COLS][FLAG_ROWS];
+  /* Integrate a unit tangent along each yarn. The hoist stays pinned and
+   * folds shorten the projection instead of stretching the print. */
+  for (int i = 0; i < FLAG_COLS; i++) {
+    float u = (float)i/(FLAG_COLS-1);
+    float s,c, ripple = sinf(16*u-phase*1.53f);
+    cw_sincos(7.8f*u-phase, &s, &c);
+    for (int j = 0; j < FLAG_ROWS; j++) {
+      float v = (float)j/(FLAG_ROWS-1) - .5f;
+      float dz = (.21f+gust*u)*(s + .62f*v*c) + .17f*u*ripple;
+      float dy = -.20f*u + .085f*c + .15f*u*ripple;
+      t3_vec3 step = v3scale(v3norm(v3(1,dy,dz)), width/(FLAG_COLS-1));
+      grid[i][j] = i ? v3add(grid[i-1][j],step) : v3(root,.60f*width*v,0);
+    }
+  }
+  for (int i = 0; i < FLAG_COLS; i++) for (int j = 0; j < FLAG_ROWS; j++) {
+    t3_vec3 dx = v3sub(grid[CW_MIN(i+1,FLAG_COLS-1)][j],grid[CW_MAX(i-1,0)][j]);
+    t3_vec3 dy = v3sub(grid[i][CW_MIN(j+1,FLAG_ROWS-1)],grid[i][CW_MAX(j-1,0)]);
+    t3_vec3 n = v3norm(v3cross(dx,dy)), q = grid[i][j];
+    int k = 3*(i*FLAG_ROWS+j);
+    xyz[k] = q.x; xyz[k+1] = q.y; xyz[k+2] = q.z;
+    normal[k] = n.x; normal[k+1] = n.y; normal[k+2] = n.z;
+  }
+  pos->version++;
+  nor->version++;
+}
+
+static void flag_make(post *p, const tex_set *fabric) {
+  mesh_build b = {0};
+  for (int i = 0; i < FLAG_COLS; i++) for (int j = 0; j < FLAG_ROWS; j++) {
+    int k = mb_vert(&b,v3(0,0,0),v3(0,0,1),(float)i/(FLAG_COLS-1),(float)j/(FLAG_ROWS-1));
+    if (i && j) mb_quad(&b,k-FLAG_ROWS-1,k-1,k,k-FLAG_ROWS);
+  }
+  t3_geometry *g = mb_finish(&b);
+  g->attributes[T3_ATTR_POSITION]->usage = T3_DYNAMIC_DRAW;
+  g->attributes[T3_ATTR_NORMAL]->usage = T3_DYNAMIC_DRAW;
+  t3_material *m = t3_mesh_standard_material_new(0xffffff);
+  m->side = T3_DOUBLE_SIDE;
+  m->roughness = 1;
+  t3_material_set_texture(m,T3_MAP,fabric->map);
+  t3_material_set_texture(m,T3_NORMAL_MAP,fabric->normal);
+  t3_material_set_texture(m,T3_ROUGHNESS_MAP,fabric->rough);
+  m->normal_scale = (t3_vec2){.24f,.24f};
+  p->cloth = t3_mesh_new(g,m);
+  p->cloth->base.receive_shadow = true;
+  flag_wave(p);
+  /* Bound the full motion, including a gust towards the camera. */
+  g->bounding_sphere = (t3_sphere){v3(.8f,0,0),1.65f};
+  g->has_bounding_sphere = true;
+  p->flag = cw_node_new("MeshInstance3D", "Flag");
+  cw_node_add_child(p->node,p->flag);
+  cw_mesh3d_set_procedural(p->flag,p->cloth);
+  t3_release(p->cloth);
+  t3_release(m);
+  t3_release(g);
+}
+
 static void post_look(post *p) {
   float k = G.sw_no_cues ? 0 : p->meter, a = fabsf(k); /* sw cues 0: no side colours on the posts */
   const float *c = k < 0 ? BSIDE_RGB[0] : BSIDE_RGB[1];
@@ -2609,12 +2709,17 @@ static void post_look(post *p) {
   p->drawn = k;
   for (int i = 0; i < POST_SEGS; i++) if (cw_node_valid(p->seg[i])) cw_node_set(p->seg[i], "emissive", cw_val_color(r * 1.6f, g * 1.6f, b * 1.6f, 1));
   if (cw_node_valid(p->flag)) {
-    cw_node_set(p->flag, "color", cw_val_color(r * 0.6f, g * 0.6f, b * 0.6f, 1));
-    cw_node_set(p->flag, "emissive", cw_val_color(r * 1.4f, g * 1.4f, b * 1.4f, 1));
-    cw_node3d_set_position(p->flag, v3(0.5f, 1.4f + 1.6f * a, 0)); /* the flag climbs the pole as a side takes it */
+    t3_material *m = p->cloth->materials[0];
+    m->color = (t3_color){ r*r, g*g, b*b };
+    m->emissive = (t3_color){ .16f*r*r, .16f*g*g, .16f*b*b };
+    m->version++;
+    /* Farmlands has 8.5 m masts. Leave room for the lower hem to
+     * flutter above players at neutral and the top seam at full hoist. */
+    float height = A.id == ARENA_BATTLE ? 2.65f + 5.10f*a : 1.4f + 1.6f*a;
+    cw_node3d_set_position(p->flag, v3(0, height, 0));
   }
 }
-static void post_make(post *p) {
+static void post_make(post *p, const tex_set *fabric) {
   t3_vec3 hit, from = v3add(p->pos, v3(0, 0.8f, 0));
   if (arena_ray(from, v3add(from, v3(0, -3, 0)), &hit, NULL)) p->pos.y = hit.y;
   p->node = cw_node_new("Node3D", "Post");
@@ -2644,11 +2749,7 @@ static void post_make(post *p) {
   cw_node3d_set_position(pole, v3(0, 1.7f, 0));
   cw_node_add_child(p->node, pole);
   }
-  p->flag = cw_node_new("MeshInstance3D", "Flag");
-  cw_node_set(p->flag, "primitive", cw_val_enum("BOX"));
-  cw_node_set(p->flag, "size", cw_val_vec3(0.9f, 0.55f, 0.03f));
-  cw_node_set(p->flag, "roughness", cw_val_float(0.9f));
-  cw_node_add_child(p->node, p->flag);
+  flag_make(p,fabric);
   post_look(p);
 }
 /* the posts on today's arenas: a home post a side on the two spawn points farthest apart, and one capture post on the
@@ -2674,7 +2775,7 @@ static void battle_posts(void) {
       }
     }
     free(txt);
-    if (BT.nposts >= 2) { for (int i = 0; i < BT.nposts; i++) BT.posts[i].push = -1, post_make(&BT.posts[i]); return; }
+    if (BT.nposts >= 2) return;
     BT.nposts = 0;
   }
   int a = 0, b = 0;
@@ -2692,10 +2793,19 @@ static void battle_posts(void) {
   p->pos = mid, p->home = -1, p->owner = -1, p->meter = 0, p->name = "CENTRE";
   p = &BT.posts[BT.nposts++];
   p->pos = A.spawns[b], p->home = 1, p->owner = 1, p->meter = 1, p->name = "RED BASE";
-  for (int i = 0; i < BT.nposts; i++) BT.posts[i].r = POST_R, BT.posts[i].push = -1, post_make(&BT.posts[i]);
+  for (int i = 0; i < BT.nposts; i++) BT.posts[i].r = POST_R;
 }
 static void battle_begin(void) {
   battle_posts();
+  tex_set fabric = { .map = flag_texture(T3_MAP), .normal = flag_texture(T3_NORMAL_MAP),
+                     .rough = flag_texture(T3_ROUGHNESS_MAP) };
+  for (int i = 0; i < BT.nposts; i++) {
+    BT.posts[i].push = -1;
+    post_make(&BT.posts[i], &fabric);
+  }
+  t3_release(fabric.map);
+  t3_release(fabric.normal);
+  t3_release(fabric.rough);
   int live = battle_live(), pool = POOL_CHOICES[CW_CLAMP(BT.pool_setting, 0, 3)];
   const char *e = cw_test_env("ARENA_BATTLE_POOL");
   if (e && atoi(e) >= 0) pool = atoi(e);
@@ -2783,6 +2893,7 @@ static void battle_tick(void) {
   int held[2] = { 0, 0 };
   for (int pi = 0; pi < BT.nposts; pi++) {
     post *p = &BT.posts[pi];
+    flag_wave(p);
     if (p->home < 0) {
       int n[2] = { 0, 0 };
       for (int i = 0; i < G.nf; i++) {
@@ -2823,8 +2934,8 @@ static void battle_tick(void) {
           p->owner = owner, p->changes++;
         }
       }
-      post_look(p);
     }
+    post_look(p);
     if (p->owner >= 0) held[p->owner]++;
   }
   /* bleed: a point every 3 s off a side while the other holds more than half the posts, down to 0 and no further */

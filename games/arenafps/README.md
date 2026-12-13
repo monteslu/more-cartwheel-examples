@@ -136,6 +136,8 @@ is built for Farmlands.
 - Command posts: Foundry, Courtyard and Terraces have three (a home post a side, which cannot be taken, and one in the
   middle). Skyvault and Farmlands each have five authored posts. Stand in a post's ring with no enemy in it to take it: a held
   post goes neutral first, then it is yours; two soldiers take it half again as fast, three or more twice as fast.
+  Watch the flag rise and take on your team colour as the post changes hands. On Farmlands the
+  taller masts keep the cloth above the players in the ring.
 - Respawning: at a post your side holds, the one nearest the fight by default (the d-pad picks another while you are
   down); never at a capture post with an enemy in its ring or within 20 m. On Farmlands soldiers come back at the
   level's spawn points round the post.
