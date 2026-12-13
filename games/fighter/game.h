@@ -40,30 +40,41 @@ void char_shade(t3_object *scene);
 
 /* chars.c: skinned fighters (assets/models, made by tools/make-characters.mjs), posed from the simulation */
 typedef struct fighter_model fighter_model;
-bool models_preload(void); /* parse and upload the four fighters once (start-up) */
+bool models_preload(void); /* parse and upload the fighters once (start-up) */
 bool models_request(void); /* models_preload's loads started in the background, one a call (the warm-up), polled with */
 bool models_ready(void);   /* models_ready; models_preload then finds them made */
-fighter_model *model_new(int def, cw_node parent);  /* an instance of the preloaded model: no parse, no upload */
+void model_set_alternate(fighter_model *m, bool alternate);
+fighter_model *model_new(int def, cw_node parent, bool second_seat);  /* an instance of the preloaded model: no parse, no upload */
 void model_reset(fighter_model *m);
 void model_park(fighter_model *m); /* visible, out of sight under the floor (warming its draw state) */
 void model_free(fighter_model *m);
 /* pose from the sim state: alpha is the render interpolation across the tick */
-void model_pose(fighter_model *m, const ft_game *g, int who, float dt);
+void model_grip(fighter_model *a, fighter_model *b, const ft_game *g, int who);
+void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int result_tick);
 void model_set_visible(fighter_model *m, bool v);
 /* the select and result screens turn a fighter toward the camera by this many radians (0 in a fight) */
 void model_set_showcase(fighter_model *m, float turn);
+#ifdef FIGHTER_SCRIPTED
+void model_gaze(const fighter_model *m, float out[6]);
+#endif
 void model_look_at(fighter_model *m, t3_vec3 p); /* where the eyes look (world) */
 t3_vec3 model_joint(fighter_model *m, int joint); /* world position of a joint, for effects */
 float model_spring_speed(const fighter_model *m); /* summed spring tip speed (a probe for the secondary motion) */
-enum { J_HEAD, J_HAND_F, J_HAND_B, J_FOOT_F, J_CHEST, J_HIPS };
+enum { J_HEAD, J_HAND_F, J_HAND_B, J_FOOT_F, J_CHEST, J_HIPS, J_FOOT_B, J_KNEE_F };
+
+/* The low detail spectators and the contestants share the same hand rig. */
+enum { NFING = 10 };
+void hand_bind(t3_object *root, t3_object *fing[2][NFING]);
+void hand_pose(t3_object *fing[NFING], int side, float fist, float claw);
 
 /* crowd.c: spectators around the stage, cheering from the sim's events */
 enum { CROWD_MAX = 10 };
 /* each spectator has their own excitement, reached by an event after a delay that grows with their distance from it,
  * and their own way of answering it (fists up, one fist pumping, pointing, clapping; a flinch on a big hit) */
-typedef struct crowd_member { t3_gltf *g; cw_node node; t3_object *b[10], *fing[2][3]; t3_vec3 hips; float x, z, phase, thr, cheer, clap, ex, flinch, rate, was_cheer; int kind; } crowd_member;
+typedef struct crowd_member { t3_gltf *g; cw_node node; t3_object *b[8], *fing[2][NFING], *leg[2][3]; t3_vec3 hips; float x, z, facing, gaze, phase, thr, cheer, clap, ex, flinch, rate, was_cheer; int kind; } crowd_member;
 typedef struct crowd_kick { uint32_t tick; float x, amount; uint8_t type, power; } crowd_kick;
 typedef struct crowd { int n; crowd_member m[CROWD_MAX]; float excite; uint32_t seen; crowd_kick k[16]; uint32_t nk, done[CROWD_MAX]; } crowd;
+extern int32_t crowd_drift_mm; /* peak spectator ankle error in the autopilot */
 extern int32_t crowd_same_max; /* debug crowd.same: the most spectators that threw their arms up on one frame */
 extern int crowd_sync;          /* test switch: the crowd as it was (every spectator hears an event at once, alike) */
 void crowd_load(crowd *c, int stage, cw_node parent);
@@ -83,7 +94,8 @@ void stage_set_showcase(bool on); /* the rim lights become key lights on the fac
  * The camera moves in on them and their rim light takes their colour */
 extern int super_cine_who;
 extern float super_cine_w;
-extern const float FIGHTER_COL[4][3]; /* each fighter's colour (the HUD's, their shots', their super) */
+const float *fighter_accent(const ft_game *g, int seat, const float *base);
+extern const float FIGHTER_COL[FT_MAX_ROSTER][3]; /* each fighter's colour (the HUD's, their shots', their super) */
 
 /* fx.c: hit effects, all reading sim events */
 void fx_init(cw_node root);

@@ -33,30 +33,30 @@ typedef struct theme {
 
 static const theme THEMES[4] = {
   { "Back Alley", "luts/alley.cube",
-    { 0.07f, 0.05f, 0.09f }, { 0.38f, 0.55f, 0.9f }, { 0.19f, 0.12f, 0.1f }, 0.74f,
-    { 0.7f, -0.55f, 0.32f }, { 1.0f, 0.59f, 0.34f }, 1.7f,
-    { 0.36f, 0.57f, 1.f }, 0.89f, { 1.f, 0.43f, 0.22f }, 2.5f,
+    { 0.07f, 0.05f, 0.09f }, { 0.38f, 0.55f, 0.9f }, { 0.19f, 0.12f, 0.1f }, 0.57f,
+    { 0.82f, -0.85f, -0.4f }, { 1.0f, 0.77f, 0.55f }, 3.15f,
+    { 0.34f, 0.58f, 0.98f }, 0.545f, { 1.f, 0.43f, 0.18f }, 2.7f,
     { 0.32f, 0.18f, 0.15f }, 0.014f, 0.06f,
     { 1.0f, 0.54f, 0.22f }, 1.35f, 0.06f, 0.18f, 1.2f,
     { { -3.4f, 2.9f, -1.65f, { 1.0f, 0.32f, 0.095f }, 30, 7 }, { 3.6f, 2.65f, -1.8f, { 0.11f, 0.46f, 1.0f }, 27, 7 }, { 0, 3.2f, 3.5f, { 1.0f, 0.7f, 0.4f }, 12, 10 } } },
   { "Foggy Docks", "luts/docks.cube",
     { 0.04f, 0.07f, 0.1f }, { 0.3f, 0.42f, 0.58f }, { 0.07f, 0.09f, 0.1f }, 0.5f,
-    { -0.6f, -0.5f, 0.45f }, { 0.55f, 0.72f, 1.0f }, 3.0f,
-    { 0.55f, 0.65f, 0.85f }, 0.7f, { 0.4f, 0.8f, 1.0f }, 1.2f,
-    { 0.14f, 0.2f, 0.25f }, 0.02f, 0.04f,
+    { 0.84f, -0.49f, -0.38f }, { 0.52f, 0.76f, 1.0f }, 4.1f,
+    { 0.92f, 0.68f, 0.50f }, 0.58f, { 0.23f, 0.78f, 1.0f }, 2.15f,
+    { 0.09f, 0.145f, 0.19f }, 0.008f, 0.04f,
     { 0.75f, 0.9f, 1.0f }, 1.3f, 0.2f, 0.14f, 1.2f,
     { { -6, 3.0f, -2.5f, { 1.0f, 0.6f, 0.2f }, 40, 10 }, { 7, 3.0f, -2.5f, { 1.0f, 0.6f, 0.2f }, 40, 10 }, { 0, 2.0f, 4.0f, { 0.3f, 0.6f, 1.0f }, 10, 9 } } },
   { "Neon Arcade", "luts/arcade.cube",
     { 0.04f, 0.02f, 0.08f }, { 0.4f, 0.28f, 0.7f }, { 0.08f, 0.05f, 0.12f }, 0.5f,
-    { 0.5f, -0.6f, 0.4f }, { 0.65f, 0.45f, 1.0f }, 2.2f,
-    { 0.7f, 0.4f, 0.9f }, 0.5f, { 0.2f, 0.9f, 1.0f }, 1.4f,
+    { 0.5f, -0.74f, -0.39f }, { 0.96f, 0.46f, 0.78f }, 2.95f,
+    { 0.31f, 0.77f, 1.0f }, 0.69f, { 0.2f, 0.9f, 1.0f }, 2.1f,
     { 0.12f, 0.06f, 0.2f }, 0.015f, 0.05f,
     { 0.4f, 0.9f, 1.0f }, 1.4f, 0.22f, 0.18f, 1.2f,
     { { -6, 3.2f, -2.6f, { 1.0f, 0.15f, 0.6f }, 85, 11 }, { 6, 3.2f, -2.6f, { 0.1f, 0.85f, 1.0f }, 85, 11 }, /* above the far lane, not in the crowd: walking under them blew bodies out white */ { 0, 1.6f, 4.2f, { 0.7f, 0.3f, 1.0f }, 30, 9 } } },
   { "Factory Roof", "luts/factory.cube",
     { 0.14f, 0.07f, 0.05f }, { 0.7f, 0.42f, 0.3f }, { 0.2f, 0.12f, 0.08f }, 0.55f,
-    { 0.55f, -0.42f, 0.3f }, { 1.0f, 0.45f, 0.18f }, 5.0f,
-    { 0.45f, 0.5f, 0.7f }, 0.6f, { 1.0f, 0.6f, 0.3f }, 1.4f,
+    { 0.77f, -0.42f, -0.25f }, { 1.0f, 0.55f, 0.26f }, 3.8f,
+    { 0.36f, 0.56f, 0.92f }, 0.83f, { 1.0f, 0.6f, 0.3f }, 2.5f,
     { 0.38f, 0.17f, 0.1f }, 0.03f, 0.05f,
     { 1.0f, 0.6f, 0.3f }, 1.1f, 0.22f, 0.15f, 1.2f,
     { { -6, 1.2f, -3.0f, { 1.0f, 0.4f, 0.1f }, 45, 9 }, { 7, 1.4f, -3.0f, { 1.0f, 0.5f, 0.12f }, 45, 9 }, { 0, 3.0f, 3.5f, { 1.0f, 0.55f, 0.3f }, 16, 10 } } },
@@ -180,6 +180,28 @@ static cw_node acc_node[3];
 static void aim(cw_node n, const float *d) {
   float h = sqrtf(d[0] * d[0] + d[2] * d[2]);
   cw_node3d_set_rotation(n, (t3_vec3){ atan2f(d[1], h), atan2f(-d[0], -d[2]), 0 });
+}
+
+/* Re-aim the existing fill and rim while a solo fighter faces the lens.
+ * At this distance a low back light outlines the underside of the jaw. */
+void level_portrait_light(int stage, bool portrait) {
+  const theme *th = &THEMES[stage & 3];
+  cw_node fill = cw_node_get(tree_root(), "Fill");
+  cw_node rim = cw_node_get(tree_root(), "Rim");
+  if (portrait) {
+    cw_node_set(fill, "color", cw_val_color(.61f, .79f, 1, 1));
+    cw_node_set(fill, "energy", cw_val_float(1.54f));
+    aim(fill, (float[]){ -.42f, -.38f, -.9f });
+    cw_node_set(rim, "energy", cw_val_float(th->rim_e * .89f));
+    aim(rim, (float[]){ .46f, -.79f, .62f });
+  } else {
+    cw_node_set(fill, "color", cw_val_color(th->fill[0], th->fill[1], th->fill[2], 1));
+    cw_node_set(fill, "energy", cw_val_float(th->fill_e * 2.2f * (g_legacy_fill ? 1.f : 1.3f)));
+    aim(fill, (float[]){ -.74f, -.48f, -.65f });
+    cw_node_set(rim, "energy", cw_val_float(th->rim_e * 1.6f));
+    aim(rim, (float[]){ .4f, -.21f, .94f });
+  }
+  cw_node_set(rim, "color", cw_val_color(th->rim[0], th->rim[1], th->rim[2], 1));
 }
 
 /* ── the jukebox (stage 2): the model, its light, the ring at its foot and the shockwave on screen ── */
@@ -374,14 +396,7 @@ void level_build(int stage) {
   cw_node_set(sun, "color", cw_val_color(th->sun[0], th->sun[1], th->sun[2], 1));
   cw_node_set(sun, "energy", cw_val_float(th->sun_e));
   aim(sun, th->sun_dir);
-  cw_node fill = cw_node_get(tree_root(), "Fill");
-  cw_node_set(fill, "color", cw_val_color(th->fill[0], th->fill[1], th->fill[2], 1));
-  cw_node_set(fill, "energy", cw_val_float(th->fill_e * 2.2f));
-  { float d[3] = { 0.25f, -0.5f, -0.85f }; aim(fill, d); }
-  cw_node rim = cw_node_get(tree_root(), "Rim");
-  cw_node_set(rim, "color", cw_val_color(th->rim[0], th->rim[1], th->rim[2], 1));
-  cw_node_set(rim, "energy", cw_val_float(th->rim_e * 1.6f));
-  { float d[3] = { -0.3f, -0.45f, 0.85f }; aim(rim, d); }
+  level_portrait_light(stage, false);
   /* what a frame's GPU time buys (B-PT19, findings/brawler.md: measured on the 890M at 1080p, four fighters and 14 enemies): plain
      no fog grid (1.3 ms); two shadow cascades over the
      24 m the street camera sees (1 ms, shadows and shading together); ambient occlusion with half the rays (0.3 ms) */
@@ -446,6 +461,7 @@ void level_build(int stage) {
     lm_root = s, lm_want = stage & 3, lm_pending = nm > 0;
   }
   if ((stage & 3) == 0) spawn_glb(s, "models/stoops.glb", NULL, false);
+  if ((stage & 3) == 1) spawn_glb(s, "models/quay.glb", NULL, false);
   /* puddles (wet stages): glossy water blended over the street, many shapes, placed where water collects (make-world.mjs) */
   if ((stage & 3) != 2) {
     t3_gltf *pg = NULL;
@@ -467,7 +483,6 @@ void level_build(int stage) {
     float e = th->acc[i].e * (i == 2 ? 2.5f : 1.0f), y = th->acc[i].y, zz = th->acc[i].z, rg = th->acc[i].range;
     if (i == 2 && !g_legacy_fill) { /* a whole-screen light in every pixel's loop (0.5 ms): its work goes to the Fill sun, which costs one more term */
       acc_y[i] = FILL_Y, acc_z[i] = FILL_Z, acc_node[i] = (cw_node){ 0 };
-      cw_node_set(fill, "energy", cw_val_float(th->fill_e * 2.2f * 1.3f));
       continue;
     }
     acc_y[i] = y, acc_z[i] = zz;

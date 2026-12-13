@@ -35,14 +35,19 @@ static void fresh(int d0, int d1, int x0, int x1) {
 }
 
 static void test_parse(void) {
-  CHECK(R.n == 4);
+  CHECK(R.n == 5);
+  CHECK(!strcmp(R.d[4].id, "tempo"));
   CHECK(!strcmp(R.d[0].id, "bolt") && R.d[0].mv[M_5P].su == 4 && R.d[0].mv[M_5P].ac == 2 && R.d[0].mv[M_5P].rc == 8);
   CHECK(R.d[3].mo[0].charge == 1); /* Mara: charge back, forward */
   CHECK(R.d[1].mv[M_SP1].flags & FM_THROW);
   CHECK(R.d[0].mbtn[0] == B_P && R.d[0].mbtn[2] == B_K && R.d[0].mbtn[3] == B_ATTACKS); /* 236P, 214K, 236236X */
   CHECK(!strcmp(R.d[0].mv[M_SP1].name, "Fireball") && !strcmp(R.d[0].mv[M_JP].name, "Hop punch"));
   CHECK(R.d[0].mv[M_8P].lv == LV_HIGH && R.d[0].mv[M_2K].lv == LV_LOW && R.d[0].mv[M_5K].lv == LV_MID);
+  CHECK(!R.d[4].mv[M_SUPER].pspeed && !(R.d[4].mv[M_SUPER].flags & FM_PROJ));
   ft_roster bad; const char *err = NULL;
+  /* A final-hit launch needs enough active frames to reach its last beat. */
+  CHECK(ft_roster_load(&bad, "move * 5P su=4 ac=5 kd=2 hits=2 rehit=5\nfighter a sp1=236P sp2=623P sp3=214K super=236236X\n", &err) < 0 &&
+        err && strstr(err, "invalid knockdown"));
   CHECK(ft_roster_load(&bad, "fighter a hp=100\nmove a 5X su=1\n", &err) < 0 && err);
   CHECK(ft_roster_load(&bad, "fighter a sp1=206P\n", &err) < 0);
   CHECK(ft_roster_load(&bad, "fighter a sp1=236 sp2=623P sp3=214K super=236236X\n", &err) < 0); /* a special with no button */
@@ -201,6 +206,51 @@ static void test_movement(void) {
   fresh(0, 1, 0, 3000);
   tick(dpad(4, 0), NONE); tick(dpad(4, 0), NONE); tick(NONE, NONE); tick(dpad(4, 0), NONE);
   CHECK(G.f[0].state == S_DASHB);
+  /* Both sides of the screen, both directions, every fighter. The
+   * recovery still costs time, but a dash must beat holding the pad. */
+  for (int n = 0; n < R.n; n++) for (int side = -1; side <= 1; side += 2) for (int back = 0; back <= 1; back++) {
+    fresh(n, n, 0, side*3000);
+    tick(NONE, NONE); /* turn towards the opponent before the first tap */
+    int sign = back ? -side : side;
+    ft_input tap = dpad(sign > 0 ? 6 : 4, 0);
+    tick(tap, NONE); tick(NONE, NONE); tick(tap, NONE);
+    int start = G.f[0].x, peak = 0, duration = back ? 22 : 18;
+    for (int frame = 1; frame <= duration; frame++) {
+      CHECK(G.f[0].state == (back ? S_DASHB : S_DASHF));
+      tick(NONE, NONE);
+      int speed = G.f[0].vx * sign;
+      CHECK(frame <= 12 ? speed > 0 : speed == 0);
+      if (speed > peak) peak = speed;
+    }
+    CHECK(G.f[0].state == S_IDLE);
+    CHECK(peak == (back ? R.d[n].dash_back : R.d[n].dash));
+    CHECK((G.f[0].x-start)*sign == 9*peak);
+    CHECK(9*peak > duration*(back ? R.d[n].back : R.d[n].walk));
+  }
+  /* Two fastest dashes cannot exchange sides, push through a corner,
+   * or carry a retreating fighter past the edge. */
+  fresh(2, 2, -950, 950);
+  tick(dpad(6,0), dpad(4,0)); tick(NONE,NONE); tick(dpad(6,0), dpad(4,0));
+  CHECK(G.f[0].state == S_DASHF && G.f[1].state == S_DASHF);
+  for (int i = 0; i < 18; i++) {
+    tick(NONE,NONE);
+    CHECK(G.f[1].x-G.f[0].x >= 560);
+  }
+  fresh(2, 2, FT_WALL-900, FT_WALL);
+  tick(dpad(6,0),NONE); tick(NONE,NONE); tick(dpad(6,0),NONE);
+  for (int i = 0; i < 18; i++) {
+    tick(NONE,NONE);
+    CHECK(G.f[1].x == FT_WALL && G.f[0].x <= FT_WALL-560);
+  }
+  fresh(2, 2, -FT_WALL+320, 0);
+  tick(dpad(4,0),NONE); tick(NONE,NONE); tick(dpad(4,0),NONE);
+  CHECK(G.f[0].invuln == 5);
+  for (int i = 0; i < 22; i++) {
+    tick(NONE,NONE);
+    CHECK(G.f[0].x >= -FT_WALL);
+    CHECK((G.f[0].invuln > 0) == (i < 4));
+  }
+  CHECK(G.f[0].x == -FT_WALL);
   /* fast forward / back alternation walks each way and never dashes */
   fresh(0, 1, -1500, 3000);
   int dashes = 0, walks_f = 0, walks_b = 0;
@@ -390,6 +440,19 @@ static void test_parry_and_guard_break(void) {
   tick(dpad(5, B_K), btn(B_G));
   for (int i = 0; i < 12; i++) tick(NONE, btn(B_G));
   CHECK(ft_stat.guard_breaks == gb + 1 && G.f[1].state == S_HIT);
+  CHECK(G.f[1].reaction == FT_GUARD_BREAK);
+  /* The next input or the source of a projectile can change the
+   * attacker's current move before the defender recovers. */
+  for (int i = 0; i < 3; i++) {
+    const int dir[] = { 8, 5, 2 };
+    fresh(0, 0, -360, 360);
+    tick(dpad(dir[i], B_P), NONE);
+    for (int j = 0; j < 12 && G.f[1].state != S_HIT; j++) tick(NONE, NONE);
+    CHECK(G.f[1].state == S_HIT && G.f[1].reaction == i);
+    G.f[0].mv = i == LV_LOW ? M_8P : M_2P;
+    tick(NONE, NONE);
+    CHECK(G.f[1].reaction == i);
+  }
   /* the gauge drains when the guard is down */
   fresh(0, 0, -450, 450);
   G.f[1].guard = 500;
@@ -405,6 +468,92 @@ static void motion(const char *dirs, uint16_t b, ft_input other) {
     tick(dpad(*p - '0', last ? b : 0), other);
   }
 }
+/* Replay every command shown on select with the corresponding physical pad,
+ * including the second player's mirrored directions and both super buttons. */
+static void test_select_commands(void) {
+  for (int id = 0; id < R.n; id++) for (int side = 0; side < 2; side++) {
+    const ft_def *d = &R.d[id];
+    for (int k = 0; k < 4; k++) for (int kick = 0; kick < 2; kick++) {
+      uint16_t button = kick ? B_K : B_P;
+      if (!(d->mbtn[k] & button)) continue;
+      fresh(id, id, -1500, 1500);
+      tick(NONE, NONE);
+      if (k == 3) G.f[side].meter = FT_METER_MAX;
+      for (const char *m = d->motion[k]; *m; m++) {
+        if (*m < '1' || *m > '9') continue;
+        int dir = *m - '0';
+        if (side) dir = "0321654987"[dir] - '0';
+        int frames = m[1] == ']' ? 30 : 2;
+        for (int t = 0; t < frames; t++) {
+          ft_input pad = dpad(dir, !m[1] && t == frames-1 ? button : 0);
+          if (side) tick(NONE, pad); else tick(pad, NONE);
+        }
+      }
+      CHECK(G.f[side].state == S_ATTACK && G.f[side].mv == (k == 3 ? M_SUPER : M_SP1 + k));
+    }
+  }
+}
+
+/* Check the animation's contact frames through real pad inputs. Hitstop
+ * freezes the attack clock, so count new contacts rather than game ticks. */
+static void test_tempo(void) {
+  static const struct { const char *dirs; int button, slot, first, hits, spacing; } moves[] = {
+    { "236", B_K, M_SP1, 8, 1, 0 }, { "214", B_P, M_SP2, 11, 1, 0 },
+    { "214", B_K, M_SP3, 13, 2, 8 }, { "236236", B_K, M_SUPER, 9, 6, 5 }
+  };
+  for (int k = 0; k < 4; k++) {
+    fresh(4, 0, -450, 450);
+    if (moves[k].slot == M_SUPER) G.f[0].meter = FT_METER_MAX;
+    motion(moves[k].dirs, moves[k].button, NONE);
+    CHECK(G.f[0].state == S_ATTACK && G.f[0].mv == moves[k].slot);
+    if (moves[k].slot == M_SUPER) CHECK(G.f[0].meter == 0);
+    ft_box body[2];
+    CHECK(ft_hurtboxes(&G, 0, body) == 1 && body[0].y1 == (k ? R.d[4].h_crouch : R.d[4].h_stand));
+    int hits = 0;
+    for (int i = 0; i < 130 && G.f[0].state == S_ATTACK; i++) {
+      tick(NONE, NONE);
+      if (G.f[0].hit_count <= hits) continue;
+      CHECK(G.f[0].t == moves[k].first + hits * moves[k].spacing);
+      hits++;
+      bool launch = hits == moves[k].hits && moves[k].slot != M_SP2;
+      CHECK(G.f[1].state == (launch ? S_AIRHIT : S_HIT) && !G.f[1].juggle);
+    }
+    CHECK(hits == moves[k].hits && G.f[1].hp < R.d[0].hp);
+  }
+
+  /* The last rotation still sweeps a late arrival off their feet. */
+  fresh(4, 0, -2000, 2000);
+  motion("214", B_K, NONE);
+  for (int i = 0; i < 25 && G.f[0].t < 20; i++) tick(NONE, NONE);
+  G.f[1].x = G.f[0].x + 900;
+  tick(NONE, NONE);
+  CHECK(G.f[0].hit_count == 1 && G.f[1].state == S_AIRHIT);
+
+  fresh(4, 0, -450, 450);
+  uint32_t wh = ft_stat.whiffs_high;
+  motion("236", B_K, dpad(2, B_G));
+  for (int i = 0; i < 25; i++) tick(NONE, dpad(2, B_G));
+  CHECK(ft_stat.whiffs_high == wh + 1 && G.f[1].hp == R.d[0].hp);
+  for (int low = 0; low < 2; low++) {
+    fresh(4, 0, -450, 450);
+    ft_input guard = low ? dpad(2, B_G) : btn(B_G);
+    motion("214", B_P, guard);
+    for (int i = 0; i < 25; i++) tick(NONE, guard);
+    CHECK(R.d[0].hp - G.f[1].hp == R.d[4].mv[M_SP2].dmg / (low ? 8 : 1));
+  }
+
+  /* The CPU can route into all four motions at fighting distance. */
+  bool seen[FT_NMOVES] = { false };
+  for (int seed = 1; seed <= 100; seed++) for (int dist = 950; dist <= 1850; dist += 450) {
+    fresh(4, 0, 0, dist);
+    G.cpu[0] = true; G.cpu_level[0] = 2; G.rng = seed * 7919;
+    if (seed % 2) G.f[0].meter = FT_METER_MAX;
+    for (int i = 0; i < 25 && G.f[0].state != S_ATTACK; i++) tick(NONE, NONE);
+    if (G.f[0].state == S_ATTACK) seen[G.f[0].mv] = true;
+  }
+  for (int s = M_SP1; s <= M_SUPER; s++) CHECK(seen[s]);
+}
+
 static void test_specials(void) {
   fresh(0, 0, -2500, 2500);
   motion("236", B_P, NONE);
@@ -500,7 +649,15 @@ static void test_throw(void) {
   /* a defender who presses punch + kick in time breaks it */
   fresh(0, 0, -450, 450);
   G.f[1].x = G.f[0].x + 700;
+  uint32_t before = G.ev_seq;
   tick(btn(B_P | B_K), btn(B_P | B_K));
+  for (int i = 0; i < 12 && G.f[1].state != S_HIT; i++) tick(NONE, NONE);
+  int escapes = 0;
+  for (uint32_t n = before; n < G.ev_seq; n++) escapes += G.ev[n & 63].type == EV_TECH;
+  CHECK(escapes == 1 && G.f[0].state == S_HIT && G.f[1].state == S_HIT);
+  CHECK(G.f[0].pvx < 0 && G.f[1].pvx > 0);
+  CHECK(G.f[0].hp == R.d[0].hp);
+  CHECK(G.f[0].reaction == FT_THROW_ESCAPE && G.f[1].reaction == FT_THROW_ESCAPE);
   for (int i = 0; i < 90; i++) tick(NONE, NONE);
   CHECK(G.f[1].hp == R.d[0].hp);
 }
@@ -531,8 +688,8 @@ static void test_rounds_ko(void) {
 }
 
 /* a long computer-vs-computer soak: every pairing, every tick the state is sane; no soft-lock */
-static int round_len[4096], n_rounds, n_timeouts, wins_by_def[8], games_by_def[8], n_comeback;
-static int pair_w[4][4], pair_n[4][4];
+static int round_len[4096], n_rounds, n_timeouts, wins_by_def[FT_MAX_ROSTER], games_by_def[FT_MAX_ROSTER], n_comeback;
+static int pair_w[FT_MAX_ROSTER][FT_MAX_ROSTER], pair_n[FT_MAX_ROSTER][FT_MAX_ROSTER];
 static void test_soak(int matches) {
   int locked = 0, ends = 0;
   uint32_t fold = 2166136261u;
@@ -605,12 +762,12 @@ static void test_determinism(void) {
 
 int main(int argc, char **argv) {
   const char *path = argc > 1 ? argv[1] : "assets/data/moves.txt";
-  int soak = argc > 2 ? atoi(argv[2]) : 24;
   const char *err = NULL;
   char *txt = slurp(path);
   if (ft_roster_load(&R, txt, &err) < 0) { printf("moves: %s\n", err); return 2; }
+  int soak = argc > 2 ? atoi(argv[2]) : R.n * R.n;
   free(txt);
-  test_parse(); test_walk_and_facing(); test_movement(); test_slots(); test_frame_data(); test_advantage(); test_block_triangle(); test_parry_and_guard_break(); test_specials();
+  test_parse(); test_walk_and_facing(); test_movement(); test_slots(); test_frame_data(); test_advantage(); test_block_triangle(); test_parry_and_guard_break(); test_specials(); test_select_commands(); test_tempo();
   test_combo_and_scaling(); test_throw(); test_meter_super(); test_rounds_ko(); test_determinism();
   memset(&ft_stat, 0, sizeof ft_stat);
   test_soak(soak);

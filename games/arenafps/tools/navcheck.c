@@ -20,7 +20,7 @@ static struct { char name[16]; t3_vec3 p; float r; } P[MAXP];
 static int np;
 
 static void read_posts(int id) {
-  static const char *FILE_[] = { "foundry", "courtyard", "terraces", "battle" };
+  static const char *FILE_[] = { "foundry", "courtyard", "terraces", "battle", "skyvault" };
   char path[64];
   snprintf(path, sizeof path, "levels/%s.lvl", FILE_[id]);
   size_t len = 0;
@@ -32,7 +32,9 @@ static void read_posts(int id) {
     int i, home;
     char nm[16];
     float x, y, z, r;
-    if (np < MAXP && sscanf(l, "post %d %15s %f %f %f %f %d", &i, nm, &x, &y, &z, &r, &home) == 7) {
+    /* Lookouts are navigation probes only. They do not create capture rings. */
+    const char *args = !strncmp(l, "post ", 5) ? l + 5 : !strncmp(l, "probe ", 6) ? l + 6 : NULL;
+    if (args && np < MAXP && sscanf(args, "%d %15s %f %f %f %f %d", &i, nm, &x, &y, &z, &r, &home) == 7) {
       snprintf(P[np].name, sizeof P[np].name, "%s", nm);
       P[np].p = v3(x, y, z), P[np].r = r, np++;
     }
@@ -53,6 +55,7 @@ static void run(void *user) {
   (void)user;
   const char *e = getenv("NAVCHECK_ARENA");
   int id = e ? atoi(e) : 3; /* (3: the Battle map) */
+  if (id < 0 || id >= ARENAS) { fprintf(stderr, "invalid arena id\n"); exit(2); }
   cw_node root = cw_node_new("Node3D", "World");
   cw_node_add_child(cw_tree_root(cw_scene_app_tree()), root);
   arena_build(id, root);

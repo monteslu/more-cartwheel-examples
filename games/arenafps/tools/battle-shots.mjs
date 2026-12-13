@@ -21,6 +21,9 @@ const G = battle(join(GAME, 'levels'), false).ground, P = BATTLE.posts;
 const view = (x, z, tx, tz, up = 1.6, pitch = -0.04) => `${x},${G(x, z) + up},${z},${Math.atan2(-(tx - x), -(tz - z))},${pitch}`;
 const mid = (a, b, t, off = 0) => { const dx = P[b].x - P[a].x, dz = P[b].z - P[a].z, l = Math.hypot(dx, dz); return [P[a].x + dx * t - (dz / l) * off, P[a].z + dz * t + (dx / l) * off]; };
 const specs = [
+  { name: "crossroads-shutters", env: { ARENA_VIEW: view(9,-26,0,-20,1.6,.02) } },
+  { name: "crossroads-loft", env: { ARENA_VIEW: view(-1,-21,5,-19,1.6,.02) } },
+  { name: "crossroads-door", env: { ARENA_VIEW: view(4,-9,0,-20,1.6,.02) } },
   { name: 'farm-to-crossroads', env: { ARENA_VIEW: view(P[0].x + 9, P[0].z - 1, P[2].x, P[2].z) } },
   { name: 'crossroads-ring', env: { ARENA_VIEW: view(P[2].x - 10, P[2].z - 6, P[2].x, P[2].z, 1.6, -0.12) } },
   { name: 'lane-relay-crossroads', env: { ARENA_VIEW: view(...mid(1, 2, 0.35, 2), P[2].x, P[2].z) } },

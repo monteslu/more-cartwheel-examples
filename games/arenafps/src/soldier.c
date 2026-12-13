@@ -122,6 +122,7 @@ typedef struct body {
   cw_node model, anim, tree, feet, look[4];
   cw_blend_id shot[NSHOT], legs, loco[2][NLOCO], idle[2], top;
   float bx, by, rate, kick, look_w, feet_w, back, lean_s, lean_f, last_vx, last_vz;
+  float roll_rate, pitch_rate, descent;
   int air_t, last_weapon, act_t, act, last_mhold, last_hit_t, last_throw_t, last_bash_t;
   bool was_alive, was_floor, lying;
   int lod, divisor, mesh_lod;
@@ -424,7 +425,162 @@ void soldier_free(int slot) {
   b->inst = NULL, b->mat = NULL, b->made = false;
 }
 
+/* A separate instance shares the team mesh without disturbing the
+ * walking animation or ragdoll of the soldier who leaves the vehicle.
+ * Allocate only for occupied seats and reuse it for the next ride. */
+typedef struct {
+  t3_object *inst;
+  cw_node node;
+  cw_pose pose;
+  int variant;
+} crew_actor;
+static crew_actor riders[MAXH][2];
+
+static void rider_free(crew_actor *r) {
+  if(!r->inst) return;
+  cw_pose_free(&r->pose);
+#ifdef CW_RIM_LIGHT_H
+  cw_rim_light_remove_tree(r->inst);
+#endif
+  t3_release(r->inst);
+  *r=(crew_actor){0};
+}
+
+static void driver_pose(cw_pose *p,road_vehicle *t,t3_vec3 seat) {
+  /* Seated hips stay on the cushion as the driver looks into the turn.
+   * Solve in actor space (+Z forward) from the truck's +X forward. */
+  cw_pose_rotate_model(p,cw_pose_find(p,"spine_01"),cw_quat_axis_angle_det(v3(0,0,1),-.072f*t->steering));
+  cw_pose_rotate_model(p,cw_pose_find(p,"Head"),cw_quat_axis_angle_det(v3(0,1,0),.28f*t->steering));
+#ifdef ARENA_AUTOPILOT
+  t->driver_tick++;
+  t->wheel_error=0;
+#endif
+  for(int k=0;k<2;k++){
+    float side=k ? -1 : 1;
+    cw_ik2_opts o=CW_IK2_OPTS_DEFAULT;
+    o.use_pole=true;
+    o.pole=v3(side*.17f,1.05f,.56f);
+    int foot=cw_pose_find(p,k ? "foot_r" : "foot_l");
+    o.use_end_rotation=true;
+    o.end_rotation=cw_pose_model_rotation(p,foot);
+    cw_ik_two_bone(p,cw_pose_find(p,k ? "thigh_r" : "thigh_l"),
+      cw_pose_find(p,k ? "calf_r" : "calf_l"),foot,v3(side*.127f,.557f,.5f),&o);
+    t3_vec3 grip=steering_rim((k ? .24f : 2.90159265f)+t->steering*.83f);
+    t3_vec3 d=v3sub(grip,seat);
+    t3_vec3 target=v3(-d.z+side*.035f,d.y,d.x-.091f);
+    int wrist=cw_pose_find(p,k ? "hand_r" : "hand_l");
+    t3_quat grip_rot=t3_quat_multiply(cw_quat_axis_angle_det(v3(0,1,0),CW_PI),
+      cw_quat_axis_angle_det(v3(1,0,0),-CW_PI*.5f));
+    o.end_rotation=t3_quat_multiply(cw_quat_axis_angle_det(v3(0,0,1),-t->steering*.83f),grip_rot);
+    o.pole=v3(side*.49f,.84f,.01f);
+    cw_ik_two_bone(p,cw_pose_find(p,k ? "upperarm_r" : "upperarm_l"),
+      cw_pose_find(p,k ? "lowerarm_r" : "lowerarm_l"),wrist,target,&o);
+#ifdef ARENA_AUTOPILOT
+    t->wheel_error=fmaxf(t->wheel_error,v3len(v3sub(cw_pose_model_position(p,wrist),target)));
+#endif
+  }
+}
+
+static void seat_actor(crew_actor *r,int slot,road_vehicle *t,cw_node world,bool driver) {
+  if(!t){
+    if(r->inst) cw_node_set(r->node,"visible",cw_val_bool(false));
+    return;
+  }
+  int variant=B[slot].variant;
+  if(r->inst && r->variant!=variant){
+    cw_node_free(r->node);
+    rider_free(r);
+  }
+  if(!r->inst){
+    if(!model_load(variant)) return;
+    t3_object *inst=cw_gltf_instantiate(MODEL[variant].res);
+    if(!inst) return;
+    if(!cw_pose_bind(&r->pose,inst)){ t3_release(inst); return; }
+    /* The gloves close on both the rim and the rear controls. Bake the
+     * curl into this instance's rest pose once, leaving locomotion alone. */
+    static const char *const digits[]={"index","middle","ring","pinky"};
+    for(int k=0;k<2;k++) for(int finger=0;finger<4;finger++) for(int j=1;j<=3;j++){
+      char name[24];
+      snprintf(name,sizeof name,"%s_0%d_%c",digits[finger],j,k ? 'r' : 'l');
+      int b=cw_pose_find(&r->pose,name);
+      if(b>=0) r->pose.rest_rot[b]=t3_quat_multiply(r->pose.rest_rot[b],
+        cw_quat_axis_angle_det(v3(1,0,0),j==2 ? 1.39f : .97f));
+    }
+    r->inst=inst;
+#ifdef CW_RIM_LIGHT_H
+    t3_material *mat=own_material(inst);
+    cw_rim_light_desc rim=cw_rim_light_default();
+    rim.color=variant ? (t3_color){1,.28f,.18f} : (t3_color){.25f,.55f,1};
+    rim.strength=2.4f; rim.power=2.6f; rim.near=8; rim.far=26; rim.close=.12f;
+    if(mat) cw_rim_light_apply(mat,&rim);
+#endif
+    r->variant=variant;
+    r->node=cw_node_new("Node3D","TruckCrew");
+    cw_node_add_child(world,r->node);
+    cw_node3d_set_object(r->node,inst);
+    set_cast(inst,true);
+  }
+  cw_node_set(r->node,"visible",cw_val_bool(true));
+  t3_quat q=driver ? t3_quat_multiply(t->pose.q,cw_quat_axis_angle_det(v3(0,1,0),1.57079633f)) : crew_rotation(t);
+  t3_quat inv={-q.x,-q.y,-q.z,q.w};
+  t3_vec3 seat=v3(-.057f,-.044f,DRIVER_Z);
+  t3_vec3 origin=driver ? v3add(t->pose.p,t3_vec3_apply_quat(seat,t->pose.q)) : crew_position(t);
+  cw_node3d_set_position(r->node,origin);
+  cw_node3d_set_quaternion(r->node,q);
+  cw_pose *p=&r->pose;
+  pose_rest(p);
+  int gear=cw_pose_find(p,"rifle");
+  if(gear>=0) p->scl[gear]=v3(.001f,.001f,.001f);
+  cw_pose_update_model(p);
+  if(driver){
+    driver_pose(p,t,seat);
+    cw_pose_flush(p);
+    return;
+  }
+  float sway=cw_clampf(t->steering*t->car.speed*.017f,-.066f,.066f);
+  float flex=.098f+.034f*fabsf(t->steering)+.017f*cw_clampf(fabsf(t->car.speed)*.1f,0,1);
+  cw_pose_translate_model(p,cw_pose_find(p,"pelvis"),v3(sway,-flex,.014f));
+  cw_pose_rotate_model(p,cw_pose_find(p,"spine_01"),cw_quat_axis_angle_det(v3(1,0,0),.19f-.18f*t->aim_pitch));
+  cw_pose_rotate_model(p,cw_pose_find(p,"Head"),cw_quat_axis_angle_det(v3(1,0,0),-.19f-.6f*t->aim_pitch));
+#ifdef ARENA_AUTOPILOT
+  t->crew_tick++;
+  t->hand_error=0;
+#endif
+  t3_vec3 forward=look_dir(t->aim_yaw,t->aim_pitch);
+  t3_vec3 left=v3norm(v3cross(v3(0,1,0),forward));
+  for(int k=0;k<2;k++){
+    float side=k ? -1 : 1;
+    cw_ik2_opts o=CW_IK2_OPTS_DEFAULT;
+    o.use_pole=true;
+    o.pole=v3(side*.26f,.43f,.54f);
+    int foot=cw_pose_find(p,k ? "foot_r" : "foot_l");
+    o.use_end_rotation=true;
+    o.end_rotation=cw_pose_model_rotation(p,foot);
+    cw_ik_two_bone(p,cw_pose_find(p,k ? "thigh_r" : "thigh_l"),
+      cw_pose_find(p,k ? "calf_r" : "calf_l"),foot,v3(side*.19f,ANKLE,.04f+side*.082f),&o);
+    t3_vec3 hand=v3add(pod_origin(t),v3add(v3scale(forward,-.265f),v3scale(left,side*.19f)));
+    t3_vec3 target=t3_vec3_apply_quat(v3sub(hand,origin),inv);
+    o.use_end_rotation=false;
+    o.pole=v3(side*.55f,.82f,-.1f);
+    int wrist=cw_pose_find(p,k ? "hand_r" : "hand_l");
+    cw_ik_two_bone(p,cw_pose_find(p,k ? "upperarm_r" : "upperarm_l"),
+      cw_pose_find(p,k ? "lowerarm_r" : "lowerarm_l"),wrist,target,&o);
+#ifdef ARENA_AUTOPILOT
+    t->hand_error=fmaxf(t->hand_error,v3len(v3sub(cw_pose_model_position(p,wrist),target)));
+#endif
+  }
+  cw_pose_flush(p);
+}
+
+void soldier_crew(int h,int slot,road_vehicle *t,cw_node world) {
+  bool driver=t && t->driver==slot;
+  bool rear=t && (t->gunner==slot || (driver && t->cpu));
+  seat_actor(&riders[h][0],slot,driver ? t : NULL,world,true);
+  seat_actor(&riders[h][1],slot,rear ? t : NULL,world,false);
+}
+
 void soldier_free_all(void) {
+  for(int h=0;h<MAXH;h++) for(int k=0;k<2;k++) rider_free(&riders[h][k]);
   for (int i = 0; i < MAXF + CROWD_MAX; i++) soldier_free(i);
   crowd_n = 0;
   rag_live = 0;
@@ -699,6 +855,8 @@ static void tick_body(int i, fighter *f, body *b, const t3_vec3 *eyes, int neyes
   if (f->alive && !b->was_alive) { /* up again: back on its feet */
     rag_end(b);
     b->still = false, b->lying = false;
+    b->roll_rate = b->pitch_rate = b->descent = b->lean_s = b->lean_f = 0;
+    b->last_vx = v.x, b->last_vz = v.z;
     cw_animtree_set_param(b->tree, "lying", 0);
     cw_node_set(b->feet, "active", cw_val_bool(true));
     for (int k = 0; k < 4; k++) cw_node_set(b->look[k], "active", cw_val_bool(true));
@@ -744,8 +902,14 @@ static void tick_body(int i, fighter *f, body *b, const t3_vec3 *eyes, int neyes
   if (f->alive && !floor && b->was_floor && v.y > 3) shot(b, SH_JUMP);
   if (f->alive && floor && !b->was_floor) {
     /* a landing after a real fall (it was in the air at least a third of a second) */
-    if (b->act >= 20) shot(b, SH_LAND);
+    if (b->act >= 20) {
+      shot(b, SH_LAND);
+      /* The clip folds the knees. Let the pack follow through at the
+       * shoulders in proportion to the speed just before touchdown. */
+      b->pitch_rate += CW_CLAMP((b->descent - 2) * .027f, 0, .27f);
+    }
   }
+  b->descent = !floor && f->alive ? fmaxf(0, -v.y) : 0;
   b->act = floor ? 0 : b->act + 1;
   b->was_floor = floor;
   cw_node t = b->tree;
@@ -765,9 +929,13 @@ static void tick_body(int i, fighter *f, body *b, const t3_vec3 *eyes, int neyes
       ws = CW_CLAMP(v3dot(accel, lt) / 13.0f, -1, 1);
       wf = CW_CLAMP(v3dot(accel, fw) / 20.0f, -1, 1);
     }
-    /* Load the outside leg quickly and settle more slowly after braking. */
-    b->lean_s += (ws - b->lean_s) * (fabsf(ws) > fabsf(b->lean_s) ? .19f : .105f);
-    b->lean_f += (wf - b->lean_f) * (fabsf(wf) > fabsf(b->lean_f) ? .16f : .09f);
+    /* Damped springs in fixed 60 Hz ticks. The torso carries momentum
+     * through a change of direction, then settles over the planted foot.
+     * Keep the overshoot inside the additive clips' weight range. */
+    b->roll_rate = .64f*b->roll_rate + .112f*(ws - b->lean_s);
+    b->pitch_rate = .68f*b->pitch_rate + .085f*(wf - b->lean_f);
+    b->lean_s = CW_CLAMP(b->lean_s + b->roll_rate, -1, 1);
+    b->lean_f = CW_CLAMP(b->lean_f + b->pitch_rate, -1, 1);
     if (adv) {
       cw_animtree_set_param(t, "lean_l", fmaxf(0, b->lean_s));
       cw_animtree_set_param(t, "lean_r", fmaxf(0, -b->lean_s));
@@ -839,7 +1007,7 @@ void soldier_tick(fighter *fs, int nf, const t3_vec3 *eyes, int neyes, bool own_
   memcpy(SOLDIER_ST.us, us, sizeof us);
   crowded = nf > 16;
   double t0 = sol_now();
-  if (rag_live > 0) cw_world3d_step(A.world, TICK_DT); /* only the ragdolls move in the level's world */
+  if (rag_live > 0 && !A.truck_step) cw_world3d_step(A.world, TICK_DT);
   double t1 = sol_now();
   for (int i = 0; i < nf; i++)
     if (fs[i].active && B[i].made && B[i].inst) tick_body(i, &fs[i], &B[i], eyes, neyes, own_hidden);

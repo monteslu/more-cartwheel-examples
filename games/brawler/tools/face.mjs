@@ -268,7 +268,7 @@ export function buildHead(m, M, BI, o = {}) {
   for (const sd of ['L', 'R']) {
     const e = E[sd];
     m.ellipsoid(o.glowEyes ? 'glow' : 'eye', e.c, re, re, re, { axis: e.Fe, U: e.Xe, V: e.Ye, steps: 10, n: 18, bone: BI.Head,
-      uvFn: (p) => { const q = sub(p, e.c); return [0.5 + dot(q, e.Xe) / (2.1 * re), 0.5 - dot(q, e.Ye) / (2.1 * re)]; } });
+      uvFn: (p) => { const q = sub(p, e.c); return [0.5 + dot(q, e.Xe) / (2.1 * re), 0.5 + (o.gazeLift ?? 0) - dot(q, e.Ye) / (2.1 * re)]; } });
     const lid = (e0, dir, list, bone, tg) => { // rings at elevation e0 + dir*de (radius in re), as arcs over the eye's front
       const ring = ([de, r]) => { const el = e0 + dir * de; return { c: e.c, U: e.Xe, V: add(mul(e.Fe, Math.cos(el)), mul(e.Ye, Math.sin(el))), ru: r * re, rv: r * re }; };
       const uv = (p) => projUV(p);
@@ -280,7 +280,7 @@ export function buildHead(m, M, BI, o = {}) {
   }
 
   // teeth: upper on the head, lower on the jaw; the mouth interior and the tongue
-  const zf = Sm[2] - 0.09 * R; // behind the closed lips
+  const zf = Sm[2] - (0.09 + (o.mouthInset ?? 0) * .68) * R; // behind the closed lips
   for (const [row, bone, dy, hh] of [[0, BI.Head, 1, 0.1], [1, BI.Jaw, -1, 0.085]]) {
     const n = 8;
     for (let i = 0; i < n; i++) {
@@ -289,26 +289,44 @@ export function buildHead(m, M, BI, o = {}) {
       m.ellipsoid('teeth', [x, Sm[1] + dy * (h * 0.5 - 0.012 * R), z], wdt * 0.5, h * 0.5, 0.032 * R, { bone, steps: 3, n: 8, e: 3.2 });
     }
   }
-  const mc = [0, Sm[1] - 0.02 * R, Sm[2] - 0.2 * R];
+  // Tuck the tongue and inner lining behind the teeth. Otherwise they
+  // can break through the groove between lower lip and chin.
+  const inset = o.mouthInset ?? 0;
+  const mc = [0, Sm[1] - 0.02 * R, Sm[2] - (0.2 + inset) * R];
   m.ellipsoid('mouth', mc, 0.3 * R, 0.24 * R, 0.2 * R, { steps: 6, n: 14, flip: true, weights: (k, P) => { const t = ss(Sm[1] + 0.03 * R, Sm[1] - 0.05 * R, P[1]); return [[BI.Head, 1 - t], [BI.Jaw, t]]; } });
-  m.ellipsoid('mouth', [0, Sm[1] - 0.085 * R, Sm[2] - 0.15 * R], 0.17 * R, 0.05 * R, 0.15 * R, { steps: 5, n: 12, bone: BI.Jaw });
+  m.ellipsoid('mouth', [0, Sm[1] - 0.085 * R, Sm[2] - (0.15 + inset) * R], 0.17 * R, 0.05 * R, 0.15 * R, { steps: 5, n: 12, bone: BI.Jaw });
 
   // ears: a cupped plate with a rim (helix) and a lobe, tilted back and standing off the head
   for (const sx of [1, -1]) {
     const t0 = -0.1, aE = sx > 0 ? -PI / 2 - 0.12 : PI / 2 + 0.12;
     const S = point(aE, t0).P, out = [sx, 0, 0], tb = 0.22, up = [0, Math.cos(tb), -Math.sin(tb)], back = [0, -Math.sin(tb), -Math.cos(tb)];
-    const ang = 0.32 * F.earOut, O = norm(add(mul(out, Math.cos(ang)), mul(back, -Math.sin(ang) * 0.4))), Bk = norm(cross(O, up)), Bb = dot(Bk, back) < 0 ? mul(Bk, -1) : Bk;
-    const sz = F.ear * (1 + 0.15 * F.cauli), ry = 0.29 * HY * sz, rz = 0.19 * R * sz;
+    const ang = (o.hero ? .65 : .32) * F.earOut, O = norm(add(mul(out, Math.cos(ang)), mul(back, -Math.sin(ang) * 0.4))), Bk = norm(cross(O, up)), Bb = dot(Bk, back) < 0 ? mul(Bk, -1) : Bk;
+    const sz = F.ear * (1 + 0.15 * F.cauli), ry = (o.hero ? .248 : .29) * HY * sz, rz = 0.19 * R * sz;
     const cen = add(add(S, mul(O, 0.02 * R)), mul(Bb, 0.07 * R));
     const lumpy = (a) => 1 + 0.12 * F.cauli * Math.sin(a * 5 + sx) * Math.sin(a * 3);
-    m.ellipsoid('face', cen, 0.07 * R * (1 + F.cauli), ry, rz, { axis: up, U: O, V: Bb, steps: 7, n: 14, bone: BI.Head, mod: lumpy, uvFn: projUV });
-    const rim = [], rr = [];
-    for (let i = 0; i <= 10; i++) {
-      const ph = lerp(-0.35, 3.75, i / 10); // from the front top, over the top, down the back
-      rim.push(add(add(add(cen, mul(up, Math.cos(ph) * ry * 0.93)), mul(Bb, Math.sin(ph) * rz * 0.93)), mul(O, 0.05 * R + 0.012 * R * F.cauli)));
-      rr.push((0.03 + 0.015 * F.cauli) * R * (i < 2 ? 0.6 + 0.2 * i : 1));
+    if (o.hero) {
+      // Fold the outer rim back into a recessed concha. Taper toward
+      // the lobe and roll the inner ridge into the upper bowl.
+      const bowl = [[.08,-.05],[.73,-.033],[1,.03],[.94,.084],[.75,.073],
+        [.62,.042],[.49,.066],[.36,.046],[.22,.028],[.025,.023]];
+      m.loft('face', bowl.map(([r,depth])=>({
+        c:add(cen,mul(O,depth*R)), U:up, V:Bb, ru:r*ry, rv:r*rz,
+        shape(p,a) {
+          const taper = .21*Math.cos(a)-.08;
+          const delta = mul(Bb,rz*r*Math.sin(a)*taper);
+          for (let j=0;j<3;j++) p[j]+=delta[j];
+        }
+      })), { n:16, bone:BI.Head, uvFn:projUV });
+    } else {
+      m.ellipsoid('face', cen, 0.07 * R * (1 + F.cauli), ry, rz, { axis: up, U: O, V: Bb, steps: 7, n: 14, bone: BI.Head, mod: lumpy, uvFn: projUV });
+      const rim = [], rr = [];
+      for (let i = 0; i <= 10; i++) {
+        const ph = lerp(-0.35, 3.75, i / 10); // from the front top, over the top, down the back
+        rim.push(add(add(add(cen, mul(up, Math.cos(ph) * ry * 0.93)), mul(Bb, Math.sin(ph) * rz * 0.93)), mul(O, 0.05 * R + 0.012 * R * F.cauli)));
+        rr.push((0.03 + 0.015 * F.cauli) * R * (i < 2 ? 0.6 + 0.2 * i : 1));
+      }
+      tube(m, 'face', rim, rr, { bone: BI.Head, n: 8, uvFn: projUV });
     }
-    tube(m, 'face', rim, rr, { bone: BI.Head, n: 8, uvFn: projUV });
     m.ellipsoid('face', add(add(cen, mul(up, -ry * 0.92)), mul(Bb, 0.01 * R)), 0.04 * R, 0.07 * R * sz, 0.06 * R * sz, { axis: up, U: O, V: Bb, steps: 5, n: 10, bone: BI.Head, uvFn: projUV });
     m.ellipsoid('face', add(add(cen, mul(up, -0.05 * HY)), mul(Bb, -rz * 0.85)), 0.035 * R, 0.05 * R, 0.035 * R, { axis: up, U: O, V: Bb, steps: 4, n: 8, bone: BI.Head, uvFn: projUV }); // tragus
   }
@@ -510,6 +528,18 @@ export function paintFace(M, P, N = 512) {
       }
       if (P.hairline) { const hy = 0.44 + 0.07 * G1(ax - 0.42, 0.16), hd = fm * ss(hy - 0.06, hy + 0.01, yn); const hz = hash2(Math.floor(mu * 1500), Math.floor(mv * 1500), seed + 19); if (hz < hd * 1.1) { mix(c, P.hair, 0.8); h += 0.2; } mix(c, [skin[0] * 0.7, skin[1] * 0.68, skin[2] * 0.7], hd * 0.4); }
       if (P.scalp) { const sc = ss(0.38, 0.5, yn - 0.06 * Math.cos(aRel)) * (1 - fm * ss(0.5, 0.4, yn)) + ss(-0.3, 0.1, -front) * ss(-0.35, -0.2, yn) * ss(-1, 0.4, front); const sz = hash2(Math.floor(mu * 1500), Math.floor(mv * 1500), seed + 17); mix(c, [skin[0] * 0.6, skin[1] * 0.6, skin[2] * 0.66], clamp(sc) * P.scalp * 0.5); if (sz > 1 - 0.4 * clamp(sc) * P.scalp) mix(c, P.hair, 0.5); }
+      if (P.hero) {
+        // Model a soft turn below the cheekbone and occlusion along the jaw.
+        const plane = fm * G2(ax - .56, yn + .18, .23, .14);
+        const jaw = ss(-.61, -.96, yn) * ss(.84, .27, front);
+        const cheek = fm * G2(ax - .65, yn + .36, .19, .17);
+        mulc(c, 1 + .088*plane - .08*cheek - .23*jaw);
+        ao -= .32*jaw;
+        ro -= .11*plane;
+        const concha = G2(Math.abs(aRel)-PI/2-.17,yn+.126,.082,.136);
+        mulc(c,1-.32*concha);
+        ao -= .38*concha;
+      }
       const ii = i;
       t.a[0][ii] = clamp(c[0]); t.a[1][ii] = clamp(c[1]); t.a[2][ii] = clamp(c[2]);
       t.height[ii] = h; t.rough[ii] = clamp(ro, 0.25, 0.9); t.ao[ii] = clamp(ao, 0.3, 1); t.metal[ii] = 0;
@@ -519,14 +549,14 @@ export function paintFace(M, P, N = 512) {
 }
 
 /** an eyeball: sclera, a fibrous iris with a dark limbal ring, the pupil (front at uv 0.5, 0.5; 1 = the ball's edge seen from the front) */
-export function paintEye(iris, N = 128, seed = 3, glow = false) {
+export function paintEye(iris, N = 128, seed = 3, glow = false, hero = false) {
   const t = new Tex(N, N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const u = (x + 0.5) / N - 0.5, v = (y + 0.5) / N - 0.5, r = Math.hypot(u, v) * 2.1, a = Math.atan2(v, u), i = y * N + x;
     let c = [0.66, 0.62, 0.58], h = 0, ro = 0.2;
     const vein = Math.pow(1 - Math.abs(2 * vn(a * 9, r * 6, seed) - 1), 14) * ss(0.6, 0.95, r);
     c = [lerp(c[0], 0.78, vein * 0.6 + 0.2 * ss(0.7, 1.0, r)), lerp(c[1], 0.48, vein * 0.6 + 0.15 * ss(0.7, 1.0, r)), lerp(c[2], 0.46, vein * 0.6 + 0.15 * ss(0.7, 1.0, r))];
-    const IR = 0.54, PR = 0.2;
+    const IR = hero ? .45 : .54, PR = hero ? .20 : .2;
     if (r < IR + 0.03) {
       const fib = vn(a * 40 / PI, r * 3, seed + 1), k = ss(IR + 0.03, IR - 0.02, r);
       const ic = [iris[0] * (0.5 + 0.45 * fib), iris[1] * (0.5 + 0.45 * fib), iris[2] * (0.5 + 0.45 * fib)];
@@ -536,6 +566,12 @@ export function paintEye(iris, N = 128, seed = 3, glow = false) {
       if (r < PR + 0.015) { const pk = ss(PR + 0.015, PR - 0.01, r); c = c.map((x) => lerp(x, 0.012, pk)); }
     }
     const lidS = lerp(0.5, 1, ss(-0.26, 0.04, v)) * lerp(0.72, 1, ss(0.9, 0.5, Math.abs(u) * 2.1)); // the upper lid's shadow on the ball, the corners sunk: an eye sits in its socket
+    // A soft window reflection survives the mip used by the roster camera.
+    if (hero) {
+      const glint = G2(u + .085, v + .064, .057, .044);
+      const bounce = G2(u - .058, v - .117, .097, .046);
+      for (let k = 0; k < 3; k++) c[k] = lerp(c[k] + .23*bounce, 1.22, glint);
+    }
     t.a[0][i] = clamp(c[0] * lidS); t.a[1][i] = clamp(c[1] * lidS); t.a[2][i] = clamp(c[2] * lidS); t.height[i] = h; t.rough[i] = ro; t.ao[i] = lerp(0.6, 1, ss(-0.26, 0.04, v));
   }
   if (glow) { const e = t.emissive(); for (let i = 0; i < N * N; i++) { e[0][i] = t.a[0][i]; e[1][i] = t.a[1][i]; e[2][i] = t.a[2][i]; } }

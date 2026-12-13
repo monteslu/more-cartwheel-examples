@@ -86,7 +86,7 @@ floors are made).
 ![fighter: Vex lands a kick on Bolt on the rooftop stage](docs/screenshots/fighter.jpg)
 
 A one-on-one fighting game: 2D rules, 3D look. Two players, or one against
-the computer. Four fighters, three stages, special moves on stick motions,
+the computer. Five fighters, three stages, special moves on stick motions,
 parries, throws, and a training mode that shows hitboxes and frame data.
 Punch with the west face button, kick with the south, block with the east; the
 stick picks a high, mid or

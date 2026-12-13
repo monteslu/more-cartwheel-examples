@@ -28,26 +28,26 @@
       "game.phase": 1,
       "game.round": 1,
       "sim.hp": [
-        401,
-        673
+        400,
+        396
       ],
       "sim.wins": [
         0,
         0
       ],
       "sim.stats": [
-        17,
-        4,
-        0,
-        0,
+        21,
         3,
-        0
+        0,
+        0,
+        0,
+        1
       ],
-      "fx.hits": 17,
-      "fx.blocks": 4,
-      "sim.hash": 522953156,
+      "fx.hits": 21,
+      "fx.blocks": 3,
+      "sim.hash": 2342875643,
       "cam.offset": [
-        549,
+        611,
         0,
         0
       ]
@@ -62,7 +62,7 @@
       "vsGl": 0.25,
       "note": "the same dual cart on romdev and Chromium against native WebGPU; GL vs WebGPU within 25 percent of pixels (particles, dust, shockwave)"
     },
-    "note": "Fighter: two computer fighters (Bolt and Vex, rooftop) play from the intro with the punch / kick / block controls (the computer blocks with the block button, guards low against lows, parries now and then). The rules are integer only (sim.c), so the named state must match exactly on every host; the expects pin this run. The control is one frame short. Repinned 2026-10-30 for the computer that reads habits and Vex at 950 life: 900 frames went from hp [541,590], stats [19,0,0,0,3,0] to hp [401,673], stats [17,4,0,0,3,0]. tests/gatereplay.mjs predicted these numbers from the rules alone before this gate ran; with Vex back at 1130 the replay shows the scripted gates' old hashes, so their re-pins are her life and nothing else."
+    "note": "Fighter: two computer fighters (Bolt and Vex, rooftop) play from the intro with the punch / kick / block controls (the computer blocks with the block button, guards low against lows, parries now and then). The rules are integer only (sim.c), so the named state must match exactly on every host; the expects pin this run. The control is one frame short. The 12-tick dash now reaches roster speed. The independent rules replay predicts hp [400,396], stats [21,3,0,0,0,1] and hash 2342875643. Native and cart agree across 611 impact frames with zero camera displacement."
   },
   {
     "name": "fighter-p1-moves",
@@ -470,10 +470,12 @@
       "game.phase",
       "game.round",
       "sim.hash",
+      "crowd.drift_mm",
       "crowd.same",
       "fx.hits"
     ],
     "expect": {
+      "crowd.drift_mm": 0,
       "crowd.same": 2
     },
     "controlEnv": {
@@ -519,6 +521,6 @@
   {
     "name": "fighter-quality",
     "script": "tests/fighter-quality.mjs",
-    "note": "a program for everything drawn at every quality on both backends, through a spread warm-up as a player gets it: every stage, all four fighters, the select and result screens, training, from the title by real input. A scene not reached fails. Control: a state the scene draws out of the table must be reported and skip draws"
+    "note": "a program for everything drawn at every quality on both backends, through a spread warm-up as a player gets it: every stage, all five fighters, the select and result screens, training, from the title by real input. A scene not reached fails. Control: a state the scene draws out of the table must be reported and skip draws"
   }
 ]

@@ -139,7 +139,7 @@ static struct game {
   int kill_streak[MAXH];
   cw_aim_state aim[MAXH];
   /* actions */
-  cw_action mv_l, mv_r, mv_f, mv_b, lk_l, lk_r, lk_u, lk_d, fire, jump, w_next, w_prev, sprint, grenade, melee, call, ui_start, ui_back, ui_pause;
+  cw_action mv_l, mv_r, mv_f, mv_b, lk_l, lk_r, lk_u, lk_d, fire, jump, w_next, w_prev, sprint, grenade, melee, call, vehicle, ui_start, ui_back, ui_pause;
   /* nav cost */
   int path_requests, path_done;
   int path_links, link_jumps;  /* link waypoints in the paths bots took; jumps bots made up ledges */
@@ -187,7 +187,12 @@ static fighter *F(int i) { return &G.f[i]; }
 static bool battle(void) { return G.mode == MODE_BATTLE; }
 static bool hm_driving(const fighter *f);
 static int present_players(void); /* co-op: the people holding the arena (below) */
-static bool is_bot(const fighter *f) { return (AUTO && !hm_driving(f)) || f->human < 0; }
+static bool is_bot(const fighter *f) {
+#ifdef ARENA_AUTOPILOT
+  if(f->human>=0 && (A.test_pads & (1u<<f->human))) return false;
+#endif
+  return (AUTO && !hm_driving(f)) || f->human < 0;
+}
 
 /* bot difficulty (setup row "bots"): skill scale, reaction before the first shot at a newly seen enemy (ticks, plus up to
  * react_span more for the least skilled), turn rate (rad/s = turn + turn_skill * skill) and the damage a bot's hit does to a
@@ -266,6 +271,15 @@ static t3_vec3 eye_pos(const fighter *f) { return v3add(f->mv.position, v3(0, EY
 static bool chase_view(t3_vec3 *eye, t3_vec3 *target) {
   const char *v = getenv("ARENA_CHASE");
   if (!v && keyart_chase[0]) v = keyart_chase;
+  /* A repeatable world-space shot for level reviews independent of bot motion. */
+  if (v && !strncmp(v, "at,", 3)) {
+    t3_vec3 a, b;
+    if (sscanf(v+3, "%f,%f,%f,%f,%f,%f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) != 6 ||
+        !(v3len(v3sub(a, b)) > .01f)) return false;
+    *eye = a;
+    *target = b;
+    return true;
+  }
   int i;
   float fw, rt, up, lh;
   if (!v || sscanf(v, "%d,%f,%f,%f,%f", &i, &fw, &rt, &up, &lh) != 5 ||
@@ -719,7 +733,7 @@ static t3_vec3 spread_dir(const fighter *f, float spread, float ay, float ap) {
 }
 
 /* one hitscan ray from the muzzle; rail pierces fighters */
-static void trace(fighter *f, int self_i, t3_vec3 o, t3_vec3 d, const weapon *w, bool pierce) {
+static void trace(fighter *f, int self_i, t3_vec3 o, t3_vec3 d, const weapon *w, bool pierce, int crew) {
   const float RANGE = 120;
   t3_vec3 wp, wn;
   float tw = RANGE;
@@ -731,7 +745,7 @@ static void trace(fighter *f, int self_i, t3_vec3 o, t3_vec3 d, const weapon *w,
   bool heads[MAXF];
   for (int i = 0; i < G.nf; i++) {
     fighter *o2 = F(i);
-    if (i == self_i || !o2->active || !o2->alive) continue;
+    if (i == self_i || i == crew || !o2->active || !o2->alive) continue;
     bool head = false;
     float t = ray_fighter(o2, o, d, tw, &head);
     if (t < 0) continue;
@@ -751,7 +765,7 @@ static void trace(fighter *f, int self_i, t3_vec3 o, t3_vec3 d, const weapon *w,
     t3_vec3 hp = v3add(o, v3scale(d, ts[k]));
     if (!enemies(f, v)) { if (!pierce) { best = ts[k]; hit_world = false; } continue; }
     fx_spark(hp, v3scale(d, -1), 1);
-    damage(v, f, w->damage, d, w->knock, f->weapon, heads[k]);
+    damage(v, f, w->damage, d, w->knock, (int)(w-W), heads[k]);
     if (!pierce) { best = ts[k]; hit_world = false; }
   }
   t3_vec3 end = v3add(o, v3scale(d, pierce ? tw : best));
@@ -1035,7 +1049,7 @@ static void do_fire(fighter *f, int idx) {
     bullet_assist(f, idx, &ay, &ap);
     for (int k = 0; k < w->pellets; k++) {
       t3_vec3 d = spread_dir(f, w->spread, ay, ap);
-      trace(f, idx, k == 0 ? muzzle : muzzle, d, w, w->kind == 2);
+      trace(f, idx, muzzle, d, w, w->kind == 2, -1);
     }
     fx_play(f->weapon == 0 ? SND_RIFLE : f->weapon == 1 ? SND_SCATTER : SND_RAIL, e, 0.8f, 0.97f + cw_rng_float(&G.rng) * 0.06f);
     /* a person's own casing leaves the gun's port, low on the right of the view: from the eye's muzzle point it filled the screen */
@@ -1981,10 +1995,13 @@ static void cmd_ptest(int argc, const char **argv, cw_reply *r) {
 
 /* ── humans ────────────────────────────────────────────────────────── */
 
+#include "driving.inc"
+
 static void human_tick(fighter *f, int idx) {
   int h = f->human;
   cw_vec2 mv = cw_input_vector(h, G.mv_l, G.mv_r, G.mv_f, G.mv_b, CW_DEADZONE_SCALED_RADIAL, 0.18f);
   cw_vec2 lk = cw_input_vector(h, G.lk_l, G.lk_r, G.lk_u, G.lk_d, CW_DEADZONE_RADIAL, 0);
+  if(A.ntrucks && road_input(f,idx,mv,lk)) return;
   bool drive = hm_driving(f), b_fire = false, b_jump = false, b_sprint = false, b_next = false;
   if (drive) { /* the autopilot's scripted human: the pad state it decided (what tools/playtest-human.mjs presses on romdev) */
     static bool was_next;
@@ -2091,7 +2108,7 @@ static void item_tick(void) {
     }
     for (int j = 0; j < G.nf; j++) {
       fighter *f = F(j);
-      if (!f->active || !f->alive) continue;
+      if (!f->active || !f->alive || driving(f)) continue;
       float dx = f->mv.position.x - it->pos.x, dz = f->mv.position.z - it->pos.z, dy = f->mv.position.y - (it->pos.y - 0.5f);
       if (dx * dx + dz * dz > 1.4f * 1.4f || dy < -0.6f || dy > 2.2f) continue;
       bool take = false;
@@ -2189,6 +2206,7 @@ static void power_nodes(void) { /* a dark plinth with a glowing ring, and the po
   cw_node_set(PW.gem, "visible", cw_val_bool(false));
   cw_node_add_child(PW.node, PW.gem);
   PW.light = cw_node_new("OmniLight3D", "PowerLight");
+  cw_node_set(PW.light, "fog_energy", cw_val_float(0));
   cw_node_set(PW.light, "energy", cw_val_float(0));
   cw_node_set(PW.light, "range", cw_val_float(7));
   cw_node3d_set_position(PW.light, v3(0, 1.4f, 0));
@@ -2221,7 +2239,7 @@ static void power_tick(void) {
   } else {
     for (int j = 0; j < G.nf; j++) {
       fighter *f = F(j);
-      if (!f->active || !f->alive) continue;
+      if (!f->active || !f->alive || driving(f)) continue;
       t3_vec3 d = v3sub(f->mv.position, PW.pos);
       if (d.x * d.x + d.z * d.z > 1.3f * 1.3f || d.y < -0.6f || d.y > 2.2f) continue;
       f->power = PW.kind, f->power_t = POW_HOLD;
@@ -2410,6 +2428,7 @@ static void build_world_end(int arena_id) {
       cw_node_add_child(p->node, p->trail);
     }
     p->light = cw_node_new("OmniLight3D", "RocketLight");
+    cw_node_set(p->light, "fog_energy", cw_val_float(0));
     cw_node_set(p->light, "color", cw_val_color(1, 0.55f, 0.2f, 1));
     cw_node_set(p->light, "energy", cw_val_float(0));
     cw_node_set(p->light, "range", cw_val_float(9));
@@ -2497,6 +2516,7 @@ static void setup_fighters(void) {
     f->goal = v3(0, -1000, 0);
     make_body(G.mode == MODE_DM ? i : G.mode == MODE_BATTLE ? (f->team ^ 1) : f->team, f);
     f->light = cw_node_new("OmniLight3D", "Muzzle");
+    cw_node_set(f->light, "fog_energy", cw_val_float(0));
     cw_node_set(f->light, "color", cw_val_color(1, 0.75f, 0.4f, 1));
     cw_node_set(f->light, "energy", cw_val_float(0));
     cw_node_set(f->light, "range", cw_val_float(11));
@@ -2531,6 +2551,7 @@ static void spawn_wave(void) {
     f->goal = v3(0, -1000, 0);
     make_body(1, f);
     f->light = cw_node_new("OmniLight3D", "Muzzle");
+    cw_node_set(f->light, "fog_energy", cw_val_float(0));
     cw_node_set(f->light, "color", cw_val_color(1, 0.75f, 0.4f, 1));
     cw_node_set(f->light, "energy", cw_val_float(0));
     cw_node_set(f->light, "range", cw_val_float(11));
@@ -2635,9 +2656,9 @@ static void post_make(post *p) {
 static void battle_posts(void) {
   memset(BT.posts, 0, sizeof BT.posts);
   BT.nposts = 0;
-  if (A.id == ARENA_BATTLE) { /* the battle map: its "post <i> <name> x y z radius home" lines (home -1: a capture post) */
+  if (A.id == ARENA_BATTLE || A.id == ARENA_SKYVAULT) { /* authored posts: its "post <i> <name> x y z radius home" lines (home -1: a capture post) */
     size_t len;
-    char *txt = cw_asset_load("levels/battle.lvl", &len);
+    char *txt = cw_asset_load(A.id == ARENA_SKYVAULT ? "levels/skyvault.lvl" : "levels/battle.lvl", &len);
     for (char *ln = txt, *e; ln && ln < txt + len; ln = e + 1) {
       e = memchr(ln, '\n', (size_t)(txt + len - ln));
       if (!e) e = txt + len;
@@ -3028,6 +3049,10 @@ static void begin_match(void) {
 
 static void end_match(int winner) {
   rumble_stop_all();
+  for(int i=0;i<A.ntrucks;i++){
+    road_vehicle *t=&A.trucks[i];
+    if(t->motor.id) cw_voice_stop(t->motor,.25f),t->motor=(cw_voice){0};
+  }
   G.state = ST_OVER;
   G.winner = winner;
   G.over_ticks = 0;
@@ -3362,6 +3387,7 @@ static void battle_script(void) { /* ARENA_BATTLE_AT: commands on match ticks */
 }
 
 static void sync_nodes(void) {
+  if (A.id == ARENA_SKYVAULT) arena_cable_motion(G.ticks);
 #ifdef ARENA_AUTOPILOT
   { /* the bench crowd: the players stand at a spawn point each, looking at the middle of the others */
     static int crowd = -1;
@@ -3418,11 +3444,15 @@ static void sync_nodes(void) {
     if (ne) chase_view(&eyes[0], &target);
 #endif
     PROF_AT(7); soldier_tick(G.f, G.nf, eyes, ne, G.views < 2);
+    for(int h=0;h<MAXH;h++){
+      road_vehicle *ride=h<G.players ? driving(SF(h)) : NULL;
+      soldier_crew(h,SEAT[h],ride,G.world);
+    }
     PROF_AT(8); crowd_tick(G.world, eyes, ne); PROF_AT(9); /* the background battle (the Battle mode; off otherwise) */
   }
   if (G.views < 2 && G.nf > 0) { /* no view hook with one view: this player's own gun, not own body */
     if (cw_node_valid(SF(0)->body)) cw_node_set(SF(0)->body, "visible", cw_val_bool(false));
-    cw_node_set(G.vm[0], "visible", cw_val_bool(SF(0)->alive));
+    cw_node_set(G.vm[0], "visible", cw_val_bool(SF(0)->alive && !driving(SF(0))));
   }
   for (int h = 0; h < G.players; h++) {
     fighter *f = SF(h);
@@ -3490,6 +3520,11 @@ static void sync_nodes(void) {
         if (gap > tk_stats[2]) tk_stats[2] = gap;
       }
       last_yaw[h] = yaw;
+    }
+    road_vehicle *truck=driving(f);
+    if(truck && f->alive){
+      if(truck->gunner==SEAT[h]) e=pod_eye(truck),yaw=truck->aim_yaw,pitch=truck->aim_pitch;
+      else road_camera(truck,&e,&yaw,&pitch);
     }
     KC.eye[h] = e, KC.yaw_now[h] = yaw, KC.pitch_now[h] = pitch;
     t3_vec3 d = look_dir(yaw, pitch);
@@ -3583,7 +3618,7 @@ static void sync_nodes(void) {
   }
   views_mode();
   if (G.views >= 2 && !view_hook_on()) /* each gun is drawn only by its own camera (vm_layer): shown while its player lives */
-    for (int h = 0; h < MAXH; h++) cw_node_set(G.vm[h], "visible", cw_val_bool(h < G.players && SF(h)->alive));
+    for (int h = 0; h < MAXH; h++) cw_node_set(G.vm[h], "visible", cw_val_bool(h < G.players && SF(h)->alive && !driving(SF(h))));
 #ifdef ARENA_AUTOPILOT
   if (getenv("ARENA_TOPDOWN")) { /* ARENA_TOPDOWN: view 1 looks straight down on the arena (layout checks) */
     cw_node3d_set_position(G.cam[0], v3(0, 62, 0.01f));
@@ -3676,12 +3711,12 @@ static void set_obj_visible(cw_node n, bool v) {
  * against its camera hidden */
 static void view_hook(int view, void *u) {
   (void)u;
-  for (int h = 0; h < G.players; h++) set_obj_visible(G.vm[h], h == view && SF(h)->alive);
+  for (int h = 0; h < G.players; h++) set_obj_visible(G.vm[h], h == view && SF(h)->alive && !driving(SF(h)));
   for (int i = 0; i < G.nf; i++) {
     fighter *f = F(i);
     bool show = (view < 0 || view >= MAXH || i != SEAT[view]) && (f->alive || f->dead_ticks <= 100);
     if (show && view >= 0 && view < MAXH && body_near(view, i)) show = false;
-    if (cw_node_valid(f->body)) set_obj_visible(f->body, show);
+    if (cw_node_valid(f->body)) set_obj_visible(f->body, show && !driving(f));
   }
 }
 
@@ -3695,7 +3730,7 @@ static void game_step(void);
 /* a person at the pad: any action held this tick (the sticks are actions too) */
 enum { AWAY_TICKS = 60 * 20 };
 static void seats_touched(void) {
-  const cw_action a[] = { G.mv_l, G.mv_r, G.mv_f, G.mv_b, G.lk_l, G.lk_r, G.lk_u, G.lk_d, G.fire, G.jump, G.w_next, G.w_prev, G.sprint, G.ui_start };
+  const cw_action a[] = { G.mv_l, G.mv_r, G.mv_f, G.mv_b, G.lk_l, G.lk_r, G.lk_u, G.lk_d, G.fire, G.jump, G.w_next, G.w_prev, G.sprint, G.vehicle, G.ui_start };
   for (int h = 0; h < MAXH; h++)
     for (size_t k = 0; k < sizeof a / sizeof a[0]; k++) if (cw_action_pressed(h, a[k])) { G.last_in[h] = G.steps; break; }
   if (HM.drive) G.last_in[0] = G.steps;
@@ -3937,6 +3972,8 @@ static void game_step(void) {
       else fx_play(SND_STEP, f->mv.position, f->sprint ? 0.9f : 0.65f, pitch);
     }
   }
+  A.truck_step=trucks_active();
+  if(A.truck_step) road_tick();
   PROF_AT(2); proj_tick();
   gren_tick();
   item_tick();
@@ -3993,6 +4030,28 @@ static void ptext(const char *s, int player, float x, float y, float size, cw_co
   cw_prompt_text(G.font, s, player, cw_v2(px, y), size, c, align);
 }
 
+/* HUD panels are measured in each player's view. The angled cut stays
+ * small enough to clear the label even at the largest text setting. */
+static void hud_panel(float x, float y, float w, float h, float cut, float alpha) {
+  cw_vec2 v[] = {{x,y},{x+w,y},{x+w,y+h-cut},{x+w-cut,y+h},{x,y+h}};
+  cw_r2d_polygon(v,5,cw_rgba(.025f,.057f,.092f,alpha));
+}
+static void hud_type(const char *s, float x, float y, float size, cw_color c) {
+  cw_r2d_text(G.font,s,cw_v2(x,y),&(cw_text_style){.size=size,.color=c,.own_backdrop=true});
+}
+static cw_text_metrics hud_label(const char *s, float edge, float y, float size, float u, cw_color c, bool centered) {
+  cw_text_metrics box = measure(s,size,0);
+  float pad = .42f*u;
+  box.width += 2*pad;
+  box.height += .12f*u;
+  float x = centered ? edge-box.width*.5f : edge;
+  hud_panel(x,y,box.width,box.height,.26f*u,.76f);
+  if (!centered) cw_r2d_rect(cw_rect_make(x,y,.105f*u,box.height),c);
+  hud_type(s,x+pad,y+.06f*u,size,c);
+  box.height += .075f*u;
+  return box;
+}
+
 /* ── Battle's HUD ─────────────────────────────────────────────────────────────────────────────────────────────────────
  * Top left, both sides in their colours, own side first: reinforcements left and soldiers alive, or at 0 "LAST STAND:
  * n left" with a pip a soldier; an arrow by a side that is bleeding. Top centre under the time: the posts, each a
@@ -4014,20 +4073,39 @@ static int battle_objective(int s, t3_vec3 from, const char **what) {
   if (best < 0) for (int i = 0; i < BT.nposts; i++) if (BT.posts[i].home < 0 && BT.posts[i].owner == s) best = i, *what = "HOLD";
   return best;
 }
-static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_left, float *top_mid) {
+static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_left, float *top_mid, float *top_right) {
   if (G.sw_no_cues) return; /* sw cues 0 (the newcomer gate's control): no pools, posts or marker */
   int me = f->team & 1;
   char s[64];
+  float sz = body(u * .68f);
+  bool compact = measure("BLUE  REINF 200   ALIVE 16",sz,0).width + 4.7f*u > r.w*.5f;
+  /* In a tall half-screen the teams can stay on separate lines.
+   * A short quadrant can fit both on one line instead. */
+  bool paired = compact && r.w > r.h;
+  float clock_end = *top_right, teams_y = *top_left;
   for (int k = 0; k < 2; k++) { /* the two sides */
     int side = k ? !me : me;
-    float sz = body(u * (k ? 0.95f : 1.1f));
     if (BT.pool[side] > 0 || BT.sw_reference) snprintf(s, sizeof s, "%s  REINF %d   ALIVE %d", BSIDE_NAME[side], BT.pool[side], BT.alive[side]);
     else snprintf(s, sizeof s, "%s  LAST STAND: %d left", BSIDE_NAME[side], BT.alive[side]);
-    cw_text_metrics tm = text(s, r.x + u, *top_left, sz, bside(side, 1), CW_ALIGN_LEFT, 0);
-    float x = r.x + u + tm.width + u * 0.5f, cy = *top_left + tm.height * 0.5f;
-    if (BT.pool[side] == 0 && !BT.sw_reference) /* a pip a soldier left */
-      for (int i = 0; i < CW_MIN(BT.alive[side], 16); i++) cw_r2d_circle(cw_v2(x + u * 0.55f * (float)i + u * 0.2f, cy), u * 0.2f, 12, bside(side, 0.95f));
-    else { /* bleeding: the enemy holds more than half the posts */
+    cw_color ink = side ? cw_rgba(1,.52f,.43f,1) : cw_rgba(.46f,.83f,1,1);
+    if (paired) {
+      if (BT.pool[side] > 0 || BT.sw_reference) snprintf(s,sizeof s,"%d RES  %d UP",BT.pool[side],BT.alive[side]);
+      else snprintf(s,sizeof s,"LAST STAND %d",BT.alive[side]);
+    } else if (compact) {
+      if (BT.pool[side] > 0 || BT.sw_reference) snprintf(s,sizeof s,"%s  %d RES  %d ALIVE",BSIDE_NAME[side],BT.pool[side],BT.alive[side]);
+      else snprintf(s,sizeof s,"%s  LAST STAND %d",BSIDE_NAME[side],BT.alive[side]);
+    }
+    float start = r.x+u+(paired && k ? r.w*.5f-u*.7f : 0);
+    cw_text_metrics tm = hud_label(s,start,teams_y,sz,u,ink,false);
+    float x = start + tm.width + u * .12f, cy = teams_y + tm.height * .5f;
+    if (BT.pool[side] == 0 && !BT.sw_reference) { /* a pip a soldier left */
+      float room = (paired && !k ? r.x+r.w*.5f : r.x+r.w-.35f*u)-x;
+      float step = fminf(.55f*u,room/CW_MAX(1,BT.alive[side]));
+      if (step >= .26f*u) {
+        for (int i=0; i<BT.alive[side]; i++)
+          cw_r2d_circle(cw_v2(x+step*(i+.5f),cy),step*.36f,12,bside(side,.95f));
+      }
+    } else { /* bleeding: the enemy holds more than half the posts */
       int held = 0;
       for (int i = 0; i < BT.nposts; i++) held += BT.posts[i].owner == !side;
       if (held * 2 > BT.nposts && BT.pool[side] > 0) {
@@ -4036,10 +4114,24 @@ static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_l
         cw_r2d_polygon(p, 3, cw_rgba(1, 0.85f, 0.3f, 0.95f));
       }
     }
-    *top_left += tm.height;
+    *top_left = teams_y + tm.height;
+    if (!paired) teams_y = *top_left;
+    *top_right = fmaxf(*top_right,x);
   }
   /* the posts, under the time */
-  float ps = u * 0.9f, gap = u * 0.45f, w = (float)BT.nposts * ps + (float)(BT.nposts - 1) * gap, x0 = r.x + r.w * 0.5f - w * 0.5f, y0 = *top_mid + u * 0.15f;
+  float ps = u * .59f, gap = u * .24f, w = (float)BT.nposts * ps + (float)(BT.nposts - 1) * gap, x0 = r.x + r.w * 0.5f - w * 0.5f, y0 = *top_mid + u * 0.15f;
+  if (compact) {
+    float space = fmaxf(u,r.x+r.w-u-clock_end);
+    if (space < w && !paired) {
+      /* Keep room for the clock at 200% in two-player portrait views. */
+      ps = u*.47f; gap = u*.12f;
+      w = BT.nposts*ps + (BT.nposts-1)*gap;
+    }
+    x0 = r.x+r.w-u-w;
+    *top_right = r.x+r.w;
+    y0 = (r.y+.5f*u+*top_mid-ps)*.5f;
+  }
+  hud_panel(x0-.2f*u,y0-.12f*u,w+.4f*u,ps+.24f*u,.1f*u,.69f);
   for (int i = 0; i < BT.nposts; i++) {
     const post *p = &BT.posts[i];
     float x = x0 + (float)i * (ps + gap), a = fabsf(p->meter);
@@ -4048,7 +4140,7 @@ static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_l
     cw_r2d_rect(cw_rect_make(x, y0 + ps * (1 - a), ps, ps * a), c);
     cw_r2d_rect_lines(cw_rect_make(x, y0, ps, ps), CW_MAX(1.5f, u * 0.08f), p->owner >= 0 ? bside(p->owner, 1) : cw_rgba(1, 1, 1, 0.9f));
   }
-  *top_mid = y0 + ps + u * 0.2f;
+  *top_mid = fmaxf(*top_mid,y0 + ps + u * .2f);
   if (G.sw_no_cues || !f->alive) return;
   /* the objective marker */
   const char *what = "";
@@ -4062,24 +4154,46 @@ static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_l
       sx = yaw > 0 ? r.x + u * 2.2f : r.x + r.w - u * 2.2f, sy = r.y + r.h * 0.45f;
     }
     bool inside = d < p->r;
-    float m = u * 0.55f;
+    float m = u * .38f;
     cw_color c = p->owner >= 0 ? bside(p->owner, 0.9f) : cw_rgba(1, 1, 1, 0.9f);
     cw_vec2 dm[4] = { { sx, sy - m }, { sx + m, sy }, { sx, sy + m }, { sx - m, sy } };
     cw_r2d_polygon(dm, 4, c);
     if (inside && p->push != me) snprintf(s, sizeof s, "%s %s: clear the ring", what, p->name);
     else if (inside) snprintf(s, sizeof s, "%s %s %d%%", what, p->name, (int)(fabsf(p->meter) * 100));
     else snprintf(s, sizeof s, "%s %s  %d m", what, p->name, (int)(d + 0.5f));
-    float ts = body(u * 0.8f), tw = measure(s, ts, 0).width;
-    float tx = CW_CLAMP(sx - tw * 0.5f, r.x + u * 0.3f, r.x + r.w - tw - u * 0.3f);
-    text(s, tx, sy + m * 1.3f, ts, cw_rgba(1, 1, 1, 0.92f), CW_ALIGN_LEFT, 0);
-    { /* the call: send your squad and the next one there */
-      float y2 = sy + m * 1.3f + measure(s, ts, 0).height;
-      if (BT.call_t[me] == 0 && G.call >= 0) ptext("{call} send squads", h, tx, y2, ts * 0.9f, cw_rgba(1, 1, 1, 0.85f), CW_ALIGN_LEFT, 0);
-      else if (BT.call_t[me] > 0 && BT.call_post[me] == oi) {
-        snprintf(s, sizeof s, "squads coming  %d s", (BT.call_t[me] + 59) / 60);
-        text(s, tx, y2, ts * 0.9f, cw_rgba(0.75f, 1, 0.8f, 0.9f), CW_ALIGN_LEFT, 0);
-      }
+    /* Keep the marker anchored to the post, with the label above
+     * the action. Measure the second line too, including its pad glyph. */
+    float ts = body(u*.64f), pad = .37f*u;
+    cw_text_metrics title = measure(s,ts,0);
+    bool call = BT.call_t[me] == 0 && G.call >= 0;
+    bool coming = BT.call_t[me] > 0 && BT.call_post[me] == oi;
+    const char *prompt = "{call} send squads";
+    char eta[40];
+    snprintf(eta,sizeof eta,"squads coming  %d s",(BT.call_t[me]+59)/60);
+    cw_vec2 sub = {0,0};
+    if (call) sub = cw_prompt_text_size(G.font,prompt,h,ts);
+    else if (coming) {
+      cw_text_metrics arrival = measure(eta,ts,0);
+      sub = cw_v2(arrival.width,arrival.height);
     }
+    float ceiling = fmaxf(*top_left,*top_mid)+.16f*u;
+    float available = r.y+r.h*.435f-ceiling;
+    /* With large type, alternate the prompt and the objective in
+     * one measured space instead of hiding the center of the view. */
+    bool page = sub.y > 0 && title.height+sub.y+.26f*u > available;
+    bool subpage = page && G.match_ticks%300 >= 190;
+    float w = fmaxf(title.width,sub.x)+2*pad;
+    float ht = (page ? fmaxf(title.height,sub.y) : title.height+sub.y)+.26f*u;
+    float tx = CW_CLAMP(sx-w*.5f,r.x+pad,r.x+r.w-w-pad);
+    float ty = CW_CLAMP(sy-ht-u*1.65f,ceiling,fmaxf(ceiling,r.y+r.h*.39f-ht));
+    float line = CW_CLAMP(sx,tx+pad,tx+w-pad);
+    if (sy-m > ty+ht) cw_r2d_line(cw_v2(line,ty+ht),cw_v2(sx,sy-m),fmaxf(1,u*.047f),c);
+    hud_panel(tx,ty,w,ht,.23f*u,.76f);
+    cw_r2d_rect(cw_rect_make(tx,ty,w,.065f*u),c);
+    if (!subpage) hud_type(s,tx+pad,ty+.13f*u,ts,cw_rgba(1,1,1,1));
+    float y2 = ty+.13f*u+(page ? 0 : title.height);
+    if (call && (!page || subpage)) ptext(prompt,h,tx+pad,y2,ts,cw_rgba(.78f,.9f,1,1),CW_ALIGN_LEFT,0);
+    else if (coming && (!page || subpage)) hud_type(eta,tx+pad,y2,ts,cw_rgba(.68f,1,.84f,1));
   }
   /* the reveal: where the hidden last few of the other side were at the last ping, a pulse that swells and fades */
   if (BT.ping_side == !me && BT.ping_t < 150) {
@@ -4160,7 +4274,18 @@ static void hud_view(int h) {
     cw_r2d_rect(cw_rect_make(r.x, r.y, u * 0.5f, r.h), c);
     cw_r2d_rect(cw_rect_make(r.x + r.w - u * 0.5f, r.y, u * 0.5f, r.h), c);
   }
-  if (f->alive) {
+  road_vehicle *ride=driving(f);
+  bool gunner=ride && ride->gunner==SEAT[h];
+  if (f->alive && gunner) {
+    float radius=u*(.48f+.024f*ride->pulse_wait);
+    cw_color cyan=cw_rgba(.32f,1,1,.97f);
+    cw_r2d_rect(cw_rect_make(cx-2,cy-2,4,4),cyan);
+    for(int i=-1;i<=1;i+=2){
+      cw_r2d_line(cw_v2(cx+i*radius,cy),cw_v2(cx+i*(radius+.54f*u),cy),2,cyan);
+      cw_r2d_line(cw_v2(cx,cy+i*radius),cw_v2(cx,cy+i*(radius+.54f*u)),2,cyan);
+    }
+  }
+  if (f->alive && !ride) {
     /* crosshair, a gap that opens with the weapon's spread, a hit marker in red */
     float gap = u * (0.35f + (f->weapon == 1 ? 1.2f : 0.25f) + f->kick * 20 + (f->weapon == 0 ? f->recoil_p * 40 : 0)), len = u * 0.7f, th = CW_MAX(2.0f, u * 0.12f);
     cw_color cc = cw_rgba(1, 1, 1, 0.9f);
@@ -4169,6 +4294,9 @@ static void hud_view(int h) {
     cw_r2d_rect(cw_rect_make(cx - th / 2, cy - gap - len, th, len), cc);
     cw_r2d_rect(cw_rect_make(cx - th / 2, cy + gap, th, len), cc);
     cw_r2d_rect(cw_rect_make(cx - th / 2, cy - th / 2, th, th), cw_rgba(1, 1, 1, 1));
+  }
+  if (f->alive && (!ride || gunner || ride->cpu)) {
+    float th = CW_MAX(2.0f, u * 0.12f);
     if (G.hit_marker[h] > 0.05f) {
       float a = G.hit_marker[h], d = u * 0.9f;
       cw_color hc = cw_rgba(1, 0.2f, 0.15f, a);
@@ -4204,64 +4332,104 @@ static void hud_view(int h) {
     float ky = cy + u * 2.6f, ksz = body(u * 1.2f);
     kill_bottom = ky + text(ks, r.x, ky, ksz, cw_rgba(1, 0.85f, 0.2f, a), CW_ALIGN_CENTER, r.w).height;
   }
-  /* health and armour bars, bottom left */
-  float bw = r.w * 0.28f, bh = u * 0.7f, bx = r.x + u, by = r.y + r.h - u * 3.2f, bottom = r.y + r.h;
-  cw_r2d_rect(cw_rect_make(bx, by, bw, bh), cw_rgba(0, 0, 0, 0.55f));
-  float hpk = cw_clampf((float)f->hp / 100.0f, 0, 1);
-  cw_r2d_rect(cw_rect_make(bx, by, bw * hpk, bh), f->hp > 30 ? cw_rgba(0.25f, 0.85f, 0.35f, 0.95f) : cw_rgba(0.95f, 0.25f, 0.2f, 0.95f));
-  cw_r2d_rect(cw_rect_make(bx, by + bh * 1.4f, bw, bh * 0.6f), cw_rgba(0, 0, 0, 0.55f));
-  cw_r2d_rect(cw_rect_make(bx, by + bh * 1.4f, bw * cw_clampf((float)f->armor / 100.0f, 0, 1), bh * 0.6f), cw_rgba(0.3f, 0.6f, 1, 0.95f));
+  /* Anchor the numbers to the corners and leave the middle open.
+   * The bar shrinks first when larger type needs more of the view. */
   char s[48];
-  float big = u * 1.8f, block_top = by; /* block_top: the bottom rows' top, what the lines above them stay over */
-  snprintf(s, sizeof s, "%d", f->hp > 0 ? f->hp : 0);
-  float ny = fminf(by - u * 0.45f, bottom - u * 0.4f - measure(s, big, 0).height); /* a larger text size grows it up, not off the view */
-  text(s, bx + bw + u * 0.4f, ny, big, cw_rgba(1, 1, 1, 1), CW_ALIGN_LEFT, 0);
-  block_top = fminf(block_top, ny);
-  /* weapon and ammo, bottom right */
-  /* the name over a big ammo count: two short lines, so neither meets the health number in a half-width view */
-  snprintf(s, sizeof s, "%d", f->ammo[f->weapon]);
-  float ay = fminf(bottom - u * 3.4f, bottom - u * 1.1f - measure(s, big, 0).height); /* over the weapon pips */
-  text(s, r.x, ay, big, cw_rgba(1, 0.9f, 0.6f, 1), CW_ALIGN_RIGHT, r.w - u);
-  float wsz = body(u * 0.85f), wy = fminf(bottom - u * 4.8f, ay - measure(W[f->weapon].name, wsz, 0).height * 0.92f);
-  text(W[f->weapon].name, r.x, wy, wsz, cw_rgba(1, 0.9f, 0.6f, 0.85f), CW_ALIGN_RIGHT, r.w - u);
-  block_top = fminf(block_top, wy);
-  /* weapon pips */
-  for (int k = 0; k < NWEAP; k++) {
-    bool have = f->have >> k & 1;
-    cw_color c = k == f->weapon ? cw_rgba(1, 0.85f, 0.3f, 1) : have ? cw_rgba(1, 1, 1, 0.6f) : cw_rgba(1, 1, 1, 0.15f);
-    cw_r2d_rect(cw_rect_make(r.x + r.w - u * (1 + 1.3f * (float)(NWEAP - k)), r.y + r.h - u * 0.9f, u * 1.0f, u * 0.25f), c);
+  float bottom = r.y+r.h, pad = .46f*u, left = r.x+u, right = r.x+r.w-u;
+  bool narrow = r.w < 30*u;
+  float big = u*(narrow ? 1.24f : 1.54f), wsz = body((narrow ? .55f : .69f)*u);
+  float unit = narrow ? .62f*u : u;
+  if (narrow) pad = .31f*u;
+  /* Reserve three digits so changes through 100 and 10 never move
+   * the bars, icons or labels under a player's peripheral vision. */
+  cw_text_metrics digits = measure("100",big,0);
+  float nh = digits.height;
+  cw_text_metrics item_name = measure(W[f->weapon].name,wsz,0);
+  float name_h = item_name.height;
+  float base = bottom-.58f*u;
+  float row = (narrow ? nh+.81f*u : fmaxf(nh,name_h+.85f*u))+.42f*u;
+  float block_top = base-row;
+  snprintf(s,sizeof s,"%d",CW_MAX(0,f->hp));
+  float number = digits.width;
+  float bw = fminf(r.w*.158f,r.w*.45f-number-3*pad-1.04f*u);
+  bw = fmaxf(bw,1.5f*u);
+  float mid = base-row*.5f, bar = left+pad*2+1.04f*u+number;
+  cw_color mint = f->hp > 30 ? cw_rgba(.33f,1,.79f,1) : cw_rgba(1,.32f,.26f,1);
+  float number_x = left+pad+1.04f*u, bar_y = mid;
+  if (narrow) {
+    mid -= .41f*u;
+    bar = left+pad;
+    bw = number+1.04f*u;
+    bar_y = base-.5f*u;
   }
-  /* grenades: one olive ball each, left of the weapon pips */
-  for (int k = 0; k < 4; k++) {
-    cw_vec2 gc = cw_v2(r.x + r.w - u * (1 + 1.3f * (float)NWEAP) - u * (0.55f + 0.75f * (float)k), r.y + r.h - u * 0.78f);
-    if (k < f->grenades) cw_r2d_circle(gc, u * 0.27f, 14, cw_rgba(0.62f, 0.72f, 0.42f, 0.95f));
-    else cw_r2d_circle_lines(gc, u * 0.27f, CW_MAX(1.5f, u * 0.06f), 14, cw_rgba(1, 1, 1, k < 2 ? 0.3f : 0.12f));
+  hud_panel(left,block_top,bar+bw+pad-left,row,.4f*u,.78f);
+  cw_r2d_rect(cw_rect_make(left+pad,mid-.115f*u,.8f*u,.23f*u),mint);
+  cw_r2d_rect(cw_rect_make(left+pad+.285f*u,mid-.4f*u,.23f*u,.8f*u),mint);
+  hud_type(s,number_x,mid-nh*.5f,big,cw_rgba(1,1,1,1));
+  for (int band=0; band<2; band++) {
+    float y = bar_y + (band ? .12f : -.39f)*u, bh = u*(band ? .19f : .4f);
+    float amount = cw_clampf((band ? f->armor : f->hp)*.01f,0,1);
+    cw_r2d_rect(cw_rect_make(bar,y,bw,bh),cw_rgba(.86f,.94f,1,.22f));
+    if (amount > 0) cw_r2d_rect(cw_rect_make(bar,y,bw*amount,bh),band ? cw_rgba(.36f,.69f,1,1) : mint);
+    for (int j=1; j<4; j++)
+      cw_r2d_rect(cw_rect_make(bar+bw*j*.25f,y,.065f*u,bh),cw_rgba(.025f,.057f,.092f,.92f));
+  }
+  if(ride){
+    snprintf(s,sizeof s,"%s%s %d km/h",gunner ? "PULSE   " : ride->cpu ? "CPU   " : ride->gunner>=0 ? "CREW   " : "",ride->car.speed<-.5f ? "R" : "D",(int)(fabsf(ride->car.speed)*3.6f+.5f));
+    hud_label(s,right-measure(s,wsz,0).width-2*pad,mid-.5f*name_h,wsz,u,mint,false);
+  }else{
+    snprintf(s,sizeof s,"%d",f->ammo[f->weapon]);
+    float nw = measure(s,big,0).width, label = item_name.width;
+    float slot = fmaxf(label,unit*(1.3f*NWEAP+3.1f));
+    float ax = right-pad-nw, wx = right-2*pad-digits.width-slot;
+    hud_panel(wx-pad,block_top,right-wx+pad,row,.4f*u,.78f);
+    hud_type(s,ax,mid-nh*.5f,big,cw_rgba(1,.86f,.53f,1));
+    hud_type(W[f->weapon].name,wx+slot-label,mid-(name_h+(narrow ? 0 : .79f*u))*.5f,wsz,cw_rgba(1,.94f,.8f,1));
+    float pip_end = wx+slot, pip_y = mid+name_h*.5f;
+    if (narrow) { pip_end = right-pad; pip_y = base-.52f*u; }
+    /* weapon pips */
+    for (int k = 0; k < NWEAP; k++) {
+      bool have = f->have >> k & 1;
+      cw_color c = k == f->weapon ? cw_rgba(1, 0.85f, 0.3f, 1) : have ? cw_rgba(1, 1, 1, 0.6f) : cw_rgba(1, 1, 1, 0.15f);
+      cw_r2d_rect(cw_rect_make(pip_end - unit * (1.3f*(NWEAP-k)-.3f), pip_y-.125f*u, unit * 1.0f, u * 0.25f), c);
+    }
+    /* grenades: one olive ball each, left of the weapon pips */
+    for (int k = 0; k < 4; k++) {
+      cw_vec2 gc = cw_v2(pip_end - unit * (1.3f*NWEAP+.55f+.75f*k), pip_y);
+      if (k < f->grenades) cw_r2d_circle(gc, unit * 0.27f, 14, cw_rgba(0.62f, 0.72f, 0.42f, 0.95f));
+      else cw_r2d_circle_lines(gc, unit * 0.27f, CW_MAX(1.5f, u * 0.06f), 14, cw_rgba(1, 1, 1, k < 2 ? 0.3f : 0.12f));
+    }
   }
   /* score, top left: each line under the last as measured */
   float top_left = r.y + u * 0.5f, top_mid = top_left;
   if (G.mode == MODE_COOP) snprintf(s, sizeof s, "WAVE %d   LIVES %d", G.wave, G.lives);
   else snprintf(s, sizeof s, "FRAGS %d", f->score);
-  cw_text_metrics tm = text(s, r.x + u, top_left, u * 1.3f, cw_rgba(1, 1, 1, 1), CW_ALIGN_LEFT, 0);
-  float top_right = r.x + u + tm.width;
+  cw_text_metrics tm = hud_label(s,r.x+u,top_left,body((narrow ? .74f : .87f)*u),u,cw_rgba(.91f,.98f,1,1),false);
+  float top_right = r.x + u + tm.width, score_end = top_right;
   top_left += tm.height;
   if (G.mode == MODE_TDM) {
     snprintf(s, sizeof s, "%s %d : %d %s", TEAM_NAME[0], G.team_score[0], G.team_score[1], TEAM_NAME[1]);
-    tm = text(s, r.x + u, top_left, body(u * 0.9f), cw_rgba(TEAM_RGB[f->team & 1][0], TEAM_RGB[f->team & 1][1], TEAM_RGB[f->team & 1][2], 1), CW_ALIGN_LEFT, 0);
+    tm = hud_label(s,r.x+u,top_left,body(.71f*u),u,(f->team&1) ? cw_rgba(.46f,.83f,1,1) : cw_rgba(1,.52f,.43f,1),false);
     top_left += tm.height, top_right = fmaxf(top_right, r.x + u + tm.width);
   }
   if (f->alive && f->power != POW_NONE) { /* the power-up held, in its colour, and its seconds left */
     const float *pc = POW_RGB[f->power];
     snprintf(s, sizeof s, "%s  %d", POW_NAME[f->power], (f->power_t + 59) / 60);
-    tm = text(s, r.x + u, top_left, body(u * 1.0f), cw_rgba(pc[0], pc[1], pc[2], 1), CW_ALIGN_LEFT, 0);
+    tm = hud_label(s,r.x+u,top_left,body(.7f*u),u,cw_rgba(.35f+.65f*pc[0],.35f+.65f*pc[1],.35f+.65f*pc[2],1),false);
     top_left += tm.height, top_right = fmaxf(top_right, r.x + u + tm.width);
   }
   /* top centre: the time left and who leads (deathmatch: the frag leader; team deathmatch shows both teams on the left) */
   if (G.state == ST_PLAY && G.mode != MODE_COOP) {
     int secs = CW_MAX(0, (G.time_limit - G.match_ticks) / 60);
     snprintf(s, sizeof s, "%d:%02d", secs / 60, secs % 60);
-    if (cx - measure(s, u * 1.3f, 0).width * 0.5f < top_right + u * 0.6f) top_mid = fmaxf(top_mid, top_left); /* it would meet the score: under it */
-    tm = text(s, r.x, top_mid, u * 1.3f, secs < 30 ? cw_rgba(1, 0.45f, 0.35f, 1) : cw_rgba(1, 1, 1, 0.95f), CW_ALIGN_CENTER, r.w); /* top centre: the kill feed owns the screen's top right */
-    top_mid += tm.height, top_right = fmaxf(top_right, cx + tm.width * 0.5f);
+    float clock_half = measure(s,u*1.02f,0).width*.5f+.42f*u;
+    float clock_x = fmaxf(cx,score_end+.24f*u+clock_half);
+    if (clock_x+clock_half > r.x+r.w-u) {
+      clock_x = cx;
+      top_mid = fmaxf(top_mid,top_left);
+    }
+    tm = hud_label(s,clock_x,top_mid,u*1.02f,u,secs < 30 ? cw_rgba(1,.49f,.36f,1) : cw_rgba(1,1,1,1),true); /* top centre: the kill feed owns the screen's top right */
+    top_mid += tm.height, top_right = fmaxf(top_right, clock_x + tm.width * 0.5f);
     if (G.mode == MODE_DM) {
       int lead = -1, ls = -9999;
       for (int i = 0; i < G.nf; i++) if (F(i)->active && F(i)->score > ls) ls = F(i)->score, lead = i;
@@ -4269,13 +4437,15 @@ static void hud_view(int h) {
         bool me = lead == h;
         if (me) snprintf(s, sizeof s, "YOU LEAD  %d / %d", ls, G.frag_limit);
         else snprintf(s, sizeof s, "LEADER %s  %d / %d", F(lead)->name, ls, G.frag_limit);
-        tm = text(s, r.x, top_mid, body(u * 0.85f), me ? cw_rgba(1, 0.85f, 0.3f, 1) : cw_rgba(1, 1, 1, 0.8f), CW_ALIGN_CENTER, r.w);
+        if (top_left > top_mid && cx-measure(s,body(.63f*u),0).width*.5f-u < top_right)
+          top_mid = top_left;
+        tm = hud_label(s,cx,top_mid,body(.63f*u),u,me ? cw_rgba(1,.86f,.53f,1) : cw_rgba(1,1,1,1),true);
         top_mid += tm.height, top_right = fmaxf(top_right, cx + tm.width * 0.5f);
       }
     }
   }
   if (battle() && G.state == ST_PLAY) {
-    hud_battle(h, f, r, u, &top_left, &top_mid);
+    hud_battle(h,f,r,u,&top_left,&top_mid,&top_right);
     if (BT.banner_t > 0) { /* a call across the view: swells in, holds, fades */
       float a = CW_MIN(1.0f, CW_MIN((float)(240 - BT.banner_t) / 15.0f, (float)BT.banner_t / 40.0f));
       text(BT.banner, r.x, r.y + r.h * 0.24f, body(u * 1.5f), cw_rgba(1, 0.9f, 0.5f, a), CW_ALIGN_CENTER, r.w);
@@ -4312,10 +4482,26 @@ static void hud_view(int h) {
     }
   }
   if (f->spawn_guard > 0 && f->alive) cw_r2d_rect_lines(r, 3, cw_rgba(0.4f, 0.8f, 1, 0.5f));
-  bool hints = cw_shell_prompts_shown() && cw_shell_screen_now() != CW_SHELL_PAUSE && G.state == ST_PLAY && G.match_ticks < 60 * 9 && f->alive && f->deaths == 0 && f->score == 0;
+  road_vehicle *nearby=!ride && f->alive && !is_bot(f) ? near_truck(f) : NULL;
+  bool hints = !ride && !nearby && cw_shell_prompts_shown() && cw_shell_screen_now() != CW_SHELL_PAUSE && G.state == ST_PLAY && G.match_ticks < 60 * 9 && f->alive && f->deaths == 0 && f->score == 0;
+  float free_bottom = block_top;
+  if((ride || nearby) && cw_shell_prompts_shown() && G.state==ST_PLAY){
+    const char *msg=gunner ? (ride->driver<0 ? "{fire} pulse   {weapon_next} drive   {vehicle} exit" :
+        "{look_left|look_right} aim   {fire} pulse   {vehicle} exit") :
+        ride && ride->gunner<0 ? "{move_forward|move_back} drive   {jump} brake   {weapon_next} CPU gunner   {vehicle} exit" :
+        ride ? "{move_forward|move_back} drive   {move_left|move_right} steer   {jump} brake   {vehicle} exit" :
+        nearby->driver>=0 ? "{vehicle} Join as gunner" :
+        nearby->utility ? "{vehicle} Drive utility truck" : "{vehicle} Drive pickup";
+    float size=body(.63f*u);
+    cw_vec2 dim=cw_prompt_text_size(G.font,msg,h,size);
+    if(dim.x>r.w*.9f) size*=r.w*.9f/dim.x,dim=cw_prompt_text_size(G.font,msg,h,size);
+    free_bottom-=dim.y+.65f*u;
+    hud_panel(cx-dim.x*.5f-pad,free_bottom,dim.x+2*pad,dim.y+.32f*u,.2f*u,.86f);
+    ptext(msg,h,r.x,free_bottom+.16f*u,size,cw_rgba(1,1,1,1),CW_ALIGN_CENTER,r.w);
+  }
   if (hints) { /* a newcomer's first seconds: the controls */
     float a = CW_MIN(1.0f, (float)(60 * 9 - G.match_ticks) / 60.0f) * 0.92f;
-    float hs = body(CW_MIN(u * 0.82f, r.w / 30.0f)); /* the longer line is about 26 of these wide: it fits a half width view */
+    float hs = body(CW_MIN(u * .62f, r.w / 36.0f)); /* the longer line is about 26 of these wide: it fits a half width view */
     /* the hints, packed into as few lines as fit the view's width at this text size */
     static const char *const PART[] = { "{move_left|move_right|move_forward|move_back} move", "{look_left|look_right|look_up|look_down} look", "{fire} fire",
                                         "{jump} jump", "{grenade} grenade", "{melee} bash", "{weapon_prev|weapon_next} change weapon", "{sprint} sprint" };
@@ -4324,7 +4510,7 @@ static void hud_view(int h) {
     int nl = 0;
     for (int k = 0; k < NPART; k++) {
       char join[sizeof lines[0]];
-      bool brk = k == 3; /* the first three on one line, the rest on the next, as they read best */
+      bool brk = k == 3 && r.w < 42*hs*cw_text_scale(); /* keep the basic controls together when a second row is needed */
       if (nl > 0 && !brk) {
         snprintf(join, sizeof join, "%s   %s", lines[nl - 1], PART[k]);
         if (cw_prompt_text_size(G.font, join, h, hs).x <= r.w * 0.94f) { memcpy(lines[nl - 1], join, sizeof lines[0]); continue; }
@@ -4349,18 +4535,31 @@ static void hud_view(int h) {
       total = 0;
       for (int k = first; k < first + count; k++) total += lh[k];
     }
-    float hy = fminf(fmaxf(top, fminf(r.y + r.h * 0.66f, bot - total)), bot - total); /* no room: nearer the crosshair, never on the rows */
+    float hy = fminf(fmaxf(top, fminf(r.y + r.h * 0.78f, bot - total)), bot - total); /* no room: nearer the crosshair, never on the rows */
+    float width = 0;
+    for (int k=first; k<first+count; k++) width = fmaxf(width,cw_prompt_text_size(G.font,lines[k],h,hs).x);
+    free_bottom = hy-.16f*u;
+    hud_panel(cx-width*.5f-pad,free_bottom,width+2*pad,total+.2f*u,.21f*u,.74f*a);
     for (int k = first; k < first + count; k++) ptext(lines[k], h, r.x, hy, hs, cw_rgba(1, 1, 1, a), CW_ALIGN_CENTER, r.w), hy += lh[k];
   }
   if (G.pick_t[h] > 0.08f && f->alive) { /* over the bottom rows; while a kill's line holds that space, the kill's line wins;
                                           * while the controls show there, over the crosshair if there is room */
-    float psz = body(u * 1.05f), ph = measure(G.pick_text[h], psz, r.w).height, py = fminf(r.y + r.h - u * 6.6f, block_top - ph);
+    float psz = body(u * .74f), ph = measure(G.pick_text[h], psz, r.w).height, py = fminf(r.y + r.h - u * 6.6f, block_top - ph);
     bool room = !(kill_bottom > 0 && py < kill_bottom);
     if (hints) py = cy - u * 1.8f - ph, room = py >= hud_top_bottom[h] && G.head_marker[h] <= 0.05f;
-    if (room) text(G.pick_text[h], r.x, py, psz, cw_rgba(0.75f, 1, 0.8f, CW_MIN(1.0f, G.pick_t[h] * 1.6f)), CW_ALIGN_CENTER, r.w);
+    if (battle() && hints) {
+      py = free_bottom-ph-.25f*u;
+      room = py > fmaxf(kill_bottom,cy+u*1.8f);
+    }
+    if (room) {
+      float alpha = CW_MIN(1.0f,G.pick_t[h]*1.6f);
+      float w = measure(G.pick_text[h],psz,0).width;
+      hud_panel(cx-w*.5f-pad,py,w+2*pad,ph,.22f*u,.76f*alpha);
+      hud_type(G.pick_text[h],cx-w*.5f,py,psz,cw_rgba(.62f,1,.84f,alpha));
+    }
   }
   /* respawn timers over the item spots this player can see (not through walls): seconds until it is back */
-  if (f->alive && G.state == ST_PLAY) {
+  if (!ride && f->alive && G.state == ST_PLAY) {
     t3_vec3 e = eye_pos(f), d = look_dir(f->yaw, f->pitch);
     t3_vec3 rt = v3norm(v3cross(d, v3(0, 1, 0))), up = v3cross(rt, d);
     float fl = 1.0f / tanf(78.0f * 0.5f * 3.14159265f / 180.0f) * r.h * 0.5f;
@@ -4374,10 +4573,18 @@ static void hud_view(int h) {
       if (sx < r.x || sx > r.x + r.w || sy < r.y || sy > r.y + r.h) continue;
       if (arena_ray(e, at, NULL, NULL)) continue;
       bool power = it->kind == ITEM_ROCKET || it->kind == ITEM_RAIL || it->kind == ITEM_ARMOR;
-      float sz = body(u * (power ? 1.1f : 0.8f) * CW_CLAMP(12.0f / z, 0.6f, 1.4f));
+      float sz = body(u * (power ? .74f : .6f) * CW_CLAMP(12.0f / z, .7f, 1.18f));
       snprintf(s, sizeof s, "%d", (it->respawn + 59) / 60);
       const float *c = ITEM_RGB[it->kind];
-      text(s, sx - u * 4, sy - sz * 0.6f, sz, cw_rgba(c[0], c[1], c[2], power ? 0.95f : 0.7f), CW_ALIGN_CENTER, u * 8);
+      cw_text_metrics box = measure(s,sz,0);
+      float px = sx-box.width*.5f, py = sy-box.height*.5f;
+      /* The center remains clear when a distant item lines up with it. */
+      if (fabsf(sx-cx) < box.width*.5f+1.4f*u && fabsf(sy-cy) < box.height*.5f+1.4f*u) continue;
+      if (py+box.height < free_bottom && py > hud_top_bottom[h] &&
+          px-.2f*u > r.x && px+box.width+.2f*u < r.x+r.w) {
+        hud_panel(px-.2f*u,py,box.width+.4f*u,box.height,.14f*u,power ? .77f : .63f);
+        hud_type(s,px,py,sz,cw_rgba(.45f+.55f*c[0],.45f+.55f*c[1],.45f+.55f*c[2],1));
+      }
     }
     if (G.mode != MODE_COOP && !PW.present && PW.timer < 60 * 20) { /* the power-up spot: what comes next and when */
       t3_vec3 at = v3add(PW.pos, v3(0, 1.0f, 0)), rel = v3sub(at, e);
@@ -4385,10 +4592,14 @@ static void hud_view(int h) {
       if (z > 0.5f && z < 50 && !arena_ray(e, at, NULL, NULL)) {
         float sx = cx + v3dot(rel, rt) / z * fl, sy = cy - v3dot(rel, up) / z * fl;
         if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) {
-          float sz = body(u * 1.0f * CW_CLAMP(12.0f / z, 0.6f, 1.4f));
+          float sz = body(u * .73f * CW_CLAMP(12.0f / z, .65f, 1.18f));
           const float *c = POW_RGB[PW.next];
           snprintf(s, sizeof s, "%s %d", POW_NAME[PW.next], (PW.timer + 59) / 60);
-          text(s, sx - u * 8, sy - sz * 0.6f, sz, cw_rgba(c[0], c[1], c[2], 0.95f), CW_ALIGN_CENTER, u * 16);
+          cw_text_metrics box = measure(s,sz,0);
+          if (sy+box.height*.5f < free_bottom && sy-box.height*.5f > hud_top_bottom[h] && box.width+u < r.w) {
+            float tx = CW_CLAMP(sx,r.x+box.width*.5f+.5f*u,r.x+r.w-box.width*.5f-.5f*u);
+            hud_label(s,tx,sy-box.height*.5f,sz,u,cw_rgba(.38f+.62f*c[0],.38f+.62f*c[1],.38f+.62f*c[2],1),true);
+          }
         }
       }
     }
@@ -4734,8 +4945,10 @@ static void make_viewmodels(void) {
 static void overview_cams(void) {
   for (int h = 0; h < MAXH; h++) {
     float a = (float)h * 1.5708f;
-    cw_node3d_set_position(G.cam[h], v3(cw_sin(a) * 20, 12, cw_cos(a) * 20));
-    cw_node3d_look_at(G.cam[h], v3(0, 1, 0), v3(0, 1, 0));
+    bool vault = G.arena_id == ARENA_SKYVAULT;
+    t3_vec3 eye = vault ? v3(-28, 10, 18) : v3(cw_sin(a) * 20, 12, cw_cos(a) * 20);
+    cw_node3d_set_position(G.cam[h], eye);
+    cw_node3d_look_at(G.cam[h], v3(0, vault ? 7 : 1, 0), v3(0, 1, 0));
     cw_node_set(G.vm[h], "visible", cw_val_bool(false));
   }
 }
@@ -4759,12 +4972,15 @@ static void start(int players, void *user) {
   G.state = ST_SETUP;
   G.setup_row = SETUP_ROWS - 1; /* the last row (the gates' input scripts count rows from here) */
   for (int i = 0; i < MAXH; i++) cw_node_set(G.cam[i], "current", cw_val_bool(i == 0));
+#ifdef ARENA_AUTOPILOT
+  /* The autopilot skips setup. begin_match builds the arena, so avoid
+   * constructing and immediately freeing a whole preview world here. */
+  begin_match();
+  set_views();
+#else
   build_world(G.arena_id);
   set_views();
   overview_cams();
-#ifdef ARENA_AUTOPILOT
-  begin_match();
-  set_views();
 #endif
 }
 
@@ -4772,7 +4988,7 @@ static void start(int players, void *user) {
  * with that many seats (the views and HUD follow the shell's count). */
 #ifdef ARENA_AUTOPILOT
 static void cmd_keyart(int argc, const char **argv, cw_reply *r) {
-  if (argc < 2) { cw_reply_error(r, "usage: keyart <i,fwd,right,up,lookh> [hud 0|1] | keyart off"); return; }
+  if (argc < 2) { cw_reply_error(r, "usage: keyart <i,fwd,right,up,lookh> [hud 0|1] | keyart at,x,y,z,tx,ty,tz [hud 0|1] | keyart off"); return; }
   if (!strcmp(argv[1], "off")) keyart_chase[0] = 0, keyart_nohud = 0;
   else snprintf(keyart_chase, sizeof keyart_chase, "%s", argv[1]), keyart_nohud = argc > 2 && atoi(argv[2]) == 0;
   cw_reply_printf(r, "{\"chase\":\"%s\",\"hud\":%d}", keyart_chase, !keyart_nohud);
@@ -4896,9 +5112,10 @@ static void init(void *user) {
   G.w_next = cw_action_find("weapon_next"), G.w_prev = cw_action_find("weapon_prev");
   G.sprint = cw_action_find("sprint");
   G.grenade = cw_action_find("grenade"), G.melee = cw_action_find("melee");
+  G.vehicle = cw_action_find("vehicle");
   G.call = cw_action_find("call"); /* Battle: send squads to the post the marker names */
   G.font = cw_ui_font_sans();
-  G.arena_id = 0;
+  G.arena_id = AUTO ? 0 : ARENA_SKYVAULT;
   G.mode = MODE_DM;
   G.bots_setting = -1; /* AUTO */
   G.bot_level = 1;
@@ -5029,6 +5246,9 @@ static void init_rest(void) {
   cw_debug_i32("items.gap_mm", &A.item_gap_mm);
   cw_debug_i32("props.count", &A.prop_count);
   cw_debug_i32("props.floating", &A.prop_floating);
+#ifdef ARENA_AUTOPILOT
+  cw_debug_field("level.cabin_x", A.cabin_x, CW_DBG_F32, 2);
+#endif
   cw_debug_i32("level.coplanar_left", &A.coplanar_left);   /* faces still sharing a plane with another after the build (0: no depth fight) */
   cw_debug_i32("level.coplanar_moved", &A.coplanar_moved); /* vertices the build moved apart */
   cw_debug_i32("nav.links_connected", &A.nav_links_connected);
@@ -5098,9 +5318,10 @@ static void init_rest(void) {
   cw_debug_command("ptest", "ptest [on|off]: the playtest perception field (ptest) for a scripted human", cmd_ptest);
   cw_debug_field("ptest", ptest, CW_DBG_F32, PT_N);
 #ifdef ARENA_AUTOPILOT
+  cw_debug_command("truck","truck index [seat] [place]",cmd_truck);
   cw_debug_command("pointblank", "pointblank <metres> [pitch] | pointblank 0: seat 0 fires rockets at the nearest wall from <metres> (the flash sweep close blast)", cmd_pointblank);
   cw_debug_i32("pb.shots", &PB.shots);
-  cw_debug_command("keyart", "keyart <i,fwd,right,up,lookh> [hud 0|1] | keyart off: key art (view 1 from a spot in fighter i's frame, the HUD off)", cmd_keyart);
+  cw_debug_command("keyart", "keyart <i,fwd,right,up,lookh> [hud 0|1] | keyart at,x,y,z,tx,ty,tz [hud 0|1] | keyart off: key art (view 1 from a spot in fighter i's frame, the HUD off)", cmd_keyart);
   { /* each view's camera as drawn (yaw, pitch, eye x and z), one scalar a field so a ranged read gets every frame */
     static const char *const NY[] = { "view.yaw0", "view.yaw1", "view.yaw2", "view.yaw3" }, *const NP[] = { "view.pitch0", "view.pitch1", "view.pitch2", "view.pitch3" };
     static const char *const NX[] = { "view.x0", "view.x1", "view.x2", "view.x3" }, *const NZ[] = { "view.z0", "view.z1", "view.z2", "view.z3" };

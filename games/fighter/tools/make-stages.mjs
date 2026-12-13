@@ -84,7 +84,7 @@ const rims = (s, c, e) => {
     chromatic_aberration: 'false' });
   s.node('Camera', 'Camera3D', { position: v3([0, 1.6, 9]), fov: '34', near: '0.3', far: '300', interpolate: 'false' });
   // each neon sign lights the wet ground and the fighters in its colour; the lanterns glow red; the passage glows violet
-  const signs = [[-6.5, 5.2, [1, 0.1, 0.55]], [6.0, 6.2, [0.1, 0.85, 1]], [12.6, 4.4, [1, 0.7, 0.1]], [0, 9.0, [0.6, 0.25, 1]]];
+  const signs = [[-3.8, 3.37, [1, 0.08, 0.33]], [3.8, 3.37, [0.1, 0.85, 1]], [12.6, 4.4, [1, 0.7, 0.1]], [0, 9.0, [0.6, 0.25, 1]]];
   signs.forEach(([x, y, c], i) => s.omni(`NeonL${i}`, [x, y - 0.6, -4.6], c, 11, 13));
   s.omni('Lanterns', [0, 6.2, -2], [1, 0.25, 0.12], 7, 12);
   s.omni('Passage', [0, 3, -12], [0.55, 0.3, 1], 14, 16);
@@ -97,19 +97,19 @@ const rims = (s, c, e) => {
 // ── stage 3: a dojo courtyard in the afternoon ─────────────────────────
 {
   const s = new Scene('Dojo Courtyard');
-  s.node('Sky', 'ProceduralSky', { sun: '"../Sun"', time_of_day: '15.6', latitude: '35', declination: '20', north: '150', sun_energy: '9', sky_energy: '1.3', mie: '1.4',
+  s.node('Sky', 'ProceduralSky', { sun: '"../Sun"', time_of_day: '17.72', latitude: '35', declination: '20', north: '202', sun_energy: '7', sky_energy: '1.3', mie: '1.4',
     sun_disk_intensity: '1.0', ground_color: col(lin([0.4, 0.35, 0.28])), env_update_angle: '2' });
   s.node('Sun', 'DirectionalLight3D', { shadow: 'true', shadow_size: '2048', shadow_extent: '14', shadow_far: '60', shadow_bias: '-0.0003', shadow_normal_bias: '0.03',
     shadow_cascades: '3', shadow_distance: '40' });
   s.node('Env', 'WorldEnvironment', { background: col(lin([0.35, 0.55, 0.9])), ambient_color: col(lin([0.7, 0.8, 1])), ambient_energy: '0.1', sky_color: col(lin([0.55, 0.7, 1])),
-    ground_color: col(lin([0.45, 0.38, 0.3])), hemi_energy: '0.55' });
-  s.node('Fog', 'HeightFog', { density: '0.0035', height_falloff: '0.012', base_height: '-20', use_sky_color: 'true', sun_scatter: '0.35', sun_g: '0.7', max_opacity: '0.8', start_distance: '25', sky_distance: '500' });
+    ground_color: col(lin([0.45, 0.38, 0.3])), hemi_energy: '0.86' });
+  s.node('Fog', 'HeightFog', { density: '0.014', height_falloff: '0.012', base_height: '-20', use_sky_color: 'true', sun_scatter: '0.35', sun_g: '0.7', max_opacity: '0.8', start_distance: '10', sky_distance: '500' });
   s.node('Post', 'PostProcess', { tonemap: 'AGX', exposure: '0.95', bloom: 'true', bloom_intensity: '0.08', bloom_threshold: '1.1', bloom_knee: '0.6', ssao: 'true', ssao_radius: '0.7',
     ssao_intensity: '1.0', aa: 'SMAA', motion_blur: 'true', motion_blur_shutter: '0.3', vignette: 'true', vignette_intensity: '0.22', vignette_smoothness: '0.6', grade: 'true', lut: '"grades/day.cube"', grade_intensity: '0.75' });
   s.node('Camera', 'Camera3D', { position: v3([0, 1.6, 9]), fov: '34', near: '0.3', far: '900', interpolate: 'false' });
   for (const x of [-7.6, 7.6]) s.omni(`LanternL${x > 0 ? 1 : 0}`, [x, 1.55, -4.4], [1, 0.7, 0.35], 3, 6);
   s.omni('Hall', [0, 2.5, -6.2], [1, 0.75, 0.45], 6, 10);
-  rims(s, [1, 0.92, 0.8], 7);
+  rims(s, [1, 0.67, 0.4], 10);
   s.flashes();
   s.write('stage3.cwscene');
 }

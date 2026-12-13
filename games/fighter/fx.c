@@ -62,11 +62,10 @@ static struct {
   cw_node hboom[3], sboom;
   int hbi;
   cw_node ember[8];
-  /* a super's beam: from where it left the hands to its head, a bright core in a wider glow (additive), in the
+  /* a super's beam follows the shot, a bright core in a wider glow (additive), in the
    * fighter's colour; it fades over a quarter second once the shot is gone */
   t3_mesh *beam_core[8], *beam_glow[8];
   float beam_x0[8], beam_x1[8], beam_y[8], beam_r[8], beam_a[8], beam_c[8][3];
-  bool beam_was[8];
   float flash, flash_want; /* the super / knockout dimming: the level shown, and what the moment asks for */
   uint32_t seen;
 } FX;
@@ -212,11 +211,55 @@ void fx_init(cw_node root) {
   FX.ready = true;
 }
 
-static t3_mesh *beam_mesh(float opacity) {
+/* The stage camera sees the XY plane. Feather the light across the
+ * beam and braid two fine strands around the core. Both profiles are
+ * static and shared by every slot, only the transforms change in play. */
+static t3_geometry *beam_profile(bool core) {
+  enum { N = 32, ROW = 9, MAX = (N+1)*ROW*3 };
+  float pos[MAX*3], color[MAX*3];
+  uint32_t idx[N*(ROW-1)*6*3];
+  int nv = 0, ni = 0;
+  for (int strand=0; strand<(core ? 3 : 1); strand++) {
+    for (int i=0; i<=N; i++) {
+      float x = (float)i/N;
+      float arc = cw_sin(3.14159265f*x);
+      float offset = strand ? (strand==1 ? 1 : -1)*1.54f*arc*cw_sin(12.56637f*x+.5f) : 0;
+      float width = (.44f+.56f*x+.29f*arc)*(strand ? .19f : 1);
+      float energy = (.38f+.62f*arc)*(strand ? .63f : 1);
+      for (int j=0; j<ROW; j++) {
+        float u = (float)j*.25f-1;
+        float falloff = 1-fabsf(u);
+        float light = energy*falloff*falloff;
+        pos[3*nv] = x-.5f;
+        pos[3*nv+1] = offset+u*width;
+        pos[3*nv+2] = 0;
+        for (int k=0; k<3; k++) color[3*nv+k] = light;
+        if (i && j) {
+          idx[ni++] = nv-ROW-1; idx[ni++] = nv-1; idx[ni++] = nv;
+          idx[ni++] = nv-ROW-1; idx[ni++] = nv; idx[ni++] = nv-ROW;
+        }
+        nv++;
+      }
+    }
+  }
+  t3_geometry *g = t3_geometry_new();
+  t3_attribute *a = t3_attribute_new(T3_FLOAT32,pos,nv,3);
+  t3_geometry_set_attribute(g,T3_ATTR_POSITION,a);
+  t3_release(a);
+  a = t3_attribute_new(T3_FLOAT32,color,nv,3);
+  t3_geometry_set_attribute(g,T3_ATTR_COLOR,a);
+  t3_release(a);
+  a = t3_attribute_new(T3_UINT32,idx,ni,1);
+  t3_geometry_set_index(g,a);
+  t3_release(a);
+  return g;
+}
+
+static t3_mesh *beam_mesh(t3_geometry *g, float opacity) {
   t3_material *m = t3_mesh_basic_material_new(0xffffff);
   m->transparent = true; m->depth_write = false; m->opacity = opacity; m->blending = T3_ADDITIVE_BLENDING;
-  /* a cylinder along x (made along y and turned), unit length, unit radius: scaled to the beam every frame */
-  t3_mesh *b = t3_mesh_new(t3_cylinder_geometry_new(1, 1, 1, 16, 1, false), m);
+  m->vertex_colors = true;
+  t3_mesh *b = t3_mesh_new(g, m);
   t3_release(m);
   b->base.visible = false;
   b->base.render_order = 40;
@@ -224,10 +267,13 @@ static t3_mesh *beam_mesh(float opacity) {
 }
 static void beams_init(void) {
   t3_object *root = t3_group_new();
+  t3_geometry *glow = beam_profile(false), *core = beam_profile(true);
   for (int i = 0; i < 8; i++) {
-    FX.beam_glow[i] = beam_mesh(0.16f); t3_object_add(root, FX.beam_glow[i]);
-    FX.beam_core[i] = beam_mesh(0.85f); t3_object_add(root, FX.beam_core[i]);
+    FX.beam_glow[i] = beam_mesh(glow,.49f); t3_object_add(root, FX.beam_glow[i]);
+    FX.beam_core[i] = beam_mesh(core,.95f); t3_object_add(root, FX.beam_core[i]);
   }
+  t3_release(glow);
+  t3_release(core);
   cw_node n = cw_node_new("Node3D", "Beams");
   cw_node_add_child(FX.root, n);
   cw_node3d_set_object(n, root);
@@ -238,8 +284,8 @@ static void beam_place(t3_mesh *m, float x0, float x1, float y, float r, float a
   m->base.visible = a > 0.01f && len > 0.05f;
   if (!m->base.visible) return;
   m->base.position = (t3_vec3){ (x0 + x1) * 0.5f, y, 0.1f };
-  m->base.quaternion = (t3_quat){ 0, 0, 0.70710678f, 0.70710678f }; /* y along x */
-  m->base.scale = (t3_vec3){ r, len, r };
+  m->base.quaternion = x1 < x0 ? (t3_quat){0,0,1,0} : (t3_quat){0,0,0,1};
+  m->base.scale = (t3_vec3){ len, r, 1 };
   m->materials[0]->color = (t3_color){ c[0] * k * a, c[1] * k * a, c[2] * k * a };
 }
 
@@ -300,12 +346,7 @@ static uint32_t light_tick;
 /* every other light (a block, a throw, a shot, a clash, a tech) is in the blows' flash budget too */
 static void light(t3_vec3 p, float e, float cr, float cg, float cb) { if (flash_ok(light_tick)) light_raw(p, e, cr, cg, cb); }
 
-static const float PROJ_COL[4][3] = { { 1, 0.45f, 0.1f }, { 0.9f, 0.7f, 0.3f }, { 0.2f, 0.9f, 1 }, { 0.5f, 1, 0.3f } };
-static int beam_free(void) { /* a beam slot whose shot is not flying (the oldest fading one) */
-  int best = 7; float lo = 2;
-  for (int i = 0; i < 8; i++) if (!FX.beam_was[i] && FX.beam_a[i] < lo) { lo = FX.beam_a[i]; best = i; }
-  return best;
-}
+static const float PROJ_COL[FT_MAX_ROSTER][3] = { { 1, 0.45f, 0.1f }, { 0.9f, 0.7f, 0.3f }, { 0.2f, 0.9f, 1 }, { 0.5f, 1, 0.3f }, { 1, .28f, .74f } };
 void fx_event(const ft_game *g, const ft_event *e) {
   light_tick = g->tick;
   if (e->type == EV_HIT || e->type == EV_BLOCK || e->type == EV_THROW || e->type == EV_WALL || e->type == EV_SUPER || e->type == EV_KO) fx_count_impact++;
@@ -315,17 +356,6 @@ void fx_event(const ft_game *g, const ft_event *e) {
   switch (e->type) {
   case EV_HIT: {
     fx_count_hit++;
-    { /* a beam super that hits point blank (the shot lands the tick it leaves the hands): its beam still flashes, hands to blow */
-      const ft_fighter *at = &g->f[other];
-      const ft_move *sm = &g->roster->d[at->def].mv[M_SUPER];
-      if (at->state == S_ATTACK && at->mv == M_SUPER && (sm->flags & FM_PROJ) && sm->psize > 0) {
-        int b = beam_free();
-        FX.beam_x0[b] = (float)at->x / 1000.0f + (float)at->facing * 0.35f; FX.beam_x1[b] = p.x;
-        FX.beam_y[b] = p.y; FX.beam_r[b] = (float)sm->psize / 1000.0f; FX.beam_a[b] = 1;
-        const float *c = PROJ_COL[at->def % 4];
-        FX.beam_c[b][0] = c[0], FX.beam_c[b][1] = c[1], FX.beam_c[b][2] = c[2];
-      }
-    }
     /* power: 0 light, 1 medium, 2 strong (by damage), 3 and up a knockdown or a launcher */
     bool big = e->power >= 3, light_hit = e->power == 0;
     /* the flash of a blow (its flash sprite, its big light, a heavy one's explosion flash) is in the shared budget: in a
@@ -438,24 +468,29 @@ void fx_frame(const ft_game *g, float dt) {
       t3_vec3 pos = { (float)P->x / 1000.0f, (float)P->y / 1000.0f, 0.1f };
       cw_node3d_set_position(FX.proj[i], pos);
       cw_node3d_set_position(FX.ember[i], pos);
-      const float *c = PROJ_COL[g->f[P->owner].def % 4];
+      const float *c = fighter_accent(g, P->owner, PROJ_COL[g->f[P->owner].def]);
       tint(FX.proj[i], c[0], c[1], c[2]);
       tint(FX.ember[i], c[0], c[1], c[2]);
-      cw_node_set(FX.proj[i], "size", cw_val_float(big ? 1.8 : 0.45 + (double)P->size / 900.0));
+      cw_node_set(FX.proj[i], "size", cw_val_float(big ? 1.08 : 0.45 + (double)P->size / 900.0));
     }
-    /* the super's beam runs from where the shot left the hands to where its head is now */
-    if (live && big) {
-      /* from the owner's hands (a shot fired point blank still draws a beam to its head) */
-      if (!FX.beam_was[i]) FX.beam_x0[i] = (float)g->f[P->owner].x / 1000.0f + (float)(P->vx > 0 ? 1 : -1) * 0.35f;
+    /* Supers keep flying even on a point-blank hit. Draw only the
+     * live shot, so a hit cannot spawn a second overlapping beam.
+     * Reconstruct the release from the projectile clock, then ease
+     * the tail away from the hands as the fighter returns to guard. */
+    if (big) {
+      const ft_move *mv = &g->roster->d[g->f[P->owner].def].mv[P->mv];
+      float age = mv->plife - P->life;
+      float release = cw_clampf(age-13,0,8);
+      float trail = fminf(age,21) - release*release/16;
+      FX.beam_x0[i] = (P->x - P->vx*trail)*.001f + (P->vx > 0 ? -.05f : .05f);
       FX.beam_x1[i] = (float)P->x / 1000.0f; FX.beam_y[i] = (float)P->y / 1000.0f; FX.beam_r[i] = (float)P->size / 1000.0f;
       FX.beam_a[i] = 1;
-      const float *c = PROJ_COL[g->f[P->owner].def % 4];
+      const float *c = fighter_accent(g, P->owner, PROJ_COL[g->f[P->owner].def]);
       FX.beam_c[i][0] = c[0], FX.beam_c[i][1] = c[1], FX.beam_c[i][2] = c[2];
     } else FX.beam_a[i] = fmaxf(0, FX.beam_a[i] - dt * 4.0f);
-    FX.beam_was[i] = live && big;
     /* the core thins as it fades; the glow stays wide */
-    beam_place(FX.beam_core[i], FX.beam_x0[i], FX.beam_x1[i], FX.beam_y[i], FX.beam_r[i] * 0.32f * (0.4f + 0.6f * FX.beam_a[i]), FX.beam_a[i], FX.beam_c[i], 1.6f);
-    beam_place(FX.beam_glow[i], FX.beam_x0[i], FX.beam_x1[i], FX.beam_y[i], FX.beam_r[i] * 0.85f, FX.beam_a[i], FX.beam_c[i], 1.0f);
+    beam_place(FX.beam_core[i], FX.beam_x0[i], FX.beam_x1[i], FX.beam_y[i], FX.beam_r[i] * 0.32f * (0.4f + 0.6f * FX.beam_a[i]), FX.beam_a[i], FX.beam_c[i], 3.8f);
+    beam_place(FX.beam_glow[i], FX.beam_x0[i], FX.beam_x1[i], FX.beam_y[i], FX.beam_r[i] * 1.12f, FX.beam_a[i], FX.beam_c[i], 1.0f);
   }
   /* lights decay */
   for (int i = 0; i < 3; i++) {

@@ -7,6 +7,7 @@
 void soldier_make(fighter *f, int slot, int variant, cw_node world, bool bigheads);
 void soldier_free(int slot);
 void soldier_free_all(void);
+void soldier_crew(int h,int slot,road_vehicle *t,cw_node world);
 /* once a fixed tick after the rules: every body's animation from its fighter's state (fs[0..nf)). eyes: the players' eyes
  * (detail falls with distance from the nearest); own_hidden: player 0's own body is not drawn (one view) */
 void soldier_tick(fighter *fs, int nf, const t3_vec3 *eyes, int neyes, bool own_hidden);

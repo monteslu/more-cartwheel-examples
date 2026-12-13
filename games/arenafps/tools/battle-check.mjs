@@ -58,6 +58,14 @@ const cut = nc.pairs_detail.filter((d) => !d.ok);
 console.log(`navigation control (post ${n.pairs_detail[0]?.a} walled in): ${nc.whole} of ${nc.pairs} joined, cut: ${cut.map((d) => d.a + '-' + d.b).join(' ')}`);
 if (cut.length < 4 || nc.whole === nc.pairs) bad++, console.error('FAIL: the navigation control did not fail');
 
+// The two elevated lookouts are navigation probes alongside the five Battle posts.
+const vault = nav({ NAVCHECK_ARENA: '4' });
+console.log(`Skyvault navigation: ${vault.whole} of ${vault.pairs} routes joined`);
+if (vault.arena !== 4 || vault.posts !== 7 || vault.whole !== 21) bad++, console.error('FAIL Skyvault navigation');
+const sealed = nav({ NAVCHECK_ARENA: '4', NAVCHECK_SEAL: '0' });
+const west = sealed.pairs_detail.filter((d) => d.a === 'WEST' || d.b === 'WEST');
+if (west.length !== 6 || west.some((d) => d.ok)) bad++, console.error('FAIL Skyvault west post isolation');
+
 // the background battle's ground past the field wall: the height it is given is the ground under it (no figure floats)
 console.log(`outside ground: ${n.outside_samples} samples past the field wall, largest gap to the collision ground ${n.outside_err_m} m`);
 if (!(n.outside_samples > 100) || !(n.outside_err_m < 0.02)) bad++, console.error('FAIL outside ground');

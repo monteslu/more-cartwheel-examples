@@ -84,6 +84,8 @@ typedef struct ent {
   int buff; /* Arthur: ticks left on his theme (quicker to attack) */
   cw_node root, model, anim, wnode;
   const char *clipname;
+  int settle; /* ticks remaining in the blend from a stride to guard */
+  float turn_yaw; /* remaining visual turn after a stick reversal */
   float stride_yaw; /* presentation only, turn into lane changes */
   uint64_t agent;
   int fade;
@@ -199,6 +201,7 @@ void level_apply_bake(void); /* the scenery's bake now, not at the next level_up
 void level_free(void);
 void level_update(void);
 void level_camera(float dt);
+void level_portrait_light(int stage, bool portrait);
 int stage_wave_count(int stage);
 void stage_wave_load(int stage, int wave);
 const char *stage_name(int stage);
@@ -233,6 +236,7 @@ void sfx(int id);
 enum { SFX_HIT1, SFX_HIT2, SFX_HIT3, SFX_WHIFF, SFX_BREAK, SFX_PICK, SFX_KO, SFX_THROW, SFX_SLAM, SFX_GO, SFX_HEAL, SFX_THUMP, SFX_SWAGGER, SFX_THUD, SFX_SNAP, SFX_COUNT };
 /* ui.c */
 void ui_draw(void);
+bool ui_pick_portrait(void);
 void ui_pick(void);
 int stage_grade(int *pts); /* the stage's grade (0 S, 1 A, 2 B, 3 C, 4 D) from its time, damage taken, best combo and deaths */ /* the character select over the street */
 /* characters (sim.c) */
@@ -261,7 +265,7 @@ bool rig_bone_xf(const spring_rig *s, const char *bone, t3_vec3 *p, t3_quat *q);
 t3_vec3 rig_bone_point(const spring_rig *s, const char *bone, t3_vec3 local);
 void sb_jolt(spring_rig *s, float x, float y, float z);
 void sb_step(spring_rig *s, t3_vec3 pos, float yaw, float dt);
-void face_express(spring_rig *s, const char *clip, float u);
+void face_express(spring_rig *s, const char *clip, float u, int portrait);
 enum { FACE_PLAIN, FACE_FEAR, FACE_ANGER, FACE_BLISS };
 void face_temper(spring_rig *s, int temper);
 int temper_of(int def); /* sim.c: FACE_FEAR, FACE_ANGER, FACE_BLISS or FACE_PLAIN by character */ /* how a face takes a hit (secondary.c clip_face) */

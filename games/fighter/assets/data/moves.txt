@@ -14,7 +14,7 @@
 # blocked low; a mid is blocked either way.
 # Move keys: name (underscores are spaces)  su ac rc (startup, active, recovery)  dmg  lv (h m l: how it must be blocked)
 #   hs bs (hitstun, blockstun)  hstop (hitstop)  pushh pushb (pushback speed on hit / block)
-#   kd (knockdown)  launch (upward speed, sends the target airborne)  mg (meter gain)
+#   kd (1 knocks down, 2 only on the final hit)  launch (upward speed, sends the target airborne)  mg (meter gain)
 #   hits rehit (several hits, frames between)  inv (invulnerable frames from the start)
 #   mv mvfrom mvto (forward speed on those frames)  hit=x0,y0,x1,y1  ext=x0,y0,x1,y1 (limb hurtbox)
 #   proj=speed,life,size  gdmg (guard gauge filled when blocked, default twice dmg)  flags: air crouch throw special super
@@ -94,3 +94,19 @@ move mara SP1 name=Sonic_blade su=12 ac=1 rc=22 dmg=50 proj=150,80,200
 move mara SP2 name=Flip_kick su=6 ac=10 rc=24 dmg=110 inv=5 kd=1 launch=150 mv=0 hit=100,600,800,2000 ext=100,600,750,2000
 move mara SP3 name=Orb su=18 ac=1 rc=30 dmg=45 hs=22 bs=16 hits=1 kd=0 mv=0 flags=special,proj proj=40,200,300 hit=0,0,0,0
 move mara SUPER name=Wide_beam su=14 ac=1 rc=40 dmg=400 gdmg=600 inv=14 proj=110,80,500
+
+# Tempo: quick footwork, short punches and long kicks. Drop to the floor under a high
+# strike, or balance on one toe for an anti-air. The final rotation knocks down.
+fighter tempo name=Tempo hp=975 walk=44 back=37 jump=136 jumpfx=51 grav=8 dash=136 dashback=105 sp1=236K sp2=214P sp3=214K super=236236X
+move tempo 5P name=Beat_jab su=4 ac=2 rc=8 dmg=28
+move tempo 8P name=Upbeat su=6 ac=3 rc=13 dmg=51
+move tempo 2P name=Low_tap su=4 ac=2 rc=9 dmg=20
+move tempo 6P name=Cross_step su=12 ac=3 rc=18 dmg=68 mv=50 mvfrom=1 mvto=11
+move tempo 5K name=Kick_step su=7 ac=3 rc=15 dmg=56 hit=250,700,1310,1250 ext=250,700,1260,1250
+move tempo 8K name=High_flare su=10 ac=4 rc=20 dmg=86
+move tempo 2K name=Foot_hook su=9 ac=3 rc=23 dmg=61
+move tempo 6K name=Shuffle_kick su=14 ac=3 rc=17 dmg=80 mv=54 mvfrom=1 mvto=13
+move tempo SP1 name=Toe_Snap su=7 ac=4 rc=19 dmg=92 lv=h hs=0 bs=13 hstop=9 inv=3 kd=1 launch=115 hit=160,1150,1480,1920 ext=160,1150,1420,1920 flags=special proj=0,0,0
+move tempo SP2 name=Split_Drop su=10 ac=4 rc=18 dmg=78 lv=l hs=20 bs=13 hstop=8 inv=0 kd=0 launch=0 mv=34 mvfrom=4 mvto=10 hit=120,100,1320,520 ext=120,100,1270,520 flags=special,crouch
+move tempo SP3 name=Floor_Spin su=12 ac=11 rc=22 dmg=50 lv=l hs=15 bs=12 hits=2 rehit=8 kd=2 mv=15 mvfrom=9 mvto=22 hit=0,0,1560,470 ext=0,0,1490,470 flags=special,crouch
+move tempo SUPER name=Windmill su=8 ac=27 rc=29 dmg=66 hs=14 bs=12 hstop=3 pushh=15 pushb=34 hits=6 rehit=5 inv=8 kd=2 launch=105 mv=28 mvfrom=8 mvto=34 hit=0,350,1420,1480 ext=0,350,1350,1480 flags=super,crouch proj=0,0,0

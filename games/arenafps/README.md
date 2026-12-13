@@ -43,8 +43,12 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 - Rocket: slow shot, big blast and knockback (you can launch yourself; your own blast hurts half as much).
 - Rail: pierces every fighter on the line; two body hits or one head shot.
 
-Arenas (each two heights: rooms and halls below, roofs above, joined by stairs, jump pads and drops; every room has two
-or more ways out):
+## Arenas
+
+- Skyvault opens by default. Two observatories overlook a gorge. Climb the central causeway or take
+  the lower routes through a flooded rock cut and a ribbed tunnel. Side stairs lead to the lookouts.
+  Edit `levels/skyvault.lvl` directly. Run the native `arenafps_navcheck` with `NAVCHECK_ARENA=4`
+  to check the 21 routes between the five posts and two lookouts.
 - Foundry: an open core hall with a raised deck, open courts east and west, side halls north and south, spawn rooms on
   the diagonals and a corridor all round the outside; the roofs over all of it are the upper level.
 - Courtyard: four houses of four rooms each round a plaza, streets between them and round the outside, bridges from roof
@@ -53,7 +57,48 @@ or more ways out):
   rooms whose stairs come up through the terrace floor.
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
-The layouts are data: tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
+
+### Driving
+
+Farmlands has five drivable pickups and open utility trucks, Courtyard has four and Foundry has two.
+Walk up to one and click the right stick to get in. Push the left stick forward to
+accelerate, back to brake and reverse, and sideways to steer. Hold South to brake.
+Use the right stick to look around. Click it again to get out by a clear door.
+If no exit is clear, move away from the obstruction and try again.
+
+A driver sits in the cab and a gunner stands in the truck bed. A second player can click the
+right stick beside a slow or stopped vehicle to join. In team modes the seats
+are reserved for teammates. In free-for-all two players can share a ride.
+The gunner aims the bed-mounted heavy pulse gun with the right stick and fires with the right
+trigger or right shoulder button. Click the right stick to leave either seat.
+If the driver leaves first, the gunner can press North to take the wheel.
+
+Drivers can press North to toggle a CPU gunner when the second seat is empty.
+The CPU takes the rear position and earns points for the driver. A human joining
+takes priority and switches off the CPU. The driver can turn it back on after
+the passenger leaves. Split-screen players can also drive separate vehicles.
+
+The trucks use Cartwheel’s four-wheel suspension and tire physics. Parked trucks
+stop simulating when they settle. The navigation mesh uses their starting positions.
+Regular match bots stay on foot and the skiffs on Terraces remain scenery.
+
+Run the controller test after building `arenafps_auto` with
+`node deps/cartwheel-engine/tools/with-gpu-suite.mjs driving node tests/arenafps-driving.mjs`.
+
+### Cable cars
+
+Skyvault’s two cable cars run in opposite directions outside the playable area.
+Each cabin uses one mesh pivoted at the cables. The cars cross in 20 seconds
+and stop for two seconds at either end. The match clock drives both cars.
+
+Use `ONLY='^v-'` with `tools/sky-shots.sh` to review all five locations. After
+building the autopilot cart, run the motion and reload test from the repository root.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs cabins node tests/arenafps-cabins.mjs
+```
+
+For the CSG arenas, tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
 tool into levels/*.cwcsg and checks their flow (loops, dead ends, how far spawns are from the power items).
 
 The HUD shows the time left and the frag leader, and enemies carry a rim of their side's colour that you can read at
@@ -82,7 +127,7 @@ is built for Farmlands.
   faster than 3.6 rad/s, with no cut; the soldier keeps fighting until you arrive, then has 2 s of spawn guard, ended
   by its first shot. With no bot left you watch a teammate ("OUT: watching ..."), the shoulders change who.
 - Command posts: Foundry, Courtyard and Terraces have three (a home post a side, which cannot be taken, and one in the
-  middle); Farmlands has five, from its level file. Stand in a post's ring with no enemy in it to take it: a held
+  middle). Skyvault and Farmlands each have five authored posts. Stand in a post's ring with no enemy in it to take it: a held
   post goes neutral first, then it is yours; two soldiers take it half again as fast, three or more twice as fast.
 - Respawning: at a post your side holds, the one nearest the fight by default (the d-pad picks another while you are
   down); never at a capture post with an enemy in its ring or within 20 m. On Farmlands soldiers come back at the
@@ -108,7 +153,7 @@ is built for Farmlands.
 
 ## How it is made (the look)
 
-- Fighters are one skinned mesh and one material (a small palette texture) on a 65 bone humanoid skeleton, moving on
+- Fighters are one skinned mesh and one material (three 256 × 256 maps for colour, surface finish and glow) on a 65 bone humanoid skeleton, moving on
   captured motion: the CC0 Universal Animation Library's walk, sprint, jumps, hits, throw and fall, turned and mirrored
   into eight directions of locomotion, a left handed grenade throw and hits from every side, with the arms solved onto a
   shouldered rifle (`tools/fetch-anims.sh`, `tools/blender/anims.py`), retargeted onto each soldier when the cart is
@@ -117,7 +162,14 @@ is built for Farmlands.
   shoots at once), one-shots for the recoil, the jump and landing, the reload (a weapon change), the bash, the throw and
   the hits by direction; the spine, chest and head turn the rifle onto the aim line, the feet are placed on stairs and
   ramps, and the dead fall as ragdolls. Animation detail falls with distance (update rate, feet, aim, fingers, shadows,
-  mesh LODs). `tests/arenafps-motion.mjs` measures it from the bones.
+  mesh LODs). Damped springs carry torso motion through changes of direction and add follow-through on landing.
+  Fabric bends across the hip, knee and elbow joints. The plates stay rigid. The forefoot and heel have separate
+  soles so the toe can flex at push-off. `tests/arenafps-motion.mjs` measures movement from the bones.
+- The Foundry has vented panels and steel frames under the covered walkways. Courtyard pairs a warmer limestone
+  pavement with shuttered houses, flowering window boxes and cypresses on the hills beyond the rooftops.
+  The Terraces have glazed galleries and amber markers around the island. Farmlands scatters grass directly
+  on its field triangles and places windbreaks beyond the field wall. This scenery shares the level's material
+  batches and leaves the movement surfaces and navigation mesh intact.
 - The four weapons are first person models with gloved hands that sway, bob, kick and drop in when drawn; arena props
   (crates, barrels, barriers, columns, planters, pipes, vents, floodlights) are merged into the level meshes per material.
   They and the soldiers' kit are modelled by the Blender scripts in `tools/blender/` (`soldier.py`, `weapons.py`,

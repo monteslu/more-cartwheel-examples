@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.0
+
+- **Arena FPS** opens on Skyvault. Two observatories face each other across an open gorge. Take the high bridge, wade through a rocky spring or cross under the ribbed vault. Farmlands has softer slopes, grass and stony verges. Both teams have new suits and smoother turns.
+- **Fighter** adds Tempo, a breakdancer with a toe kick, split punch, floor sweep and windmill super. Mirror matches give the second fighter a contrasting outfit, health bar and effects. The wide select screen shows directional inputs for both fighters, and Arcade now has five fights. The original four fighters get new faces, shoulder movement and jump poses. Neon Alley has new lights and wet paving, and the dojo overlooks a flowering garden and pagoda.
+- **Street Toughs** reshapes the four leads and their guards, keeps the planted foot steady through punches and relights the stages.
+
 ## 0.63.0
 
 - **Fighter**: all four fighters have new body shapes, faces, clothing and guards. Their shoulders and elbows bend with the guard, their feet plant, and their stride tracks their speed.

@@ -13,8 +13,9 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Glb } from './gltf-writer.mjs';
-import { SkinMesh, add, sub, mul, norm } from './charmesh.mjs';
+import { SkinMesh, add, sub, mul, norm, cross } from './charmesh.mjs';
 import { writeSet } from './texlib.mjs';
+import { workwear } from './workwear.mjs';
 import { pompDir, pompTA, pompEdge, pompHeight } from './pompadour.mjs';
 import { faceParams, headModel, buildHead, shellGrid, hairCap, paintFace, paintEye, FACE_BONES, EXPRESSIONS, FACE_TARGETS, faceTargets } from './face.mjs';
 const HEAD_GROUPS = ['face', 'lash'];
@@ -142,7 +143,24 @@ function headOf(sp, world) {
     const zf = front(t) * HY, zb = rear(t) * HY, cz = hc[2] + (zf + zb) / 2 * (K.d), rz = Math.abs(zf - zb) / 2 * K.d;
     return { c: [0, hc[1] + HY * t, cz], U: [1, 0, 0], V: [0, 0, 1], ru: Math.max(0.002, R * wide(t) * cap * k + add2), rv: Math.max(0.002, rz * k + add2), e: lerp(2.2, 2.5 + 0.5 * (K.jaw - 1), ss(0.3, -0.3, t)) };
   };
-  const M = headModel({ hc, R, RZ, HY, HS, ring }, faceParams(sp.face));
+  const features = faceParams(sp.face);
+  if (sp.hero) {
+    // The lids, eyeball and underlying bone all follow the same landmarks.
+    // Keep the opening within the 0.74 rad travel of the blink morph.
+    features.eyeR *= sp.shades ? 1 : 1.09;
+    features.lidUp += .026;
+    features.lidLow += .04;
+    features.prot -= .019;
+    features.eyeX -= .003;
+    features.browTilt *= .87;
+    features.browThick *= .9;
+    features.socket *= .84;
+    features.tm = -.555;
+    features.mw *= sp.name === 'mika' ? 1.08 : 1.045;
+    features.relax = .96;
+    features.naso *= .8;
+  }
+  const M = headModel({ hc, R, RZ, HY, HS, ring }, features);
   HEADS.set(sp.name, M);
   return M;
 }
@@ -282,6 +300,8 @@ const walkPose = (t, period, run) => {
     UpperArmR: { r: [-S(ph) * (run ? 0.85 : 0.5) + (run ? -0.3 : 0), 0, run ? -0.2 : -0.14] }, LowerArmR: { r: [-(run ? 1.7 : 0.35) - Math.max(0, S(ph)) * 0.4, 0, 0] },
   });
 };
+clip('sidestep', 1, true, t => walkPose(t, 1, false), ['rook','mika','jet','dolly']);
+clip('shuffle', 1, true, t => walkPose(t, 1, false), ['rook','mika','jet','dolly']);
 clip('walk', 1, true, (t) => {
   const p = walkPose(t, 1, false);
   // a little swagger: shoulders roll with the step, fists stay loose
@@ -332,9 +352,13 @@ clip('kick', 0.55, false, keyed([
   [0.37, KICK_EXT, 'io'],
   [0.45, G({ UpperLegR: { r: [-1.2, 0, -0.1] }, LowerLegR: { r: [1.7, 0, 0] } }), 'io'],
   [0.55, GUARD, 'io']]));
+// Hero leg paths are solved in fighterPose. NPC kicks keep the original keys.
+for (const [name,ticks] of [['dashkick',34],['stomp',30],['launcher',38],['backfist',24]])
+  clip(name, ticks/60, false, () => GUARD, ['rook','mika','jet','dolly']);
 const FLY = G({ Hips: { p: [0, 0, 0], r: [-0.2, 0, 0] }, Spine: { r: [-0.35, 0, 0] }, Chest: { r: [-0.2, 0, 0] }, Head: { r: [0.3, 0, 0] },
   UpperLegR: { r: [-1.6, 0, -0.1] }, LowerLegR: { r: [0.05, 0, 0] }, FootR: { r: [0.5, 0, 0] }, UpperLegL: { r: [-0.3, 0, 0.1] }, LowerLegL: { r: [1.9, 0, 0] },
   UpperArmL: { r: [-0.6, 0, 1.0] }, UpperArmR: { r: [0.3, 0, -1.0] }, LowerArmL: { r: [-0.8, 0, 0] }, LowerArmR: { r: [-0.8, 0, 0] } });
+clip('land', 19/60, false, () => GUARD, ['rook','mika','jet','dolly']);
 clip('jumpkick', 0.8, false, keyed([
   [0, G({ Hips: { p: [0, -0.18, 0] }, UpperLegL: { r: [-0.7, 0, 0.1] }, LowerLegL: { r: [1.2, 0, 0] }, UpperLegR: { r: [-0.7, 0, -0.1] }, LowerLegR: { r: [1.2, 0, 0] } })],
   [0.1, G({ UpperLegL: { r: [-1.2, 0, 0.1] }, LowerLegL: { r: [2.0, 0, 0] }, UpperLegR: { r: [-1.3, 0, -0.1] }, LowerLegR: { r: [2.0, 0, 0] }, Spine: { r: [0.3, 0, 0] } }), 'out'],
@@ -468,9 +492,7 @@ clip('spin', 0.7, false, (t) => {
   return lerpPose(G({ ...SPIN_ARMS, Hips: { p: [0, -0.12, 0], r: [0, PI * 2, 0] } }), merge(GUARD, { Hips: { p: [0, -0.07, 0], r: [0, PI * 2 + 0.18, 0] } }), EASE.io((t - 0.52) / 0.18));
 });
 // Dolly's own moves (the windows are the shared attacks': hammer = finisher, headbutt = kick, lariat = spin)
-const HAMMER_UP = G({ Hips: { p: [0, 0.0, -0.1] }, Spine: { r: [-0.45, 0, 0] }, Chest: { r: [-0.3, 0, 0] }, Head: { r: [-0.2, 0, 0] }, UpperArmL: { r: [-3.0, -0.2, -0.1] }, UpperArmR: { r: [-3.0, 0.2, 0.1] }, LowerArmL: { r: [-0.5, 0, 0] }, LowerArmR: { r: [-0.5, 0, 0] }, UpperLegL: { r: [-0.25, 0, 0.12] }, LowerLegL: { r: [0.3, 0, 0] }, UpperLegR: { r: [0.15, 0, -0.12] }, LowerLegR: { r: [0.2, 0, 0] } });
-const HAMMER_DN = G({ Hips: { p: [0, -0.26, 0.14] }, Spine: { r: [0.75, 0, 0] }, Chest: { r: [0.35, 0, 0] }, Head: { r: [-0.2, 0, 0] }, UpperArmL: { r: [-1.3, -0.25, -0.1] }, UpperArmR: { r: [-1.3, 0.25, 0.1] }, LowerArmL: { r: [-0.25, 0, 0] }, LowerArmR: { r: [-0.25, 0, 0] }, UpperLegL: { r: [-0.85, 0, 0.14] }, LowerLegL: { r: [1.05, 0, 0] }, UpperLegR: { r: [0.3, 0, -0.14] }, LowerLegR: { r: [0.65, 0, 0] } });
-clip('hammer', 0.72, false, keyed([[0, GUARD], [0.27, HAMMER_UP, 'io'], [0.37, HAMMER_DN, 'in'], [0.5, HAMMER_DN, 'io'], [0.72, GUARD, 'io']]), ['dolly']);
+clip('hammer', 42/60, false, () => GUARD, ['dolly']);
 const BUTT_BACK = G({ Hips: { p: [0, -0.08, -0.08] }, Spine: { r: [-0.35, 0, 0] }, Chest: { r: [-0.2, 0, 0] }, Head: { r: [-0.35, 0, 0] }, UpperArmL: { r: [-1.2, 0, 0.3] }, UpperArmR: { r: [-1.2, 0, -0.3] }, LowerArmL: { r: [-1.6, 0, 0] }, LowerArmR: { r: [-1.6, 0, 0] } });
 const BUTT_IN = G({ Hips: { p: [0, -0.1, 0.16] }, Spine: { r: [0.55, 0, 0] }, Chest: { r: [0.3, 0, 0] }, Head: { r: [0.5, 0, 0] }, UpperArmL: { r: [-1.5, 0, 0.3] }, UpperArmR: { r: [-1.5, 0, -0.3] }, LowerArmL: { r: [-1.1, 0, 0] }, LowerArmR: { r: [-1.1, 0, 0] }, UpperLegL: { r: [-0.6, 0, 0.1] }, LowerLegL: { r: [0.65, 0, 0] }, UpperLegR: { r: [0.3, 0, -0.1] }, LowerLegR: { r: [0.3, 0, 0] } });
 clip('headbutt', 0.56, false, keyed([[0, GUARD], [0.17, BUTT_BACK, 'io'], [0.25, BUTT_IN, 'in'], [0.38, BUTT_IN, 'io'], [0.56, GUARD, 'io']]), ['dolly']);
@@ -701,7 +723,7 @@ function build(sp) {
     // the belly moves with its spring bone
     if (belly > 0) { const kb = SACK ? 0.85 * gauss(y - (yS - 0.02), 0.12) * Math.pow(Math.max(0, Math.sin(a)), 2) : Math.min(0.9, 0.85 * ss(gutFold - 0.03, gutFold + 0.07, y) * ss(gutTop + 0.01, gutPeak + 0.02, y) + 0.14 * softChest / 0.16 * gauss(y - (yC + 0.035), 0.05)) * ss(-0.35, 0.75, Math.sin(a)); w = w.map(([b, x]) => [b, x * (1 - kb)]); w.push([BI.Belly, kb]); }
     // shoulders follow the arm a little; the seat follows the thighs a little
-    const ka = 0.55 * ss(sw - 0.08, sw + 0.02, ax) * ss(ySh - 0.12, ySh - 0.02, y) * (1 - ss(ySh + 0.05, ySh + 0.1, y) * 0.5);
+    const ka = (hero ? .26 : .55) * ss(sw - 0.08, sw + 0.02, ax) * ss(ySh - 0.12, ySh - 0.02, y) * (1 - ss(ySh + 0.05, ySh + 0.1, y) * 0.5);
     if (ka > 0) { w = w.map(([b, x]) => [b, x * (1 - ka)]); w.push([BI['UpperArm' + sd], ka]); }
     const kl = 0.45 * ss(yHip + 0.05, yHip - 0.08, y) * ss(0.02, 0.1, ax);
     if (kl > 0) { w = w.map(([b, x]) => [b, x * (1 - kl)]); w.push([BI['UpperLeg' + sd], kl]); }
@@ -712,14 +734,22 @@ function build(sp) {
     // Anchor the deltoid on the chest. Blend the inside of the elbow
     // over a longer span than the point on the outside of the joint.
     const d = hero ? .027 + .048 * ss(-.035, .04, P[2]) : .04;
-    const a = hero ? ss(ySh + .064, ySh - .09, y) : ss(ySh + .07, ySh - .05, y);
+    // The anterior deltoid rotates with the arm. Anchor its inner edge
+    // to the clavicle and preserve a round shoulder under a raised guard.
+    const cap = ss(sw-.065,sw+.04,Math.abs(P[0]));
+    const a = hero ? ss(ySh + .014 + .036*cap, ySh - .131 + .05*cap, y) : ss(ySh + .07, ySh - .05, y);
     const b = ss(yEl + d, yEl - d, y), c = ss(yWr + .03, yWr - .02, y);
     return [[BI.Chest, 1 - a], [BI['UpperArm' + sd], a * (1 - b)], [BI['LowerArm' + sd], a * b * (1 - c)], [BI['Hand' + sd], a * b * c]];
   };
   const legW = (P, side) => {
     const y = P[1], sd = side;
     const d = hero ? .033 + .056 * ss(.05, -.06, P[2]) : .05;
-    const a = ss(yHip + .07, yHip - (hero ? .115 : .08), y), b = ss(yKn + d, yKn - d, y), c = ss(yAn + .06, yAn, y);
+    // Let the outer thigh draw the fabric down from the hip. Keep the
+    // centre seam on the pelvis so a lifted knee cannot pull it across.
+    const outer = ss(.025,.165,Math.abs(P[0]));
+    const thigh = ss(0,.086,Math.abs(P[0])+Math.max(0,yHip-.033-y)*.98);
+    const a = hero ? ss(yHip+.064, yHip-.104-.127*outer, y)*thigh : ss(yHip+.07, yHip-.08, y);
+    const b = ss(yKn + d, yKn - d, y), c = ss(yAn + .06, yAn, y);
     return [[BI.Hips, 1 - a], [BI['UpperLeg' + sd], a * (1 - b)], [BI['LowerLeg' + sd], a * b * (1 - c)], [BI['Foot' + sd], a * b * c]];
   };
   const headW = (P) => { const t = ss(yHd - 0.03, yHd + 0.04, P[1]); return [[BI.Neck, 1 - t], [BI.Head, t]]; };
@@ -745,7 +775,29 @@ function build(sp) {
     [yH + 0.07, 0.168, 0.112, -0.004, 2.5], [yS + 0.03, 0.152, 0.104, 0, 2.5], [yS + 0.11, 0.165, 0.112, 0.004, 2.6], [yC + 0.02, 0.19, 0.124, 0.008, 2.7],
     [yC + 0.09, 0.2, 0.13, 0.008, 2.8], [ySh - 0.06, 0.2, 0.124, 0.002, 2.9], [ySh - 0.02, sw * 1.05 / wkTop, 0.116, -0.002, 2.8], [ySh + 0.012, sw * 0.97 / wkTop, 0.102, -0.006, 2.5], [ySh + 0.038, sw * 0.8 / wkTop, 0.088, -0.012, 2.3],
     [yN + 0.0, NECKR * 1.42 / wkTop, 0.075, -0.016, 2.4], [yN + 0.035, NECKR * 1.08 / wkTop, 0.066, -0.016, 2.2]];
-  const prof = (y) => { // interpolate the profile at y
+  // Shape the pelvis, ribcage and clavicles independently. The ribs
+  // leave room for a relaxed upper arm between the chest and shoulder.
+  if (hero) {
+    const compact = sp.name === 'mika', broad = sp.name === 'dolly';
+    const widths = [.034,.112,.156,.165,.148,.137,.148,.159,.169,.168];
+    const depths = [.034,.078,.092,.102,.092,.085,.096,.109,.115,.098];
+    for (let i=0; i<10; ++i) {
+      PROF[i][1] = widths[i] * (compact ? .973 : broad ? 1.04 : 1);
+      PROF[i][2] = depths[i] * (compact ? lerp(.98, 1.097, ss(2,5,i)) : 1);
+      PROF[i][4] = 2.16;
+    }
+    PROF[10] = [ySh-.02, sw*.92/wkTop, .086,-.002,2.13];
+    PROF[11] = [ySh+.012, sw*.835/wkTop,.081,-.004,2.1];
+    PROF[12] = [ySh+.038, sw*.69/wkTop,.077,-.008,2.1];
+    if (sp.top !== 'tank') {
+      // Carry the fabric out to the deltoid before dropping into the sleeve.
+      PROF[11][1] = sw*.94/wkTop;
+      PROF[12][1] = sw*.82/wkTop;
+    }
+  }
+  const contours = hero && [1,2,3,4].map(i=>curve(PROF.map(r=>[r[0],r[i]])));
+  const prof = (y) => {
+    if (hero) return [y,...contours.map(c=>c(y))]; // interpolate the profile at y
     let i = 0; while (i < PROF.length - 2 && PROF[i + 1][0] < y) i++;
     const A = PROF[i], Bq = PROF[i + 1], t = EASE.io(Math.max(0, Math.min(1, (y - A[0]) / (Bq[0] - A[0]))));
     return A.map((v, k) => lerp(v, Bq[k], t));
@@ -754,7 +806,7 @@ function build(sp) {
     let k = 1 + extra;
     const s = Math.sin(a), c = Math.cos(a);
     const front = Math.max(0, s), back = Math.max(0, -s);
-    k += (0.07 * chest + 0.2 * FIG.bust) * gauss(y - (yC + 0.06 - 0.02 * FIG.bust), 0.06) * (gauss(wrapA(a - (FRONT - 0.5)), 0.42) + gauss(wrapA(a - (FRONT + 0.5)), 0.42)); // pecs, a bust
+    k += (0.07 * chest + (hero ? .139 : .2) * FIG.bust) * gauss(y - (yC + 0.06 - 0.02 * FIG.bust), 0.06) * (gauss(wrapA(a - (FRONT - 0.5)), 0.42) + gauss(wrapA(a - (FRONT + 0.5)), 0.42)); // pecs, a bust
     k += 0.08 * gauss(y - (yHip + 0.03), 0.06) * (gauss(wrapA(a - (BACK - 0.5)), 0.5) + gauss(wrapA(a - (BACK + 0.5)), 0.5)); // seat
     if (SACK) k += belly * 0.3 * gauss(y - (yS - 0.01), 0.1) * Math.pow(front, 2.5);
     k += 0.07 * gutAt(y, gutPeak) * (gutD / 0.13) * Math.pow(front, 2); // the gut's front is rounder than its flanks
@@ -766,15 +818,15 @@ function build(sp) {
       const bulk = sp.name === 'rook' || sp.name === 'dolly';
       // Flared upper back, two scapular planes and a valley down the
       // sternum. Taper from ribs through the obliques into the hips.
-      k += (bulk ? .12 : .064) * gauss(y - yC, .124) * Math.abs(c) ** 3;
+      k += (bulk ? .04 : .021) * gauss(y - yC, .124) * Math.abs(c) ** 3;
       k += .09 * gauss(y - yC - .08, .085) * back * gauss(Math.abs(c) - .52, .28);
       k -= .055 * gauss(y - yC - .06, .072) * front * gauss(c, .24);
       k -= .07 * gauss(y - yS - .04, .108) * back;
       k += (bulk ? .13 : .078) * gauss(y - yHip - .038, .075) * back;
-      k += .055 * gauss(y - yH, .066) * Math.abs(c) ** 4;
+      k += .009 * gauss(y - yH, .066) * Math.abs(c) ** 4;
       if (foldList) {
         const h = y-yH-.1;
-        k += .035 * gauss(h, .106) * Math.sin(112*h + 2.8*c + 1.3*back);
+        k += .014 * gauss(h, .106) * Math.sin(112*h + 2.8*c + 1.3*back);
       }
     }
     if (foldList) k += folds(y, a, foldList);
@@ -792,9 +844,12 @@ function build(sp) {
 
   const top = BRAWLER_PROP === 'tanktop' && sp.top === 'cutoff' ? 'tank' : sp.top ?? 'tee', bottom = sp.bottom ?? 'jeans';
   const cutoff = top === 'cutoff', gutHem = gutD > 0.08; // a gut big enough to carry the shirt up: the hem rides over it (the jeans stay under the overhang)
-  const waist = yH + 0.06; // where trousers end and the top begins
+  const waist = yH + (sp.name === 'mika' ? .123 : .06); // where trousers end and the top begins
   const shirtMat = sp.shirtMat ?? 'shirt', shirtTile = sp.shirtTile ?? 0.5; // a 1 m tile: a print or stains laid out once round the torso
-  const tuck = sp.tuck ?? !!sp.tiedSleeves;
+  const tuck = sp.tuck ?? (!!sp.tiedSleeves || hero);
+  const topUV = hero ? (p,k,j,n,a)=>[a/(2*PI),(p[1]-.94)/.72] : null;
+  const legUV = hero ? (p,k,j,n,a)=>[a/(2*PI),p[1]/1.2] : null;
+  const spareUV = hero ? (p,k,j,n)=>[j/n,.964+.02*p[1]] : null;
   // trousers over the pelvis
   const pantsFolds = [[waist - 0.03, 0.02, 0.012, FRONT, 1.0], [yHip - 0.02, 0.025, 0.015, FRONT, 0.6]];
   const briefs = bottom === 'briefs', bandTop = yHip + 0.085, sagBand = (a) => -0.012 * (0.5 + 0.5 * Math.sin(a)) - 0.006 * Math.cos(a * 2); // the waistband has given up
@@ -802,10 +857,20 @@ function build(sp) {
     m.loft('pants', [...ys(PROF[0][0], bandTop - 0.026).map((y) => ({ ...ringAt(y, 1.03, 1.04, 0.004), dy: y > yHip ? sagBand : undefined })),
       ...[[-0.022, 1.045, 0.008], [-0.019, 1.055, 0.011], [-0.002, 1.055, 0.011], [0, 1.03, 0.005]].map(([d, k, ad]) => ({ ...ringAt(bandTop + d, k, k, ad), dy: sagBand }))], { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
     m.loft('skin', [...ys(bandTop - 0.03, waist + 0.02, 0.016).map((y) => ringAt(y, 1, 1, 0, torsoMod(y)))], { n: 24, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
+  } else if (hero) {
+    // Both trouser legs join this band at a common seam above the hips.
+    const rise = ys(yHip+.066,waist,.014).map(y=>ringAt(y,1.04,1.05,.006,torsoMod(y)));
+    const lod = m.lod; m.lod = 1;
+    m.loft('pants',rise,{n:32,weights:(k,p,a)=>torsoW(p,a),uvFn:legUV});
+    if (bottom==='tight') {
+      const cuff = ys(waist-.046,waist+.004,.012).map(y=>ringAt(y,1.05,1.06,.008,torsoMod(y)));
+      m.loft('pants',cuff,{n:32,weights:(k,p,a)=>torsoW(p,a),uvFn:spareUV});
+    }
+    m.lod = lod;
   } else
-  m.loft(bottom === 'none' ? 'skin' : 'pants', [...ys(PROF[0][0], waist).map((y) => ringAt(y, 1.04, 1.05, 0.006, torsoMod(y, 0, pantsFolds))), ...(gutHem ? [{ ...ringAt(gutFold, 1.0, 1.0, 0), c: [0, gutFold + 0.03, prof(gutFold)[3]] }] : [])], { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
+  m.loft(bottom === 'none' ? 'skin' : 'pants', [...ys(PROF[0][0], waist).map((y) => ringAt(y, 1.04, 1.05, 0.006, torsoMod(y, 0, pantsFolds))), ...(gutHem ? [{ ...ringAt(gutFold, 1.0, 1.0, 0), c: [0, gutFold + 0.03, prof(gutFold)[3]] }] : [])], { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5, uvFn:legUV });
   // the upper body: a shirt from the waist up (bare skin for none), with a hem that flares and waist folds
-  const shirtTop = top === 'tank' ? ySh - (hero ? .054 : .02) : yN;
+  const shirtTop = top === 'tank' ? ySh - (hero ? .112 : .02) : yN;
   const crew = cutoff || gutHem, dip = (y) => (a) => -0.02 * ss(yN - 0.05, yN, y) * gauss(wrapA(a - FRONT), 0.85); // a crew neck: it dips at the front of the throat
   const hemY = tuck ? waist : waist - 0.06;
   const shirtFolds = [[hemY + 0.06, 0.018, 0.012, FRONT, 1.2], [hemY + 0.12, 0.014, 0.012, FRONT + 0.6, 0.6], [hemY + 0.1, 0.012, 0.012, FRONT - 0.7, 0.6], [yC - 0.02, 0.01, 0.015, null]];
@@ -831,7 +896,15 @@ function build(sp) {
     const loose = (y) => (cutoff ? (hero ? .28 : 1) * ss(yC + .03, yS - .02, y) : 0);
     const rings = ys(hemY, shirtTop).map((y) => ({ ...ringAt(y, 1.05 + 0.09 * loose(y), 1.06 + 0.07 * loose(y), 0.01 + 0.017 * loose(y), torsoMod(y, 0, shirtFolds)), e: cutoff ? lerp(prof(y)[4], 2.1, loose(y)) : prof(y)[4], dy: cutoff ? dip(y) : undefined }));
     rings.unshift({ ...ringAt(hemY, 1.06 + 0.09 * loose(hemY), 1.07 + 0.07 * loose(hemY), 0.008 + 0.017 * loose(hemY), torsoMod(hemY)), e: cutoff ? 2.1 : prof(hemY)[4], c: [0, hemY - 0.005, prof(hemY)[3]] });
-    m.loft(shirtMat, rings, { n: 32, weights: (k, P, a) => torsoW(P, a), tile: shirtTile });
+    if (hero && top !== 'tank') {
+      // Turn the last row of the shirt into a continuous ribbed collar.
+      // The front of the crew neck keeps its dip through the entire fold.
+      for (const [rise, radius] of [[.006,1.52],[.012,1.36],[.012,1.13],[.005,.83]]) {
+        rings.push({c:[0,yN+rise,-.015],U:X,V:Z,ru:NECKR*radius,rv:NECKR*radius*.93,
+          e:2.2,dy:crew ? dip(yN) : undefined});
+      }
+    }
+    m.loft(shirtMat, rings, { n: hero ? 46 : 32, weights: (k, P, a) => torsoW(P, a), tile: shirtTile, uvFn:topUV });
     if (hero && cutoff) {
       // Contrasting bound hem and inset panels down the sides of the knit.
       for (const side of [0,PI]) {
@@ -846,37 +919,92 @@ function build(sp) {
     }
     }
     if (top === 'tank') { // straps over the shoulders and skin above
-      skinUpper(shirtTop - 0.02);
+      if (!hero) skinUpper(shirtTop - .02);
       if (hero) {
-        // The broad straps follow the chest surface and its skin weights.
-        for (const sign of [-1, 1]) {
-          const panel = ys(shirtTop-.036, ySh+.065, .01).map(y => {
-            const u = ss(shirtTop, ySh+.065, y);
-            const r = ringAt(y, 1.05, 1.06, .012, torsoMod(y));
-            const a = sign > 0 ? .87 : PI-.87;
-            return { ...r, arc: [a-.34-.1*u, a+.34+.1*u] };
-          });
-          const back = panel.map(r => ({ ...r, arc: [-r.arc[1],-r.arc[0]] }));
-          for (const strip of [panel,back]) m.loft(shirtMat, strip, { n: 9, arc: strip[0].arc, weights: (k,p,a) => torsoW(p,a) });
-          const side = sign > 0 ? 0 : PI;
-          m.loft(shirtMat, panel.slice(-4).map(r => ({...r, arc:[side-1.06,side+1.06]})),
-            { n: 18, arc:[side-1.06,side+1.06], weights:(k,p,a)=>torsoW(p,a) });
+        // Each half of the yoke climbs from the ribcage, opens at
+        // the armhole and returns over the shoulder. Binding follows
+        // the same arc as the main cloth, including the scoop neck.
+        const binding = sp.name === 'dolly' ? 'pants' : 'band';
+        const athletic = sp.name === 'mika';
+        const scoopStart = front=>front ? shirtTop+(athletic ? .049 : .031) : ySh-.032;
+        const panel = (y, side, front, trim) => {
+          const u = ss(shirtTop, ySh+.056, y);
+          const outer = (.37 + .13*u)*ss(shirtTop-.016, ySh-.042, y);
+          const edge = trim ? .002 : 0;
+          const r = ringAt(y, 1.05, 1.06, .012+edge, torsoMod(y));
+          const hw = sp.name === 'mika' ? .083 : .094;
+          // A quarter ellipse leaves a horizontal tangent at centre front.
+          const t = Math.max(0,Math.min(1,(y-scoopStart(front))/(ySh+.04-scoopStart(front))));
+          const width = hw * Math.sqrt(athletic ? t*(2-t) : ss(scoopStart(front),ySh+.04,y));
+          const inner = Math.acos(Math.min(.79,(width/r.ru)**(r.e*.5)));
+          r.rv += .008*u;
+          const a = side > 0 ? 0 : PI, d = side*(front ? 1 : -1);
+          const band = athletic ? Math.min(.098,.21*(inner-outer)) : .070;
+          const arc = [a+d*(trim ? inner-band : outer), a+d*inner].sort((a,b)=>a-b);
+          // Wrap both halves onto one shoulder seam. Use the same position
+          // and skin weights at the ridge so it stays closed in a raised guard.
+          const turn = ss(ySh-.024,ySh+.071,y);
+          return {...r, arc, shape(p,theta) {
+            const f = (inner-(theta-a)*d)/(inner-outer);
+            const x = lerp(hw+.005,sw*(athletic ? .92 : .83),f);
+            if (athletic && trim) {
+              // Drop the binding below the bottom of the scoop, keeping
+              // its two ends joined on the centreline.
+              const edgeT = (inner-(theta-a)*d)/band;
+              const drop = edgeT*(1-ss(0,.58,t));
+              if (drop > 0) {
+                const h = y-.013*drop, angle = theta+d*band*drop;
+                const under = ringAt(h,1.05,1.06,.012+edge,torsoMod(h));
+                const size = under.mod(angle);
+                const power = x=>Math.sign(x)*Math.abs(x)**(2/under.e);
+                p[0] = under.ru*size*power(Math.cos(angle));
+                p[1] = h;
+                p[2] = under.c[2]+(under.rv+.008*ss(shirtTop,ySh+.056,h))*size*power(Math.sin(angle));
+              }
+            }
+            p[0] = lerp(p[0],side*x,turn);
+            p[1] += turn*(.008-.032*f+edge);
+            p[2] = lerp(p[2],-.015+(front ? 1 : -1)*(.071+ySh-y)*2.05,turn);
+            // Raise the cloth onto the sloping trapezius at this x,z.
+            if (turn > 0) {
+              let lo = p[1], hi = yN+.033;
+              for (let i=0;i<9;i++) {
+                const h = (lo+hi)*.5, skin = ringAt(h);
+                const a = Math.atan2((p[2]-skin.c[2])/skin.rv,p[0]/skin.ru);
+                const k = torsoMod(h)(a)+clavicle(h,a);
+                const margin = .007+edge;
+                const outside = (Math.abs(p[0])/(skin.ru*k+margin))**skin.e
+                  + (Math.abs(p[2]-skin.c[2])/(skin.rv*k+margin))**skin.e;
+                if (outside < 1) lo=h;
+                else hi=h;
+              }
+              p[1] = lo;
+            }
+          }};
+        };
+        for (const side of [-1,1]) for (const front of [true,false]) {
+          for (const trim of [false,true]) {
+            const start = trim ? scoopStart(front) : shirtTop-.024;
+            const levels = ys(start,ySh+.071,.009);
+            if (athletic) {
+              const bottom = scoopStart(front);
+              levels.push(bottom+.001,bottom+.004);
+              if (!trim) levels.push(bottom);
+              levels.sort((a,b)=>a-b);
+            }
+            const rr = levels.map(y=>panel(y,side,front,trim));
+            m.loft(trim ? binding : shirtMat,rr,{
+              n:trim ? 5 : 19,arc:rr[0].arc,weights:(k,p,a)=>torsoW(p,a),uvFn:trim ? null : topUV
+            });
+          }
         }
       } else { const yS1 = ySh + 0.044, strapP = (ac) => { const r = ringAt(yS1, 1, 1, 0.006), sc = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), 2 / e); return [r.ru * sc(Math.cos(ac), r.e), yS1 + 0.004, r.c[2] + r.rv * sc(Math.sin(ac), r.e)]; };
       for (const ac of [0.72, -0.72, PI - 0.72, -PI + 0.72]) // straps: front and back, left and right, an even width
         m.loft(shirtMat, ys(shirtTop - 0.03, yS1, 0.012).map((y) => { const r = ringAt(y, 1, 1, 0.006, torsoMod(y)), w = 0.016 / Math.max(0.05, r.ru); return { ...r, arc: [ac - w, ac + w] }; }), { n: 3, arc: [ac - 0.1, ac + 0.1], weights: (k, P, a) => torsoW(P, a), tile: 0.3 });
       for (const [af, ab] of [[0.72, -0.72], [PI - 0.72, -PI + 0.72]]) m.capsule(shirtMat, strapP(af), strapP(ab), 0.0075, 0.0075, { weights: (t, P) => torsoW(P, FRONT), n: 5, caps: 1, rings: 2, ratio: 0.5 }); }
-    } else { // a collar
-      m.loft(shirtMat, [ringAt(yN - 0.02, 1.0, 1.0, 0.012), ringAt(yN + 0.002, 1.0, 1.0, 0.016), ringAt(yN + 0.012, 0.96, 0.96, 0.012)].map((r) => (crew ? { ...r, dy: dip(yN) } : r)), { n: 24, weights: (k, P, a) => torsoW(P, a), tile: 0.3 });
+    } else if (!hero) { // a collar
+      m.loft(shirtMat, [ringAt(yN - 0.02, 1.0, 1.0, 0.012), ringAt(yN + 0.002, 1.0, 1.0, 0.016), ringAt(yN + 0.012, 0.96, 0.96, 0.012)].map((r) => (crew ? { ...r, dy: dip(yN) } : r)), { n: 24, weights: (k, P, a) => torsoW(P, a), tile: 0.3, uvFn:spareUV });
     }
-  }
-  if (hero && top !== 'tank') {
-    // Close the turned-in neckline down to the neck mesh, including
-    // the dropped front of Jet's crew collar.
-    const inner = (y,r) => ({c:[0,y,-.015],U:X,V:Z,ru:r,rv:r*.93,e:2.2});
-    m.loft(shirtMat,[{...ringAt(yN+.001,1,1,.018), dy:crew?dip(yN):undefined},
-      inner(yN+.008,NECKR*1.14),inner(yN+.003,NECKR*.8)],
-      {n:28,weights:(k,p,a)=>torsoW(p,a),tile:.3});
   }
   if (sp.tiedSleeves) { // the coverall's top half peeled down: its sleeves round the waist, knotted in front, the ends hanging
     if (hero) m.loft('pants',ys(waist-.065,waist+.012,.01).map(y =>
@@ -960,21 +1088,54 @@ function build(sp) {
   // a thick neck grows sideways more than forward. Its top stays inside the skull so turning the head never opens a gap.
   const hcN = hN.hc, hyN = hN.HY, yTop = hcN[1] - 0.12 * hyN, nd = NECKR * 0.9;
   m.lod = 0.75;
-  m.loft('skin', ys(yN - 0.02, yTop, 0.012).map((y) => { const u = ss(yN - 0.02, yTop, y); return { c: [0, y, lerp(-0.2, -0.13, u) * hyN], U: X, V: Z, ru: NECKR * (1 + 0.42 * ss(yN + 0.045, yN - 0.01, y)), rv: nd * (1 + 0.1 * ss(yN + 0.04, yN - 0.02, y)), e: 2.2,
+  // Carry the throat forward into the back of the jaw. The paired muscles
+  // run from behind the ears to the notch between the collarbones.
+  if (hero) {
+    // A single continuous surface from the exposed chest to the nape
+    // prevents a hard seam across the throat when the guard twists.
+    const open = top === 'tank';
+    const rings = ys(open ? shirtTop - .02 : yN - .02, yTop, .009).map(y => {
+      const torso = ringAt(y, 1, 1, 0, a => torsoMod(y)(a) + clavicle(y, a));
+      if (open && y < yN - .011) return torso;
+      const u = ss(yN, yHd + .052, y);
+      const root = ss(yN + .042, yN - .014, y);
+      const tendon = .38 + .95*u;
+      const neck = {
+        c: [0, y, (-.19 + .29*u) * hyN], U: X, V: Z,
+        ru: NECKR * (.92 + .53*root + .09*u), rv: nd * (.95 + .15*root + .23*u), e: 2,
+        mod: a => {
+          const t = Math.abs(wrapA(a - FRONT));
+          return 1 + .076*gauss(t - tendon, .25) + .054*gauss(t, .34)*gauss(y - yHd + .019, .021);
+        }
+      };
+      if (!open) return neck;
+      const w = ss(yN - .011, yN + .034, y);
+      for (const key of ['ru', 'rv', 'e']) neck[key] = lerp(torso[key], neck[key], w);
+      neck.c[2] = lerp(torso.c[2], neck.c[2], w);
+      const shape = neck.mod;
+      neck.mod = a => lerp(torso.mod(a), shape(a), w);
+      return neck;
+    });
+    m.loft('skin', rings, { n: 40, weights: (k, P, a) => P[1] < yN + .01 ? torsoW(P, a) : headW(P), tile: .3 });
+  } else m.loft('skin', ys(yN - 0.02, yTop, 0.012).map((y) => { const u = ss(yN - 0.02, yTop, y); return { c: [0, y, lerp(-0.2, -0.13, u) * hyN], U: X, V: Z, ru: NECKR * (1 + 0.42 * ss(yN + 0.045, yN - 0.01, y)), rv: nd * (1 + 0.1 * ss(yN + 0.04, yN - 0.02, y)), e: 2.2,
     mod: (a) => 1 + 0.035 * (sp.adam === false ? 0 : 1) * gauss(wrapA(a - FRONT), 0.26) * gauss(y - (yN + 0.04), 0.018) + 0.05 * (gauss(wrapA(a - FRONT - 0.95), 0.35) + gauss(wrapA(a - FRONT + 0.95), 0.35)) * ss(yTop, yN, y) }; }), { n: 24, weights: (k, P) => (P[1] < yN + 0.01 ? torsoW(P, 0) : headW(P)), tile: 0.3 });
-  m.lod = 0.5;
+  m.lod = hero ? .82 : .5;
 
   // ── head: a sculpted face (sockets, eyes and lids, nose, lips and a mouth that opens, teeth, ears) on the head envelope ──
   const M = headOf(sp, world), { hc, R, RZ, HY } = M.H, headRing = M.H.ring, F = M.F;
-  buildHead(m, M, BI, { glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: 48, rows: 40 });
+  buildHead(m, M, BI, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
   if (sp.shades && hero) {
-    // Paired lenses resting above the brow, arms reaching the temples.
-    const p = M.surf(0,.44);
+    // Close-fitting wraparounds with small brass hinges. Carry the
+    // temples back to the ears, leaving daylight below the frame.
+    const p = M.surf(0,.052);
+    p[2] += .006;
     m.capsule('shades',add(p,[-.02,0,.003]),add(p,[.02,0,.003]),.006,.006,{bone:BI.Head,caps:1,n:6});
     for (const s of [-1,1]) {
-      const lens = add(p,[s*.041,.004,-.004]);
-      m.ellipsoid('shades',lens,.044,.019,.011,{bone:BI.Head,e:3.5,steps:6,n:13});
-      m.capsule('shades',add(lens,[s*.037,0,0]),add(hc,[s*R,.018,-.016]),.008,.005,{bone:BI.Head,n:7,caps:1});
+      const lens = add(p,[s*.041,-.001,-.004]);
+      m.ellipsoid('shades',lens,.043,.020,.010,{bone:BI.Head,e:3.4,steps:8,n:18,
+        U:norm([1,0,-s*.25]),V:norm([s*.25,0,1])});
+      m.ellipsoid('buckle',add(lens,[s*.036,.006,-.001]),.005,.004,.004,{bone:BI.Head,n:7,steps:4});
+      m.capsule('shades',add(lens,[s*.037,.004,-.006]),add(hc,[s*R,.018,-.016]),.006,.004,{bone:BI.Head,n:7,caps:1});
     }
   } else if (sp.shades) { // pushed up on the forehead
     const P = M.surf(0, 0.4);
@@ -1073,9 +1234,9 @@ function build(sp) {
     if (hero) {
       // A lifted forelock sweeps across the crown above close-cut sides.
       for (let j=-3;j<=3;j++) {
-        const p=add(hc,[R*j*.22,HY*(.69-.028*Math.abs(j)),RZ*.55]);
-        m.cone('hair',p,add(p,[.026,.065-.007*Math.abs(j),-.038]),
-          .033,{bone:BI.Head,n:10,bend:[.005,-.008,-.05],pow:.66});
+        const p=add(hc,[R*j*.215,HY*(.72-.026*Math.abs(j)),RZ*.507]);
+        m.cone('hair',p,add(p,[.034,.061-.006*Math.abs(j),-.055]),
+          .033,{bone:BI.Head,n:10,bend:[.007,-.024,-.049],pow:.58});
       }
     }
     const n = hairCut === 'crop' ? 120 : 90;
@@ -1134,9 +1295,30 @@ function build(sp) {
   }
   if (hairCut === 'ponytail') { // swept back over the scalp to a tie at the crown, the tail on its spring bones
     slick();
-    if (hero) for (const s of [-1,1]) {
-      const p=add(hc,[s*.68*R,.75*HY,.54*RZ]);
-      m.cone('hair',p,add(p,[s*.017,-.066,.023]),.024,{bone:BI.Head,n:9,bend:[s*.014,-.034,-.045]});
+    if (hero) {
+      // Lay the fringe over the wrap, then turn it back toward the ear.
+      // Follow the skull in angle and height so the locks hold in profile.
+      const lock = (side, start, sweep, end, width, offset) => {
+        const points = [], rings = [];
+        for (let i=0;i<=12;i++) {
+          const u=i/12, a=PI/2+side*(start+sweep*Math.sin(u*1.55));
+          const y=.87-(.87-end)*u**1.26;
+          const [center,normal]=scalpPt(y,a,-.005+.011*ss(0,.3,u)+offset+.006*gauss(y-.53,.165));
+          const w=width*(.62+.42*Math.sin(PI*u))*(1-.95*ss(.48,1,u));
+          rings.push({c:center,V:normal,ru:w,rv:.61*w});
+          points.push(add(center,mul(normal,w*.44)));
+        }
+        for (let i=0;i<rings.length;i++) {
+          const tangent=sub(rings[Math.min(i+1,12)].c,rings[Math.max(0,i-1)].c);
+          rings[i].U=norm(cross(rings[i].V,tangent));
+        }
+        m.loft('hair',rings,{bone:BI.Head,n:8,tile:.18});
+        card(points,width*1.8,.001,0,onHead);
+      };
+      lock(1,-.16,1.16,-.12,.016,.001);
+      lock(1,.19,.98,-.41,.012,0);
+      lock(-1,.47,.56,-.34,.013,.001);
+      lock(-1,.47,.81,-.07,.009,0);
     }
     const tie = add(hc, [0, HY * 0.5, -RZ * 1.03]);
     m.capsule('band', add(tie, [0, 0.008, 0.012]), add(tie, [0, -0.006, -0.01]), 0.02 * HS, 0.02 * HS, { bone: BI.Head, n: 12, caps: 2 });
@@ -1149,21 +1331,33 @@ function build(sp) {
       const pts = growS(p, to, L0 * 0.98, 6, (k, q, d) => add(d, mul(norm(sub(tie, q)), 0.35)), 0.002 + 0.003 * rnd());
       card(pts, 0.042 * HS, 0.036 * HS, 0, onHead);
     }
-    { const a = add(tie, [0, -0.004, -0.012]), b = add(a, [0, -0.12, -0.07]), c = add(b, [0, -0.15, -0.01]);
-      m.capsule('hair', a, b, 0.024 * HS, 0.036 * HS, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 12, caps: 3, ratio: 0.8, mod: (an) => 1 + 0.08 * Math.sin(an * 6) });
-      m.capsule('hair', b, c, 0.036 * HS, 0.008 * HS, { weights: (t) => [[BI.HairA, 1 - t], [BI.HairB, t]], n: 12, caps: 3, ratio: 0.8, mod: (an) => 1 + 0.08 * Math.sin(an * 6) }); }
     const tw = (sv) => (sv < 0.4 ? [[BI.Head, 1 - sv / 0.4], [BI.HairA, sv / 0.4]] : [[BI.HairA, 1 - (sv - 0.4) / 0.6], [BI.HairB, (sv - 0.4) / 0.6]]);
+    // The opaque core and fine strands follow one spring-weighted curve.
+    // Lift at the tie, then turn down and sweep forward through the tips.
+    const tail = (t,a,r) => {
+      const fan = Math.sin(PI*t*.9);
+      return add(tie,[Math.cos(a)*r*(.29+fan)+.011*Math.sin(6*t),
+        -.285*t+.034*Math.sin(t*PI*1.42)+Math.sin(a)*r*.5*(1-t),
+        -.009-.103*Math.sin(2.61*t)-.024*t+Math.sin(a)*r*fan]);
+    };
+    const core = Array.from({length:15},(_,i)=>{
+      const t = i/14, w = (.019+.024*Math.sin(PI*t))*(1-.86*ss(.57,1,t));
+      return {c:tail(t,0,0),U:X,V:norm([0,-.28*Math.cos(2.61*t),.285-.152*Math.cos(4.46*t)]),
+        ru:w, rv:.83*w, mod:a=>1+.095*Math.sin(6*a+3*t)};
+    });
+    m.loft('hair',core,{n:12,weights:i=>tw(i/14),tile:.19});
     for (let i = 0; i < 44; i++) {
-      const ang = rnd() * PI * 2, rr2 = 0.012 * Math.sqrt(rnd()), p = add(tie, [Math.cos(ang) * rr2, Math.sin(ang) * rr2 * 0.6, -0.008]);
-      const len = (0.22 + 0.14 * rnd()) * HL, spread = [Math.cos(ang) * 0.1, 0.1, Math.sin(ang) * 0.08 - 0.5];
-      const pts = grow(p, add([0, 0.25, -1], spread), len, 9, (k, q, d) => add(d, [Math.cos(ang) * 0.04 * (k < 4 ? 1 : -1.2), -0.32, 0.02]));
-      card(pts, 0.036 * HS, 0.012 * HS, ang, (sv) => tw(sv), { outAt: () => norm([Math.cos(ang) * 0.3, 0.35, 0.9]) });
+      const ang = rnd()*PI*2, radius = .022+.019*rnd(), reach = .79+.32*rnd();
+      const locks = Array.from({length:11},(_,k)=>tail(k/10*reach,ang+.036*k,radius));
+      card(locks,.029*HS,.0018*HS,.35*Math.sin(ang),t=>tw(Math.min(1,t*reach)),{
+        outAt:i=>[Math.cos(ang+.036*i),0,Math.sin(ang+.036*i)]
+      });
     }
   }
   if (hairCut === 'bun') { // pulled tight up the head to a bun on the crown, wisps left at the nape
     slick();
     const bun = add(hc, [0, HY * 1.02, -RZ * 0.42]);
-    m.ellipsoid('hair', bun, 0.058 * HS, 0.05 * HS, 0.058 * HS, { bone: BI.Head, steps: 7, n: 18, e: 2.1, tile: 0.2, mod: (a) => 1 + 0.05 * Math.sin(a * 5) });
+    m.ellipsoid('hair', bun, 0.058 * HS, 0.05 * HS, 0.058 * HS, { bone: BI.Head, steps: hero ? 12 : 7, n: hero ? 24 : 18, e: 2.1, tile: 0.2, mod: (a) => 1 + 0.05 * Math.sin(a * 5) });
     for (let i = 0; i < 110; i++) { // strands drawn up over the scalp to the bun
       const t = lerp(0.3, 0.98, Math.pow(rnd(), 0.7)), a = PI / 2 + (rnd() * 2 - 1) * PI * 0.97, [p] = scalpPt(t, a, 0.0012 + 0.003 * rnd());
       if (t < hairEdge(((a % (2 * PI)) + 2 * PI) % (2 * PI)) + 0.06) continue;
@@ -1294,7 +1488,13 @@ function build(sp) {
       for (const sd of [1, -1]) m.ellipsoid('helmet', [sd * R * 1.04, hc[1] - 0.05 * HS, hc[2] - 0.015], 0.025 * HS, 0.06 * HS, 0.06 * HS, { bone: BI.Head, steps: 5, n: 12 });
     }
   }
-  if (sp.headband) m.loft('band', [-0.014, 0.014].map((dy) => headRing(0.66 + dy / HY, 1.04, 0.009)), { n: 32, bone: BI.Head, tile: 0.3 });
+  if (hero && sp.headband) {
+    // Folded bands sit below the hairline, rolling under at both edges.
+    const wrap = sp.name === 'mika' ? [[-.015,.002],[-.013,.006],[-.008,.008],[.003,.006],[.008,.009],[.013,.006],[.015,.002]] : [[-.019,.002],[-.016,.010],[-.008,.013],[.003,.011],[.008,.014],[.019,.010],[.022,.002]];
+    m.loft('band',wrap.map(([h,d])=>({...headRing(.527+h/HY,1.02,d),
+      dy:a=>.006*Math.cos(a)-.009*Math.cos(a*2)+.002*Math.sin(4*a)
+    })),{n:38,bone:BI.Head,tile:.24});
+  }
   if (sp.headband) { const a = add(hc, [0, HY * 0.66, -RZ * 0.95]); m.capsule('band', a, add(a, [0.03, -0.14, -0.05]), 0.012, 0.008, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 6, caps: 2, ratio: 0.4 }); m.capsule('band', a, add(a, [-0.04, -0.12, -0.04]), 0.012, 0.008, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 6, caps: 2, ratio: 0.4 }); }
 
   // ── arms: deltoid, biceps and triceps, elbow, forearm, wrist; sleeves are a layer over them ──
@@ -1310,10 +1510,10 @@ function build(sp) {
       + 0.13 * gauss(y - (yEl - 0.07), 0.05) // forearm
       - 0.3 * ss(yEl - 0.07, yWr + 0.01, y); // the wrist
     if (hero) {
-      const shoulder = gauss(y-ySh+.046, .064), biceps = gauss(y-ySh+.152, .074);
+      const shoulder = gauss(y-ySh+.074, .071), biceps = gauss(y-ySh+.168, .064);
       const elbow = gauss(y-yEl,.039), fore = gauss(y-yEl+.084,.065);
-      return [armR*(k+.22*shoulder+.078*biceps-.12*elbow+.13*fore),
-        armR*(k+.19*shoulder+.21*biceps-.09*elbow+.075*fore)];
+      return [armR*(k+.022*shoulder+.11*biceps-.116*elbow+.014*fore),
+        armR*(k+.096*shoulder+.16*biceps-.089*elbow+.021*fore)];
     }
     return [armR * k * 1.05, armR * k];
   };
@@ -1321,21 +1521,40 @@ function build(sp) {
   for (const sx of [1, -1]) {
     const ax = sx * sw; const sd = sx > 0 ? 'L' : 'R';
     const ringA = (y, k = 1, add = 0, fl = null) => { const [ru, rv] = armRad(y); return { c: [ax + sx * 0.008 * gauss(y - ySh, 0.05), y, 0.004], U: X, V: Z, ru: ru * k + add, rv: rv * k + add, e: 2.15, mod: fl ? (a) => armMod(y)(a) + folds(y, a, fl) : armMod(y) }; };
-    const yTop = ySh + (cutoff ? 0 : hero ? .024 : .02), yWristEnd = yWr - 0.005; // a cut-off shirt keeps the cloth over the top of the shoulder
+    const yTop = ySh + (hero ? -.026 : cutoff ? 0 : .02), yWristEnd = yWr - 0.005; // a cut-off shirt keeps the cloth over the top of the shoulder
     const sleeveEnd = outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
     const sFolds = [[yEl + 0.04, 0.05, 0.012, BACK, 0.9], [yEl - 0.0, 0.045, 0.012, FRONT, 0.6], [yEl - 0.035, 0.04, 0.012, BACK, 0.9], [yEl + 0.08, 0.03, 0.014, null], [yWr + 0.06, 0.035, 0.012, null]];
     const skinY = ys(yWristEnd, Math.min(yTop, sleeveEnd + 0.02), 0.02).reverse();
     // Blend the shoulder into the trapezius instead of ending the arm
     // in a flat disk. Progressively draw the crown inward toward the neck.
     const dome = (k, add) => hero
-      ? [[.036,.08,.04],[.03,.49,.026],[.016,.84,.011],[.007,.96,.005]].map(([h,w,shift])=>({
-        ...ringA(yTop, w*k, add*w), mod:null, c:[ax-sx*shift,yTop+h,.003]
-      }))
+      ? Array.from({length:10},(_,j)=>{
+        // Keep the first derivative continuous into the upper arm. The
+        // acromion sits medial to the deltoid, above its rounded belly.
+        const theta = (10-j)*.152;
+        const w = Math.cos(theta), pull = 1-w;
+        const r = ringA(yTop,w*k,add*w);
+        r.c[0] -= sx*.046*pull*pull;
+        r.c[1] += Math.sin(theta)*(cutoff ? .074 : .079);
+        return r;
+      })
       : [{ ...ringA(yTop + 0.02, 0.1, add * 0.3), mod: null, c: [ax - sx * 0.022, yTop + 0.02, 0.0] }, { ...ringA(yTop + 0.012, 0.8 * k, add * 0.7), mod: null, c: [ax - sx * 0.01, yTop + 0.012, 0.002] }];
     if (skinY.length > 1) m.loft('skin', [...(sleeveEnd >= yTop ? dome(1, 0) : []), ...skinY.map((y) => ringA(y))], { n: 20, weights: (k, P) => armW(P, sd), tile: 0.3 });
-    if (cutoff) { // where the sleeve was cut off: a rough lip of the shirt round the arm hole, frayed by hand, nothing over the top of the shoulder
+    if (cutoff && hero) {
+      // Continue the knit over the inside of the same rounded shoulder.
+      // Cut each arc at the armhole so lifting the arm retains the sleeve line.
+      const inside = sx > 0 ? PI : 0;
+      const shell = [...dome(1.042, .008), ...ys(ySh-.104, yTop, .012).reverse().map(y => ringA(y, 1.042, .008))];
+      const cap = shell.map(r => {
+        const edge = sw + .002 - .026*ss(ySh, ySh-.105, r.c[1]);
+        const p = (Math.abs(r.c[0]) - edge) / r.ru;
+        const half = Math.acos(Math.max(-1, Math.min(.998, p)));
+        return {...r, arc:[inside-half, inside+half]};
+      });
+      m.loft(shirtMat, cap, {n:20, arc:cap[0].arc, weights:(k,P)=>armW(P,sd), uvFn:spareUV});
+    } else if (cutoff) { // where the sleeve was cut off: a rough lip of the shirt round the arm hole, frayed by hand, nothing over the top of the shoulder
       const inA = sx > 0 ? PI : 0, l0 = m.lod, yy = ys(ySh - 0.08, ySh + 0.012, 0.0065).reverse(); m.lod = 1;
-      m.loft(shirtMat, yy.map((y, i) => { const t = (y - (ySh - 0.08)) / 0.092, w = (0.3 + 1.35 * Math.pow(Math.max(0, Math.sin(t * PI)), 0.8)) + 0.2 * (noise1(i * 1.7, 31 + sx) - 0.5) + 0.12 * (noise1(i * 4.1, 37 + sx) - 0.5), r = ringA(y, 1.03, 0.006); return { ...r, arc: [inA - w, inA + w] }; }), { n: 8, arc: [inA - 1.6, inA + 1.6], weights: (k, P) => armW(P, sd), tile: shirtTile });
+      m.loft(shirtMat, yy.map((y, i) => { const t = (y - (ySh - 0.08)) / 0.092, w = (0.3 + 1.35 * Math.pow(Math.max(0, Math.sin(t * PI)), 0.8)) + 0.2 * (noise1(i * 1.7, 31 + sx) - 0.5) + 0.12 * (noise1(i * 4.1, 37 + sx) - 0.5), r = ringA(y, 1.03, 0.006); return { ...r, arc: [inA - w, inA + w] }; }), { n: 8, arc: [inA - 1.6, inA + 1.6], weights: (k, P) => armW(P, sd), tile: shirtTile,uvFn:spareUV });
       m.lod = l0;
     }
     if (sleeveEnd < yTop) {
@@ -1343,7 +1562,7 @@ function build(sp) {
       const yy = ys(sleeveEnd, yTop, 0.018).reverse();
       const rr = [...dome(1.03, th), ...yy.map((y) => ringA(y, 1.03, th, sFolds))];
       rr.push({ ...ringA(sleeveEnd, 1.04, th + 0.003), c: [ax, sleeveEnd - 0.005, 0.004] }); // the cuff
-      m.loft(mat, rr, { n: 22, weights: (k, P) => armW(P, sd), tile: 0.4 });
+      m.loft(mat, rr, { n: 22, weights: (k, P) => armW(P, sd), tile: 0.4, uvFn:spareUV });
       if (outerSleeve && sleeve !== 'long') { /* the jacket hides the shirt sleeve */ }
     }
     if (sp.pads) m.ellipsoid(sp.padMat ?? 'pad', [ax + sx * 0.035, ySh + 0.04, 0], 0.085 * (0.8 + 0.2 * W), 0.05, 0.095 * (0.8 + 0.2 * W), { weights: () => [[BI.Chest, 0.4], [BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 0.6]], steps: 6, n: 16, e: 2.4 });
@@ -1364,25 +1583,59 @@ function build(sp) {
       const cuff = (mat, hi, lo, extra) => m.loft(mat,
         [hi,hi-.005,lo+.004,lo].map((y,i) => ringA(yWr+y,1.14,extra+(i===1 || i===2 ? .005 : 0))),
         { n:16, weights:(k,p)=>armW(p,sd), tile:.2 });
-      cuff(tape,.084,-.007,.009);
-      cuff('sole',.079,.059,.016);
-      cuff(tape,.044,.023,.015);
+      cuff(tape,.066,-.007,.004);
+      // Return the edge inside the cuff. The gap between the flared
+      // wrist wrap and the palm shows when the guard faces the camera.
+      m.loft(tape, [ringA(yWr-.007,1.14,.009), ringA(yWr-.011,1.05,.007),
+        ringA(yWr-.013,.92,.004), ringA(yWr-.007,.73,0)],
+        {n:16,weights:(k,p)=>armW(p,sd),tile:.2});
+      cuff('sole',.074,.055,.009);
+      cuff(tape,.04,.026,.009);
       const palmPad = (mat, x, y, z, w, h, d) => m.ellipsoid(mat,
         [hx+sx*x*s,hy-y*s,z*s],w*s,h*s,d*s,{bone:H,n:12,steps:5,e:3.1});
-      palmPad(tape,.006,.048,.002,.027,.047,.054);
+      if (sp.name === 'mika') palmPad(tape,.001,.013,0,.031,.041,.042);
+      palmPad(tape,.006,.048,.002,.029,.047,.057);
       palmPad(sp.gloves ? 'glove' : 'sole',.026,.044,.005,.008,.016,.034);
       for (const z of [-.034,-.011,.012,.035]) palmPad(tape,.011,.075,z,.023,.026,.016);
     }
+    const padding = hero && sp.gloves ? 1.23 : 1;
     const FL = [[0.04, 1.0, 0.052], [0.014, 1.04, 0.058], [-0.012, 0.98, 0.054], [-0.036, 0.86, 0.042]]; // z, thickness, distal length
     for (const [fz, th, l2] of FL) {
-      const z = fz * s, r = 0.0122 * s * th, K = [kx, ky + 0.006 * s, z], J = [kx, hg.k2[1], z], T = [kx - sx * 0.003 * s, hg.k2[1] - l2 * s, z];
+      const z = fz * s, r = 0.0122 * s * th * padding, K = [kx, ky + 0.006 * s, z], J = [kx, hg.k2[1], z], T = [kx - sx * 0.003 * s, hg.k2[1] - l2 * s, z];
       m.capsule(hm, K, J, r * 1.05, r, { n: 10, caps: 1, rings: 2, weights: (t) => (t < 0.25 ? [[H, 0.5 - 2 * t], [F1, 0.5 + 2 * t]] : t > 0.85 ? [[F1, 1 - (t - 0.85) * 3.3], [F2, (t - 0.85) * 3.3]] : [[F1, 1]]) });
+      if (hero) {
+        // Round the middle knuckle and taper the distal pad toward the
+        // other fingers. The last joint has a slight resting curl.
+        const tip = (t) => [kx-sx*.011*s*t*t, J[1]-l2*s*t, z*(1-.08*t)];
+        const rings = [[-.12,.47],[0,1.03],[.22,.97],[.48,.89],[.62,.92],[.82,.86],[.95,.75],[1.06,.45],[1.09,.14]];
+        m.loft(hm, rings.map(([t,w])=>({ c:tip(t), U:X, V:Z, ru:r*w, rv:r*w, e:2.35 })), {
+          n:10, tile:.12, weights:(k)=>k===0 ? [[F1,.72],[F2,.28]] : k===1 ? [[F1,.4],[F2,.6]] : [[F2,1]]
+        });
+        if (!sp.gloves) {
+          m.ellipsoid('nail',add(tip(.83),[sx*.70*r,0,0]),.003*s,.008*s,.65*r,{bone:F2,steps:3,n:6,e:3});
+          // Short finger loops carry the hand wrap over the first joint.
+          if (sp.name === 'mika') {
+            // The wrap crosses the entire proximal phalanx. Rotate its
+            // leading edge with the knuckle to keep a closed guard covered.
+            m.capsule('band',K,[kx,ky-.032*s,z],r*1.16,r*1.13,{bone:F1,n:10,caps:2,rings:1});
+          } else {
+            m.capsule('band', [kx,ky,z], [kx,ky-.019*s,z], r*1.15,r*1.12,
+              {n:10,caps:2,rings:1,weights:t=>[[H,.45*(1-t)],[F1,.55+.45*t]]});
+          }
+        }
+        continue;
+      }
       m.capsule(hm, J, T, r * 0.98, r * 0.82, { n: 10, caps: 2, rings: 2, weights: (t) => (t < 0.15 ? [[F1, 0.5 - 3.3 * t], [F2, 0.5 + 3.3 * t]] : [[F2, 1]]) });
       if (!sp.gloves) m.ellipsoid('nail', add(T, [sx * r * 0.72, 0.009 * s, 0]), 0.0035 * s, 0.01 * s, r * 0.72, { bone: F2, steps: 3, n: 6, e: 3 }); // a nail on the back of the tip
     }
-    const tb = hg.tb, dT = norm([-sx * 0.3, -0.75, 0.6]), tm = add(tb, mul(dT, 0.036 * s)), tt = add(tm, mul(norm([-sx * 0.25, -0.85, 0.45]), 0.036 * s));
+    const tb = hg.tb, dT = norm([-sx * 0.3, -0.75, 0.6]), tm = add(tb, mul(dT, 0.036 * s)), tt = add(tm, mul(norm(hero ? [-sx*.05,-.99,.07] : [-sx * 0.25, -0.85, 0.45]), 0.036 * s));
     m.capsule(hm, tb, tm, 0.017 * s, 0.014 * s, { n: 10, caps: 2, rings: 3, weights: (t) => [[H, 0.6 * (1 - t)], [TH, 0.4 + 0.6 * t]] });
-    m.capsule(hm, tm, tt, 0.0135 * s, 0.011 * s, { n: 10, caps: 2, rings: 3, bone: TH });
+    if (sp.name === 'mika') {
+      // A thumb loop joins the wrist tape to the base of the thumb.
+      m.capsule('band',tb,tm,.019*s,.016*s,{n:10,caps:2,rings:3,
+        weights:t=>[[H,.6*(1-t)],[TH,.4+.6*t]]});
+    }
+    m.capsule(hm, tm, tt, 0.0135 * s * padding, 0.011 * s * padding, { n: 10, caps: 2, rings: 3, bone: TH });
   }
 
   // ── legs: thigh, knee, calf, ankle; trousers are a layer over them ──
@@ -1395,8 +1648,8 @@ function build(sp) {
     if (hero) {
       const quad = gauss(y-yHip+.175,.103), vastus = gauss(y-yKn-.079,.067);
       const calf = gauss(y-yKn+.133,.10), shin = gauss(y-yKn+.26,.11);
-      return [legR*(k+.085*quad+.14*vastus-.108*calf+.05*shin),
-        legR*(k+.21*quad+.13*vastus+.04*calf+.087*shin)];
+      return [legR*(k+.076*quad+.14*vastus-.108*calf+.05*shin),
+        legR*(k+.172*quad+.13*vastus+.04*calf+.087*shin)];
     }
     return [legR * k * thin, legR * k * 1.04 * thin];
   };
@@ -1409,7 +1662,7 @@ function build(sp) {
     // other the way flesh and cloth do, instead of passing through and fusing into one column that reads as short legs
     const innerCap = (ru, m0) => (a) => { const m = m0(a), c = Math.cos(a), inw = -sx * Math.sign(c) * Math.pow(Math.abs(c), 2 / 2.1); if (inw <= 0) return m; const cap = (hw - 0.005) / (ru * inw); return m <= cap ? m : cap + (m - cap) * 0.15; };
     const ringL = (y, k = 1, add = 0, fl = null) => { const [ru, rv] = legRad(y); const R = ru * k + add; return { c: [lx, y, 0.0], U: X, V: Z, ru: R, rv: rv * k + add, e: 2.1, mod: innerCap(R, fl ? (a) => legMod(y, sx)(a) + folds(y, a, fl) : legMod(y, sx)) }; };
-    const yTop = yHip + 0.07;
+    const yTop = yHip + (hero ? .066 : .07);
     const pFolds = [[yKn + 0.05, 0.05, 0.014, BACK, 0.8], [yKn - 0.01, 0.04, 0.012, BACK, 0.8], [yKn + 0.02, 0.035, 0.014, FRONT, 0.5], [yHip - 0.06, 0.03, 0.015, FRONT + sx * 0.5, 0.5],
       [pantsEnd + 0.05, 0.05, 0.012, null], [pantsEnd + 0.1, 0.04, 0.012, null], [pantsEnd + 0.16, 0.03, 0.015, FRONT, 1]];
     if (bottom === 'cargo') pFolds.push([yHip - 0.25, 0.06, 0.045, sx > 0 ? 0 : PI, 0.45]); // side pockets
@@ -1421,6 +1674,30 @@ function build(sp) {
       r.ru = Math.max(r.ru, kneeR*(1.16-.31*u)+loose) + pad;
       r.rv = Math.max(r.rv, kneeR*(1.19-.32*u)+loose) + pad;
     } else if (hangs && y < yKn) { r.ru = Math.max(r.ru, lerp(kneeR * 1.06 + loose, kneeR * 1.1 + loose, ss(yKn, yAn, y))); r.rv = Math.max(r.rv, lerp(kneeR * 1.08 + loose, kneeR * 1.16 + loose, ss(yKn, yAn, y))); } return r; });
+    if (hero) {
+      // Each leg becomes half of a continuous seat. The inner arcs meet
+      // down the front, under the crotch and up the back. Their vertices
+      // are anchored to the pelvis along the seam during wide steps.
+      const hip = ringAt(yTop,1.04,1.05,.006,torsoMod(yTop));
+      const signed = v=>Math.sign(v)*Math.pow(Math.abs(v),2/hip.e);
+      for (const r of rr) {
+        const y = r.c[1];
+        if (y < yHip-.20) continue;
+        r.shape = (p,a)=>{
+          const ca = Math.cos(a), sa = Math.sin(a), inside = Math.max(0,-sx*ca);
+          const mod = hip.mod(a);
+          const t = ss(yHip-.20,yTop,y);
+          // Carry the greater trochanter out along the top of the thigh,
+          // with the outside contour flattening as it crosses the joint.
+          p[0] -= sx * .011 * gauss(y-yHip+.153,.11) * Math.max(0,sx*ca);
+          p[0] += sx * .012 * gauss(y-yHip+.032,.077) * Math.max(0,sx*ca);
+          p[0] = lerp(p[0], sx*hip.ru*signed(Math.max(0,sx*ca))*mod,t);
+          p[1] -= .088*inside*t;
+          p[2] = lerp(p[2], hip.c[2]+hip.rv*signed(sa)*mod,t);
+          p[2] -= .014*gauss(y-yHip+.112,.074)*Math.max(0,sa);
+        };
+      }
+    }
     rr.push({ ...ringL(pantsEnd, 1.08, loose + 0.006), c: [lx, pantsEnd - 0.006, 0] });
     if (bottom === 'briefs') { // cut high on the hip: the leg opening climbs to the outside; a limp elastic edge
       const cut = (a) => 0.035 * Math.max(0, Math.cos(a) * sx) - 0.012 * Math.max(0, -Math.cos(a) * sx);
@@ -1429,17 +1706,20 @@ function build(sp) {
       // dark socks, pulled to mid shin and slipping
       m.loft('sole', [[yAn - 0.02, 1.1, 0.006], [yAn + 0.08, 1.09, 0.007], [yAn + 0.15, 1.1, 0.008], [yAn + 0.178, 1.11, 0.009], [yAn + 0.184, 1.0, 0.002]].reverse().map(([y, k, ad]) => ({ ...ringL(y, k, ad), mod: null, dy: (a) => 0.008 * Math.sin(a * 2 + sx) })), { n: 16, weights: (k, P) => legW(P, sd), tile: 0.3 });
     }
-    m.loft(bottom === 'none' ? 'skin' : 'pants', rr, { n: 24, weights: (k, P) => legW(P, sd), tile: 0.5 });
+    const legLod = m.lod;
+    if (hero) m.lod = 1;
+    m.loft(bottom === 'none' ? 'skin' : 'pants', rr, { n: hero ? 32 : 24, weights: (k, P) => legW(P, sd), tile: 0.5, uvFn:legUV });
+    m.lod = legLod;
     if (sp.cuffs) { // turned-up hems: a band of the lighter reverse of the denim, a rolled top edge and a stitched lower fold
       const cy = pantsEnd - 0.004, ch = 0.068, cl = loose + 0.016;
       m.loft('cuff', [[cy - 0.004, 1.06, cl - 0.002], [cy, 1.1, cl + 0.002], [cy + 0.01, 1.1, cl + 0.004], [cy + ch * 0.5, 1.1, cl + 0.002], [cy + ch - 0.008, 1.1, cl + 0.005], [cy + ch, 1.1, cl + 0.002], [cy + ch + 0.004, 1.05, cl - 0.006]].reverse().map(([y, k, a]) => ({ ...ringL(y, k, a), c: [lx, y, 0] })), { n: 24, weights: (k, P) => legW(P, sd), tile: 0.3 });
     }
-    if (bottom === 'joggers' || bottom === 'tight') m.loft('band', ys(yHip - 0.35, yHip - 0.02, 0.03).reverse().map((y) => ringL(y, 1.05, loose + 0.003)), { n: 4, arc: sx > 0 ? [-0.12, 0.12] : [PI - 0.12, PI + 0.12], weights: (k, P) => legW(P, sd), tile: 0.3 }); // a side stripe
+    if (bottom === 'joggers' || (bottom === 'tight' && !hero)) m.loft('band', ys(yHip - 0.35, yHip - 0.02, 0.03).reverse().map((y) => ringL(y, 1.05, loose + 0.003)), { n: 4, arc: sx > 0 ? [-0.12, 0.12] : [PI - 0.12, PI + 0.12], weights: (k, P) => legW(P, sd), tile: 0.3 }); // a side stripe
     if (sp.kneepads) m.ellipsoid('pad', [lx, yKn + 0.01, legR * 0.85], 0.05, 0.06, 0.03, { weights: () => [[BI['LowerLeg' + (sx > 0 ? 'L' : 'R')], 0.5], [BI['UpperLeg' + (sx > 0 ? 'L' : 'R')], 0.5]], steps: 5, n: 14 });
     // footwear: a loft heel to toe with a thick sole, boots with a shaft
     const f = B('Foot' + (sx > 0 ? 'L' : 'R')), F = BI['Foot' + (sx > 0 ? 'L' : 'R')], fs = sp.foot ?? 1.12, wsh = (0.82 + 0.18 * W) * fs;
     const sh = [[-0.1, 0.034, 0.03], [-0.09, 0.05, 0.06], [-0.04, 0.055, 0.072], [0.03, 0.057, 0.062], [0.1, 0.058, 0.052], [0.16, 0.052, 0.042], [0.2, 0.038, 0.032], [0.225, 0.016, 0.018]];
-    m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.022 + h * 0.5, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh, rv: h * 0.55 * fs, e: 2.6 })), { n: 18, weights: (k, P) => { const t = 0.4 * ss(yAn - 0.03, yAn + 0.03, P[1]); return [[F, 1 - t], [BI['LowerLeg' + sd], t]]; }, tile: 0.3 });
+    m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.022 + h * 0.5, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh, rv: h * 0.55 * fs, e: 2.6 })), { n: 18, weights: (k, P) => { const t = (hero ? .09 : .4) * ss(yAn - 0.03, yAn + 0.03, P[1]); return [[F, 1 - t], [BI['LowerLeg' + sd], t]]; }, tile: 0.3 });
     m.loft('sole', [[-0.104, 0.05], [-0.06, 0.06], [0.12, 0.064], [0.2, 0.046], [0.232, 0.02]].map(([z, w]) => ({ c: [f[0], 0.014, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh * 1.06, rv: 0.016 * fs, e: 3.2 })), { n: 14, bone: F, tile: 0.3 });
     if (sp.boots) m.loft('shoe', ys(yAn - 0.01, sp.cuffs ? yAn + 0.1 : yAn + 0.22, 0.03).reverse().map((y) => ringL(y, 1.1, 0.016 + loose * 0.3)).concat([{ ...ringL(yAn - 0.02, 1.15, 0.02), c: [lx, yAn - 0.02, 0.01] }]), { n: 18, weights: (k, P) => legW(P, sd), tile: 0.3 });
     if (hero) {
@@ -1448,14 +1728,14 @@ function build(sp) {
       const panel = (mat, high, low, arc, inset) => {
         const rings = rr.filter(r => r.c[1] <= high && r.c[1] >= low)
           .map(r => ({...r,ru:r.ru+inset,rv:r.rv+inset}));
-        if (rings.length >= 2) m.loft(mat,rings,{arc,n:arc?9:19,weights:ww,tile:.27});
+        if (rings.length >= 2) m.loft(mat,rings,{arc,n:arc?9:19,weights:ww,tile:.27,uvFn:mat==='pants' ? spareUV : null});
       };
       const outerA = sx > 0 ? 0 : PI;
       if (bottom === 'cargo') {
         panel('belt',yKn+.14,yKn+.087,null,.007);
         const pocket = (mat, dy, height, depth) => m.ellipsoid(mat,
           [lx+sx*(legR*1.06+.019), yHip-dy,.008],depth,height,.078,
-          {e:5,n:13,steps:7,weights:ww,tile:.28});
+          {e:5,n:13,steps:7,weights:ww,tile:.28,uvFn:spareUV});
         pocket('pants',.235,.095,.038);
         pocket('belt',.18,.026,.042);
         m.ellipsoid('buckle',[lx+sx*(legR*1.06+.062), yHip-.18,.01],.005,.009,.009,
@@ -1481,7 +1761,9 @@ function build(sp) {
         r.rv = Math.max(r.rv,.067+ex);
         return r;
       };
-      m.loft('shoe',[bootRing(collar,.002),bootRing(collar-.024,.007),bootRing(.09,.002),bootRing(.05,.001)],
+      // A padded heel cup bridges the shin to the horizontal foot in a deep lunge.
+      m.ellipsoid('shoe',[lx,.076,-.008],.057,.053,.074,{n:16,steps:7,bone:F,e:2.3});
+      m.loft('shoe',[bootRing(collar,.002),bootRing(collar-.024,.007),bootRing(.114,.002),bootRing(.089,.002),bootRing(.067,.001),bootRing(.05,.001)],
         {weights:ww,n:18,tile:.22});
       m.loft(lining,[bootRing(collar+.006,.001),bootRing(collar,.009),bootRing(collar-.023,.009)],
         {weights:ww,n:18,tile:.19});
@@ -1510,7 +1792,7 @@ function writeFace(sp) {
   const { M } = skeleton(sp), p = sp.paint ?? {};
   const skin = skinOf(sp.colors.skin), hair = hexRaw(sp.colors.hair), col = (h) => (h == null ? undefined : Array.isArray(h) ? h : hexRaw(h));
   const t = paintFace(M, {
-    seed: seedLen(sp) * 7 + seedChar(sp), skin, hair: col(p.beardColor) ?? hair, brow: col(p.browColor) ?? hair.map((c) => c * 0.75),
+    hero: sp.hero, seed: seedLen(sp) * 7 + seedChar(sp), skin, hair: col(p.beardColor) ?? hair, brow: col(p.browColor) ?? hair.map((c) => c * 0.75),
     stubble: p.stubble ?? (sp.stubble ? 1 : 0), shadow: p.shadow ?? (sp.stubble ? 0.6 : 0), goatee: sp.goatee, chinstrap: p.chinstrap,
     frown: sp.frown, age: p.age ?? 0, freckles: p.freckles, ruddy: p.ruddy, lipstick: col(sp.lip), shadowCol: col(p.eyeShadow), shadowAmt: p.eyeShadowAmt,
     liner: p.liner, rouge: col(p.rouge), war: col(sp.war), scars: p.scars ?? (sp.scar ? [[0.3, 0.32, 0.5, -0.12, 0.012, true]] : []), tattoos: p.tattoos,
@@ -1518,7 +1800,7 @@ function writeFace(sp) {
     hairEdge: sp.hair === 'pompadour' ? pompEdge : ['crop', 'long', 'ponytail', 'bun', 'cap', 'capback', 'foamcap', 'hardhat', 'tophat', 'spiky'].includes(sp.hair) ? (a) => hairlineEdge(a, sp.hairlineH ?? 0.56, sp.recede ?? 0.08) : undefined, hairFade: sp.hair === 'pompadour' ? 0.14 : 0.09,
   }, 512);
   writeSet(TEX, 'face_' + sp.name, t, 2.2);
-  writeSet(TEX, 'eye_' + sp.name, paintEye(sp.eyes ? hexRaw(sp.eyes) : col(p.iris) ?? [0.3, 0.19, 0.1], 128, seedLen(sp)), 1.0);
+  writeSet(TEX, 'eye_' + sp.name, paintEye(sp.eyes ? hexRaw(sp.eyes) : col(p.iris) ?? [0.3, 0.19, 0.1], 128, seedLen(sp), false, sp.hero), 1.0);
 }
 // The file carries the shading (glTF material extensions, read by the engine's glTF loading), so the game converts
 // nothing: ordinary cloth is matte with a soft grazing sheen and little specular; leather a thin clear coat; skin a
@@ -1533,7 +1815,7 @@ function shading(cls, t, sp) {
     const sk = hexRaw(sp.colors.skin), dark = 1 - (sk[0] + sk[1] + sk[2]) / 3;
     ext.KHR_materials_sheen = { sheenColorFactor: [0.1 * (0.1 + 0.35 * t[0]), 0.1 * (0.05 + 0.2 * t[1]), 0.1 * (0.04 + 0.15 * t[2])], sheenRoughnessFactor: 0.7 };
     ext.KHR_materials_specular = { specularFactor: 0.2 }; ext.KHR_materials_ior = { ior: 1.4 };
-    return { ext, extras: { skin_shading: { scatter: [lerp(0.62, 0.55, dark), lerp(0.38, 0.32, dark), lerp(0.3, 0.24, dark)], wrap: 0.28, translucency: lerp(0.12, 0.08, dark) } } };
+    return { ext, extras: { skin_shading: { scatter: [lerp(0.62, 0.55, dark), lerp(0.38, 0.32, dark), lerp(0.3, 0.24, dark)], wrap: sp.hero ? .14 : .28, translucency: sp.hero ? .087 : lerp(0.12, 0.08, dark) } } };
   }
   if (cls === 'hair') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((x) => 0.4 * (0.05 + 0.4 * x)), sheenRoughnessFactor: 0.5 }; ext.KHR_materials_specular = { specularFactor: 0.12 }; }
   if (cls === 'card') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((x) => 0.01 + 0.08 * x), sheenRoughnessFactor: 0.7 }; ext.KHR_materials_specular = { specularFactor: 0.08 }; ext.KHR_materials_anisotropy = { anisotropyStrength: 0.2, anisotropyRotation: PI / 2 }; }
@@ -1559,10 +1841,10 @@ function materials(glb, sp) {
     P('face', 'skin', 'face_' + sp.name, { rough: 1, normal: 1 }),
     // eyes are wet (the game gives them a glossy clear coat), lashes are hair, teeth and the mouth are their own surfaces
     P('eye', 'eye', 'eye_' + sp.name, { rough: 1, normal: 0.6 }), P('lash', 'fur', 'fab_hair', { tint: c.hair.map((x) => x * 0.35 + 0.004), rough: 1 }),
-    P('teeth', 'gloss', 'fab_skin', { tint: [0.78, 0.74, 0.64], rough: 0.62, normal: 0.2 }), P('mouth', 'gloss', 'fab_skin', { tint: [0.2, 0.035, 0.035], rough: 0.75, normal: 0.3 }),
+    P('teeth', 'gloss', 'fab_skin', { tint: sp.hero ? [.53, .49, .42] : [0.78, 0.74, 0.64], rough: 0.62, normal: 0.2 }), P('mouth', 'gloss', 'fab_skin', { tint: [0.2, 0.035, 0.035], rough: 0.75, normal: 0.3 }),
     P('nail', 'skin', 'fab_skin', { tint: c.skin.map((x, i) => x * [1.05, 0.92, 0.92][i] + 0.04), rough: 0.7, normal: 0.3 }),
-    P('shirt', sp.shirtFab === 'leather' ? 'leather' : 'cloth', fab(sp.shirtFab ?? 'cloth'), { tint: c.shirt, rough: 1, normal: 0.45 }),
-    P('pants', sp.pantsFab === 'leather' ? 'leather' : 'cloth', fab(sp.pantsFab ?? 'denim'), { tint: c.pants, rough: 1, normal: 0.5 }),
+    P('shirt', sp.shirtFab === 'leather' ? 'leather' : 'cloth', sp.hero ? 'top_'+sp.name : fab(sp.shirtFab ?? 'cloth'), { tint: sp.hero ? [1,1,1] : c.shirt, rough: 1, normal: sp.hero ? .85 : .45 }),
+    P('pants', sp.pantsFab === 'leather' ? 'leather' : 'cloth', sp.hero ? 'trouser_'+sp.name : fab(sp.pantsFab ?? 'denim'), { tint: sp.hero ? [1,1,1] : c.pants, rough: 1, normal: sp.hero ? .82 : .5 }),
     P('outer', (sp.outerFab ?? 'leather') === 'leather' ? 'leather' : 'cloth', fab(sp.outerFab ?? 'leather'), { tint: c.outer ?? c.accent, rough: 1, normal: 0.6, doubleSided: true }),
     P('shoe', 'leather', 'fab_leather', { tint: c.shoes, rough: 0.85 }), P('sole', 'cloth', 'fab_leather', { tint: [0.035, 0.035, 0.035], rough: 1 }),
     P('belt', 'leather', 'fab_leather', { tint: c.belt || [0.03, 0.025, 0.02], rough: 0.9 }), P('buckle', 'metal', 'paint_metal', { tint: [0.85, 0.75, 0.45], rough: 0.45 }),
@@ -1592,6 +1874,9 @@ const strike = (peak) => (u) => ss(0, peak, u) * (1 - 0.55 * ss(0.72, 1, u)); //
 const hitEnv = (u) => ss(0, 0.12, u) * (1 - 0.6 * ss(0.45, 1, u));
 const CLIP_FACE = {
   run: () => [['effort', 0.4]], jump: (u) => [['effort', 0.6 * Math.sin(u * PI)]],
+  backfist: (u) => [['snarl', strike(.24)(u)]],
+  launcher: (u) => [['shout', strike(.39)(u)]], hammer: (u) => [['effort', strike(.48)(u)]],
+  dashkick: (u) => [['snarl', strike(.22)(u)]], stomp: (u) => [['effort', strike(.36)(u)]],
   punch1: (u) => [['snarl', strike(0.35)(u)]], punch2: (u) => [['snarl', strike(0.38)(u)]], kick: (u) => [['snarl', strike(0.38)(u)]],
   stab: (u) => [['snarl', strike(0.4)(u)]], knee: (u) => [['snarl', strike(0.32)(u)]],
   finisher: (u) => [['shout', strike(0.45)(u)]], haymaker: (u) => [['effort', ss(0, 0.3, u) * (1 - ss(0.38, 0.44, u))], ['shout', ss(0.38, 0.46, u) * (1 - 0.7 * ss(0.6, 1, u))]], jumpkick: (u) => [['shout', strike(0.25)(u)]], swing: (u) => [['shout', strike(0.45)(u)]],
@@ -1622,7 +1907,7 @@ const CLIP_HANDS = {
   thumbsup: (u) => ({ L: FIST, R: u > 0.1 && u < 0.85 ? THUMB_UP : FIST }), thump: both(FIST),
 };
 /** the face and hand bones of one sampled pose: rotations (radians) and offsets in head units (scaled by R in emit) */
-function faceHands(name, u) {
+function faceHands(name, u, hero) {
   const out = {};
   for (const [ex, w] of (CLIP_FACE[name] ?? (() => []))(u)) {
     for (const [b, v] of Object.entries(EXPRESSIONS[ex])) {
@@ -1634,8 +1919,11 @@ function faceHands(name, u) {
   const hands = (CLIP_HANDS[name] ?? both(FIST))(u);
   for (const [sd, sx] of [['L', 1], ['R', -1]]) {
     const [c1, c2, th, tr] = hands[sd];
-    out['Fing' + sd + '1'] = { r: [0, 0, -sx * c1] }; out['Fing' + sd + '2'] = { r: [0, 0, -sx * c2] };
-    out['Thumb' + sd] = { r: tr ? [tr[0], sx * tr[1], sx * tr[2]] : [lerp(-0.45, 0.55, th), sx * lerp(0.0, 0.85, th), -sx * lerp(-0.35, 0.95, th)] };
+    // Fold the fingertips into the palm as the grip closes. Keep the
+    // pickup and open poses on the shared rig at their authored angles.
+    const closed = hero ? ss(1.1, 1.75, c2) : 0;
+    out['Fing' + sd + '1'] = { r: [0, 0, -sx * (c1+.16*closed)] }; out['Fing' + sd + '2'] = { r: [0, 0, -sx * (c2+.39*closed)] };
+    out['Thumb' + sd] = { r: tr ? [tr[0], sx * tr[1], sx * tr[2]] : [lerp(-0.45, 0.55, th)+.62*closed, sx * (.85*th-.74*closed), -sx * (lerp(-.35,.95,th)-.52*closed)] };
   }
   return out;
 }
@@ -1643,25 +1931,61 @@ function faceHands(name, u) {
 // The travel distance of a planted foot fixes the duration of one
 // stride at full stick. Other clips keep the gameplay event timings.
 const stride = {
-  walk: { step: .358, contact: .44, lift: .086 },
+  sidestep: { step: .20, contact: .30, lift: .105 },
+  shuffle: { step: .144, contact: .62, lift: .048 },
+  walk: { step: .358, contact: .54, lift: .077 },
   run: { step: .406, contact: .36, lift: .215 },
 };
 const travelSpeed = { rook:3.5, mika:3.9, jet:3.6, dolly:3 };
 
-function legTo(p, side, sign, z, drop, toe, spread, roll = 0) {
-  const d = Math.min(.869, Math.hypot(z,drop));
+// Place the sole in character space, then solve in the rotating pelvis
+// frame. In particular, hip yaw in a cross must not drag the rear shoe
+// across the street. The toe and heel roll about the bottom of the sole.
+function legTo(sp, p, side, s, z, lift, toe, spread, yaw, highKick = false) {
+  const pelvis = quat(p.Hips.r);
+  const hw = sp.hw ?? .10;
+  const height = .044*C(toe) + (toe > 0 ? .195 : -.086)*S(toe) + lift;
+  const target = [s*(hw+spread),height,z];
+  const local = qrot3(qconj(pelvis),sub(target,add([0,.97,0],p.Hips.p)));
+  const [dx,dy,dz] = sub(local,[s*hw,-.06,0]);
+  const d = Math.min(.8695,Math.hypot(dx,dy,dz));
   const knee = Math.acos((d*d-.44*.44-.43*.43)/(2*.44*.43));
-  const thigh = -Math.atan2(z,drop)-Math.atan2(.43*S(knee),.44+.43*C(knee));
-  p['UpperLeg'+side] = {r:[thigh,-sign*.04,roll+sign*spread]};
+  const bend = Math.atan2(.43*S(knee),.44+.43*C(knee));
+  if (highKick) {
+    // Pitch towards the target before opening the hip. Solving roll from
+    // the vertical drop would flip the knee sideways at hip height.
+    const pitch = -Math.atan2(dz,-dy);
+    const roll = Math.atan2(dx,Math.hypot(dy,dz));
+    const upper = qmul(quat([pitch,0,0]),quat([-bend,0,roll]));
+    const shin = qmul(qmul(pelvis,upper),quat([knee,0,0]));
+    p['UpperLeg'+side] = {q:upper};
+    p['LowerLeg'+side] = {r:[knee,0,0]};
+    p['Foot'+side] = {q:qmul(qconj(shin),quat([toe,yaw,0]))};
+    return;
+  }
+  const thigh = -Math.atan2(dz,Math.hypot(dx,dy))-bend;
+  const roll = Math.atan2(dx,-dy);
+  p['UpperLeg'+side] = {r:[thigh,0,roll]};
   p['LowerLeg'+side] = {r:[knee,0,0]};
-  p['Foot'+side] = {r:[toe-knee-thigh,sign*.07,-sign*spread]};
+  const shin = qmul(pelvis,quat([thigh+knee,0,roll]));
+  p['Foot'+side] = {q:qmul(qconj(shin),quat([toe,yaw,0]))};
 }
 
-function travelPose(p, u, gait) {
+function travelPose(sp, p, u, gait) {
   const { step, contact, lift } = stride[gait];
-  const run = gait === 'run';
-  const dy = (run ? -.092 : -.068) + (run ? .031 : .017)*C(4*PI*(u+.045));
-  p.Hips = {p:[.009*S(2*PI*u), dy, 0],r:[0,.086*C(2*PI*u),.022*S(2*PI*u)]};
+  const run = gait === 'run', shuffle = gait === 'shuffle';
+  const lateral = gait === 'sidestep';
+  // Settle onto the loaded foot, then extend through push-off.
+  // The walk has a brief double support, the run a flight phase.
+  const dy = shuffle ? -styles[sp.name][0]-.009*C(4*PI*u) : run ? -.118-.035*C(4*PI*(u-.115)) : -.084-.021*C(4*PI*(u-.025));
+  const load = S(2*PI*(u + (run ? .078 : 0)));
+  p.Hips = {p:[(run ? .022 : .034)*load,dy,0],r:[0,shuffle ? -.046 : -.115*C(2*PI*u),.037*load]};
+  if (lateral) {
+    // Drive from the trailing leg, keeping the shoulders in guard.
+    // The forward stagger leaves room for both knees on the catch.
+    const load = C(2*PI*(u-.15));
+    p.Hips = {p:[.028*load,-.143-.025*C(4*PI*(u-.13)),0],r:[0,-.045,.044*load]};
+  }
   for (const [side,s] of [['L',1],['R',-1]]) {
     const f = (u+(s < 0 ? .5 : 0))%1;
     let z, toe, height;
@@ -1669,14 +1993,32 @@ function travelPose(p, u, gait) {
       const q = f/contact;
       z = step*(1-2*q);
       toe = -.155*(1-ss(0,.22,q))+.39*ss(.66,1,q);
-      height = toe > 0 ? .183*S(toe) : -.087*S(toe);
+      height = 0;
     } else {
       const q = (f-contact)/(1-contact);
-      z = step*(2*EASE.io(q)-1)-.045*S(2*PI*q);
+      // Match the ground velocity at both ends. Tuck the shoe behind
+      // the hip before the knee leads it forward into the next step.
+      z = step*(2*ss(0,1,q)-1) - 2*step*(1-contact)/contact*q*(1-q)*(1-2*q);
       toe = .39 + (run ? .49 : .11)*S(PI*q) - .545*ss(.28,.88,q);
-      height = lerp(.07,.014,q) + lift*S(PI*q)*(1+.28*C(PI*q));
+      height = lift*S(PI*q)*(1+.24*C(PI*q))*(run ? .72 : .84);
     }
-    legTo(p,side,s,z,.87+dy-height,toe,.045);
+    if (lateral) {
+      // In this cycle the travel axis is the character's local X.
+      // Keep both soles level through the lateral push and landing.
+      legTo(sp,p,side,s,s*.174,height,.23*S(PI*ss(contact,1,f)),.16+s*z,s*.072);
+      continue;
+    }
+    // Rotating the sole around the ankle would drag its contact patch.
+    // Offset the ankle along the turned-out shoe about heel, then toe.
+    if (shuffle) {
+      // Keep the lead foot ahead and the knees apart while advancing
+      // in guard. Neither foot crosses the other on the short step.
+      z += s*.16;
+      toe *= .40;
+    }
+    const yaw = s*.072;
+    const roll = .044*S(toe) + (toe > 0 ? .195 : -.086)*(1-C(toe));
+    legTo(sp,p,side,s,z+roll*C(yaw),height,toe,(shuffle ? .061 : .027)+s*roll*S(yaw),yaw);
   }
 }
 
@@ -1686,57 +2028,335 @@ function travelPose(p, u, gait) {
 const styles = {
   // hip drop, front and rear reach, forearm offset, spine, shoulder turn
   rook:  [.104, .265, .29, .02, .255, .37],
-  mika:  [.085, .29, .246, .18, .17, .49],
+  mika:  [.078, .237, .205, .13, .164, .365],
   jet:   [.133, .315, .295, .27, .29, .54],
   dolly: [.127, .235, .26, -.06, .225, .28],
 };
+// The three attacks have different active windows in sim.c. Measure the
+// arcs in ticks to keep a key on each contact even in the short dash.
+function kickPose(sp, p, name, f) {
+  const dash = name === 'dashkick', stomp = name === 'stomp';
+  const [drop, lead, trail] = styles[sp.name];
+  const chamber = dash ? 3 : stomp ? 6 : 9;
+  const first = dash ? 5 : stomp ? 10 : 14;
+  const last = dash ? 18 : stomp ? 16 : 23;
+  const end = dash ? 34 : stomp ? 30 : 33;
+  const retract = end - 6;
+  const up = ss(0,chamber,f) * ss(end,retract,f);
+  const drive = ss(chamber,first,f) * ss(retract,last,f);
+  const pivot = ss(0,first,f) * ss(end,last,f);
+  const arc = dash ? ss(3,10,f)*ss(19,10,f) : 0;
+  const sink = dash ? gauss(f-21,3) : stomp ? gauss(f-12,4) : gauss(f-5,3);
+  const thrust = stomp ? .15 : dash ? .17 : .24;
+  const tilt = stomp ? .26 : sp.name === 'jet' ? -.48 : -.35;
+  const yaw = .31*pivot;
+  p.Hips = {p:[.09*up, -drop + .048*up + .14*arc - .086*sink, thrust*pivot],
+    r:[0,yaw,-.048*up]};
+  // The dash travels 75 mm per tick until tick 17. Push off the street,
+  // fold the support leg in flight, then absorb the landing on that leg.
+  const support = dash ? lead + (.375*ss(6,18,f) - .075*Math.min(f,5))/sp.scale : lead;
+  legTo(sp,p,'L',1,support,.28*arc,.39*arc,.061,.09+.37*pivot);
+  const high = sp.name === 'jet' ? 1.12 : sp.name === 'mika' ? 1.02 : .92;
+  const z = lerp(-trail,.27,up) + (stomp ? .39 : .84)*drive;
+  const lift = .49*up + ((stomp ? .18 : dash ? .87 : high) - .49)*drive;
+  const toe = lerp(.32,stomp ? .05 : -1.23,drive)*up;
+  legTo(sp,p,'R',-1,z,lift,toe,.061,-.39*(1-up),true);
+  // Oppose the pelvis with the rib cage. Keep the eyes on the target.
+  const lean = .16 - .24*up + tilt*drive + .23*sink;
+  p.Spine = {r:[.64*lean,-.51*yaw,.09*up]};
+  p.Chest = {r:[.36*lean,-.84*yaw,.07*up]};
+  p.Neck = {r:[.09,.14*yaw,0]};
+  p.Head = {r:[-.87*lean+.44*(stomp ? up : 0),.21*yaw,-.1*up]};
+  p.UpperArmL = {r:[-.55-.39*up,-.15,.32+.14*up]};
+  p.LowerArmL = {r:[-2.15+.47*up,0,.16*up]};
+  p.UpperArmR = {r:[-.75+1.26*pivot,.15,-.25-.6*up]};
+  p.LowerArmR = {r:[-2.25+1.54*pivot,0,0]};
+}
+
+// Street jumps last 47 ticks. The kick can begin anywhere on that arc,
+// so keep the strike extended until the game starts the landing clip.
+function aerialPose(sp, p, name, f) {
+  const [drop,lead,trail,reach,lean,turn] = styles[sp.name];
+  const agile = sp.name === 'mika' || sp.name === 'jet';
+  const kick = name === 'jumpkick', landing = name === 'land';
+  const spring = ss(0,8,f), tuck = ss(4,22,f)*ss(45,28,f);
+  const drive = kick ? ss(0,3,f) : 0;
+  const follow = kick ? ss(3,32,f) : 0;
+  const sink = landing ? ss(4,8,f)*ss(19,8,f) : 0;
+  const brace = landing ? ss(0,4,f) : 0;
+  const air = landing ? 1-brace : kick ? 1 : spring;
+  const fold = kick ? 1 : landing ? air*.42 : tuck;
+  const leanIn = lean + (agile ? .49 : .57)*sink + .11*fold - (agile ? .99 : .85)*drive + .17*follow;
+  const yaw = -.12*turn + .32*drive - .18*fold;
+  const dropY = landing ? drop + (agile ? .175 : .215)*sink : drop*(1-air)+.045*fold;
+  p.Hips = {p:[.023*fold,-dropY,.056*sink+.095*drive],r:[0,yaw,-.072*fold]};
+  const zL = lerp(lead,.38,fold) - .71*drive + .18*follow;
+  const zR = lerp(-trail,-.29,air) + .14*fold + 1.17*drive;
+  const rise = landing ? .08*air : .055*air;
+  legTo(sp,p,'L',1,zL,rise+.44*fold-.13*drive+.09*follow,.32*air,.061,.09+.16*air);
+  legTo(sp,p,'R',-1,zR,rise+.24*fold+.53*drive-.135*follow,.48*air-1.68*drive,.061,-.39*(1-air),true);
+  // The front arm leads takeoff, then guards the face as the rear arm
+  // swings back. Allow the ribs to follow the hips down after impact.
+  const lag = landing ? ss(4,10,f)*ss(19,10,f) : 0;
+  p.Spine = {r:[.66*leanIn,-turn*.46-.40*yaw,.075*fold]};
+  p.Chest = {r:[.34*leanIn+.095*lag,-turn*.41-.62*yaw,.045*fold]};
+  p.Neck = {r:[.18,.42*turn,0]};
+  p.Head = {r:[-.86*leanIn-.1+.14*fold,.52*turn,-.09*fold]};
+  p.UpperArmL = {r:[-.588-reach-.58*air+.61*drive+.14*lag,-.095,.28+.28*fold+.22*lag]};
+  p.LowerArmL = {r:[-2.27+1.4*reach+1.16*air-.49*fold,0,.21]};
+  p.UpperArmR = {r:[-.57+.76*air+.51*drive-.38*follow+.94*lag,.095,-.28-.44*fold-.37*lag]};
+  p.LowerArmR = {r:[-2.32+1.44*air+1.03*lag,0,-.21]};
+}
+
+// The street clear-out is active on ticks 9..33. Step under the centre
+// of mass, turn on one forefoot, then catch the weight on the rear leg.
+function spinPose(sp, p, f) {
+  const [drop,lead,trail,,lean,turn] = styles[sp.name];
+  const agile = sp.name === 'mika', low = sp.name === 'jet';
+  const load = ss(0,6,f)*ss(13,6,f), catchStep = ss(26,33,f)*ss(42,33,f);
+  const step = ss(0,7,f)*ss(42,34,f), up = ss(6,12,f)*ss(33,26,f);
+  // Ramp in and out over four ticks. A constant middle speed keeps
+  // linear interpolation of the planted toe close to its circular arc.
+  const t = Math.max(0,Math.min(25,f-7));
+  const arc = t < 4 ? t*t/8 : t > 21 ? 21-(25-t)**2/8 : t-2;
+  const angle = 2*PI*arc/21;
+  const yaw = angle - .12*turn - .32*load + .24*catchStep;
+  const roll = (agile ? .16 : .105)*S(angle+.5)*up;
+  const toe = (agile ? .41 : .26)*up;
+  const hw = sp.hw ?? .10;
+  // Keep the front toe fixed through the rotation. Offset the pelvis
+  // by the same amount as the ankle to preserve the knee bend.
+  const shoe = qrot3(quat([toe,angle,0]),[0,-.044,.195]);
+  const x = lerp(hw+.061,.085-shoe[0],step);
+  const z = lerp(lead,.225-shoe[2],step);
+  const centre = qrot3(quat([0,angle,0]),[.074,0,.035]);
+  const hip = [(x-centre[0])*up,-drop-.09*load-.115*catchStep+.046*up,(z-centre[2])*up];
+  p.Hips = {p:hip,r:[0,yaw,0]};
+  const skip = ss(0,3,f)*ss(7,3,f)+ss(34,38,f)*ss(42,38,f);
+  legTo(sp,p,'L',1,z,.066*skip,toe,x-hw,angle+.09*(1-step));
+  const back = qrot3(quat([0,angle,0]),[-.18,0,agile ? .065 : -.21]);
+  const rear = add(hip,back);
+  legTo(sp,p,'R',-1,lerp(-trail,rear[2],up),(agile ? .38 : low ? .24 : .18)*up,
+    .58*up,lerp(.061,-rear[0]-hw,up),angle-.39);
+  const curl = lean+.28*load+.32*catchStep+.07*up;
+  const twist = -turn-.62*load+.78*ss(7,15,f)*ss(29,19,f)+.54*catchStep;
+  p.Spine = {r:[.64*curl,.48*twist,roll]};
+  p.Chest = {r:[.36*curl,.52*twist,roll*.46]};
+  // Spot the exit before the shoulders unwind.
+  const look = .92*ss(12,21,f)*ss(33,21,f)-.48*ss(6,10,f)*ss(18,10,f);
+  p.Neck = {r:[.17,-.4*twist+.39*look,0]};
+  p.Head = {r:[-curl-.11,-.6*twist+.61*look,-roll]};
+  for (const [side,s] of [['L',1],['R',-1]]) {
+    const leadArm = s < 0;
+    const sweep = leadArm ? ss(4,10,f)*ss(37,30,f) : ss(8,15,f)*ss(39,32,f);
+    const extend = leadArm ? sweep : sweep*(low ? .58 : .81);
+    const height = (low ? 1.28 : 1.48) + s*(.19*C(angle)+.12);
+    p['UpperArm'+side] = {r:[lerp(-.68-.32*load,-.29,extend),-s*.13,s*lerp(.28,height,sweep)]};
+    p['LowerArm'+side] = {r:[lerp(-2.24+s*.1,-.15,extend),0,s*.18*(1-extend)]};
+    p['Hand'+side] = {r:[.04,-s*(.27+.79*sweep),-s*.1]};
+  }
+}
+
+// The simulation has turned the body to face the new opponent. Sweep
+// the lead elbow across first and let the knuckles overtake it on tick 5.
+function backfistPose(sp,p,f) {
+  const [drop,lead,trail] = styles[sp.name];
+  const hit = ss(1,5,f)*ss(21,12,f), sweep = ss(2,12,f)*ss(24,14,f);
+  const coil = ss(0,2,f)*ss(5,2,f), twist = .54*coil-.45*hit-.23*sweep;
+  const front = ss(0,6,f), back = ss(6,11,f);
+  const step = v => .025*(11*v-Math.min(f,11))/sp.scale;
+  p.Hips = {p:[.05*hit,-drop-.095*hit,.04*hit],r:[0,twist*.28,0]};
+  legTo(sp,p,'L',1,lead+step(front),.29*front*(1-front),0,.061,.09);
+  legTo(sp,p,'R',-1,-trail+step(back),.35*back*(1-back),0,.061,-.39);
+  p.Spine = {r:[.12+.12*hit,.31*twist,0]};
+  p.Chest = {r:[.06,.41*twist,.1*hit]};
+  p.Head = {r:[-.14,-.86*twist,0]};
+  p.UpperArmL = {r:[-.69-1.13*hit-.54*coil,-.75*coil+.91*sweep,.29-.14*hit]};
+  p.LowerArmL = {r:[-2.12+1.94*hit,-.43*hit,.17*coil]};
+  p.HandL = {r:[0,-.76*hit,0]};
+  p.UpperArmR = {r:[-.72+.36*sweep,.19,-.34-.22*hit]};
+  p.LowerArmR = {r:[-2.23+.57*hit,0,0]};
+}
+
+// Two punches into kick uses its own 38-tick rising arc. Catch the
+// weight on the lead foot, then bring it underneath the hips again
+// after the kicking foot has landed. A_LAUNCH advances 1/60 m per tick.
+function launcherPose(sp,p,f) {
+  const [drop,lead,trail] = styles[sp.name];
+  const load = gauss(f-4,3), up = ss(2,9,f)*ss(30,23,f);
+  const drive = ss(7,12,f)*ss(25,20,f), rise = ss(12,19,f);
+  const transfer = ss(29,37,f), arc = 4*transfer*(1-transfer);
+  const plant = (19*transfer-Math.min(f,19))/(60*sp.scale);
+  const height = sp.name === 'jet' ? 1.57 : sp.name === 'mika' ? 1.49 : 1.33;
+  const lean = .18+.24*load-.21*up-.43*drive;
+  p.Hips = {p:[.085*up,-drop-.094*load-.071*up-.056*arc,.11*drive-.053*up],
+    r:[0,.38*drive-.16*load,-.092*up]};
+  legTo(sp,p,'L',1,lead+plant,.101*arc,.18*arc,.061,.09+.38*drive);
+  const foot = lerp(-trail,.24,up)+(.86-.21*rise)*drive;
+  const fold = ss(20,24,f)*ss(30,24,f);
+  legTo(sp,p,'R',-1,foot,.46*up+(.38+(height-.84)*rise)*drive-.21*fold,
+    .38*up-1.59*drive,.061,-.39*(1-up),true);
+  p.Spine = {r:[.68*lean,-.24*drive,.078*up]};
+  p.Chest = {r:[.32*lean,-.35*drive,.12*up]};
+  p.Head = {r:[-.85*lean-.13*rise*drive,.21*drive,-.11*up]};
+  p.UpperArmL = {r:[-.69-.29*up,-.19,.32+.21*up]};
+  p.LowerArmL = {r:[-2.05+.54*up,0,.17]};
+  p.UpperArmR = {r:[-.74+1.51*drive,.21,-.28-.61*up]};
+  p.LowerArmR = {r:[-2.14+1.42*drive,0,0]};
+}
+
+// Third punch. Drive out of a crouch through the active window,
+// then bring the elbow down before releasing the weight shift.
+function finishPose(sp,p,f) {
+  const [drop,lead,trail] = styles[sp.name];
+  const hammer = sp.name === 'dolly';
+  const wind = ss(0,13,f)*ss(21,13,f), hit = ss(13,20,f)*ss(40,28,f);
+  const follow = ss(20,27,f)*ss(38,28,f);
+  const lean = .17+(hammer ? -.46 : .41)*wind+(hammer ? .61 : -.03)*hit+(hammer ? .12 : -.11)*follow;
+  const turn = hammer ? 0 : -.54*wind+.48*hit+.19*follow;
+  p.Hips = {p:[.057*hit,-drop-(hammer ? .018 : .145)*wind-(hammer ? .143 : .039)*hit,.123*hit-.06*wind],
+    r:[0,.29*turn,.025*hit]};
+  legTo(sp,p,'L',1,lead,0,0,.061,.09);
+  legTo(sp,p,'R',-1,-trail,0,0,.061,-.39);
+  p.Spine = {r:[.64*lean,.3*turn,0]};
+  p.Chest = {r:[.36*lean,.41*turn,-.12*turn]};
+  p.Head = {r:[-.8*lean,-.87*turn,0]};
+  if (hammer) {
+    for (const [side,s] of [['L',1],['R',-1]]) {
+      p['UpperArm'+side] = {r:[-.73-1.98*wind-1.24*hit+.38*follow,-s*.25,s*(.28-.33*hit)]};
+      p['LowerArm'+side] = {r:[-2.09+1.27*wind+1.78*hit,0,0]};
+    }
+  } else {
+    p.UpperArmR = {r:[-.7+.93*wind-.94*hit-.29*follow,.32*hit,-.29-.28*wind]};
+    p.LowerArmR = {r:[-2.15+.73*wind+1.55*hit,0,0]};
+    p.UpperArmL = {r:[-.74-.41*wind+.49*hit,-.16,.31+.21*hit]};
+    p.LowerArmL = {r:[-2.17+.56*hit,0,0]};
+  }
+}
+
+// Keep the same split stance through the collar hold, knee and hoist.
+// The hands follow the opponent at runtime. Drive the lift from the legs
+// before the grip releases on tick 15, then absorb the forward swing.
+function grapplePose(sp,p,name,f) {
+  const [drop,lead,trail] = styles[sp.name];
+  const depth = Math.max(drop,.12);
+  let x=0, y=-depth, z=0, yaw=0, lift=0, drive=0;
+  if (name === 'knee') {
+    lift = ss(0,6,f)*ss(26,15,f);
+    drive = ss(3,9,f)*ss(22,13,f);
+    x = .093*lift;
+    y += (.05+Math.max(0,1.03-sp.scale)*.44)*drive-.038*gauss(f-4,2)-.041*gauss(f-23,3);
+    z = .097*drive;
+    yaw = .16*drive;
+  } else if (name === 'throw') {
+    const squat = ss(0,5,f)*ss(14,5,f);
+    const press = ss(5,15,f)*ss(23,15,f);
+    const catchWeight = ss(15,23,f)*ss(42,27,f);
+    x = .04*catchWeight;
+    y += -.084*squat + .042*press - .098*catchWeight;
+    z = .036*squat - .031*press + .11*catchWeight;
+    yaw = -.14*catchWeight;
+    p.Head = {r:[-.13*press-.42*catchWeight,.14*catchWeight,0]};
+  }
+  p.Hips = {p:[x,y,z],r:[0,yaw,0]};
+  legTo(sp,p,'L',1,lead,0,0,.061,.09);
+  // Fold the heel under the raised knee. Keep the shin out of the
+  // other leg's plane and land at the original rear footprint.
+  legTo(sp,p,'R',-1,-trail+.12*lift+(.355+trail)*drive,
+    .18*lift+.39*drive,.29*lift+.33*drive,.061+.048*lift,-.39+.32*lift);
+}
+
 function fighterPose(sp, clip, t, pose) {
   if (!sp.hero) return pose;
-  // Wrap the thumb across the fingers in closed guards.
+  // Wrap the thumb across the index and middle fingers in a closed
+  // guard. Keep the tip outside the padded knuckles.
+  const foldedThumb = side => ({r:[1.155,side*.25,-side*.45]});
   for (const [sd,s] of [['L',1],['R',-1]]) {
-    if (Math.abs(pose['Fing'+sd+'1'].r[2]) === FIST[0])
-      pose['Thumb'+sd] = {r:[.84,s*.36,-s*.5]};
+    if (sp.name === 'mika' && Math.abs(pose['Fing'+sd+'1'].r[2]) > 1.6)
+      pose['Thumb'+sd] = {r:[1.19,s*.36,-s*.42]};
+    else if (Math.abs(pose['Fing'+sd+'1'].r[2]) === FIST[0])
+      pose['Thumb'+sd] = foldedThumb(s);
   }
-  const name = clip.name, idle = name.startsWith('idle'), walk = name === 'walk', run = name === 'run';
+  const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
+  const walk = shuffle || name === 'walk', run = name === 'run';
   const [drop,lead,trail,reach,lean,turn] = styles[sp.name];
-  const u = t/clip.len, w = 2*PI*u, rock = S(w), spring = S(2*w-.4);
+  const u = t/clip.len, w = 2*PI*u;
+  // On left heel strike the right arm is forward. The hands trail the
+  // rib cage slightly while the chest turns against the pelvis.
+  const rock = shuffle ? .32*C(w-.17) : walk || run ? C(w-.17) : S(w), spring = S(2*w-.4);
   const p = merge(pose);
   if (idle || walk || run) {
     const roll = S(w+.62);
     if (idle) {
       const bob = spring*(name === 'idle3' ? .022 : .012);
       const dz = .033*rock, dy = -drop+bob;
-      p.Hips = { p: [.014*roll,dy,dz], r: [0,.45*turn,-.028*roll] };
+      p.Hips = { p: [.009*roll,dy,dz], r: [0,-.12*turn,-.018*roll] };
       for (const [side,s] of [['L',1],['R',-1]]) {
-        const z = (s > 0 ? lead : -trail)-dz;
-        legTo(p,side,s,z,.875+dy,0,.125,.028*roll);
+        legTo(sp,p,side,s,s > 0 ? lead : -trail,0,0,.061,s > 0 ? .09 : -.39);
       }
-    } else travelPose(p,u,name);
-    const curl = idle ? lean : walk ? lean*.58 : lean+.15;
-    p.Spine = {r:[curl*.68+.024*spring,-turn*.62,-roll*.035]};
-    p.Chest = {r:[curl*.32+.024*roll,-turn*.6-(idle ? .044 : .21)*rock,.042*roll]};
+    } else travelPose(sp,p,u,name);
+    const curl = idle || shuffle ? lean : walk ? lean*.58 : lean+.15;
+    p.Spine = {r:[curl*.68+.024*spring,-turn*.46,-roll*.035]};
+    p.Chest = {r:[curl*.32+.024*roll,-turn*.41-(idle ? .044 : .21)*rock,.042*roll]};
     const toss = name === 'idle2' ? pose.Head.r[2]*.55 : 0;
     p.Neck = {r:[.19,turn*.42,-.018*roll]};
-    p.Head = {r:[-curl-.108-.022*spring,turn*.36+.052*rock,toss]};
+    p.Head = {r:[-curl-.123-.022*spring,turn*.52+(idle ? .052 : .29)*rock,toss]};
     for (const [side,s] of [['L',1],['R',-1]]) {
-      const high = s < 0 ? .22 : -.08;
+      const high = s < 0 ? .065 : -.009;
       const jab = s > 0 ? reach : -.08;
-      const swing = idle ? .057 : walk ? .24 : .64;
-      p['UpperArm'+side] = {r:[-.7-high-jab+s*swing*rock,-s*.27,s*(.29+.035*spring)]};
-      p['LowerArm'+side] = {r:[-2.07+jab*1.55+(run ? .49 : 0)-s*.098*roll,0,s*.16]};
+      const swing = idle ? .065 : shuffle ? .105 : walk ? .265 : .66;
+      const open = sp.name === 'dolly' && !run;
+      const point = sp.name === 'jet' && s > 0 && idle;
+      p['UpperArm'+side] = {r:[-.588-high-jab+s*swing*(idle ? rock : C(w-.32)),-s*.095,s*((open ? .378 : .277)+.042*spring)]};
+      p['LowerArm'+side] = {r:[-2.27+jab*1.40+(run ? .49 : open ? .29 : point ? .23 : 0)-s*.073*roll,0,s*.212]};
       p['Hand'+side] = {r:[.04,-s*.27,-s*.1]};
-      if (walk) {
+      if (open || point) {
+        // Dolly reaches for a clinch, Jet gauges the distance with an open lead.
+        const curl = open ? .769 : .42;
+        p['Fing'+side+'1'] = {r:[0,0,-s*(curl+.13*roll)]};
+        p['Fing'+side+'2'] = {r:[0,0,-s*(curl+.26)]};
+        p['Thumb'+side] = {r:[.06,s*.4,-s*.25]};
+      } else if (walk) {
         p['Fing'+side+'1'] = { r:[0,0,-s*1.43] };
         p['Fing'+side+'2'] = { r:[0,0,-s*1.68] };
         p['Thumb'+side] = { r:[.84,s*.36,-s*.5] };
       }
     }
   }
+  if (name === 'backfist') backfistPose(sp,p,t*60);
+  if (name === 'launcher') launcherPose(sp,p,t*60);
+  if (name === 'grab' || name === 'knee' || name === 'throw') grapplePose(sp,p,name,t*60);
+  if (name === 'finisher' || name === 'hammer') finishPose(sp,p,t*60);
+  if (name === 'spin' && sp.name !== 'dolly') spinPose(sp,p,t*60);
+  if (name === 'jump' || name === 'jumpkick' || name === 'land') aerialPose(sp,p,name,t*60);
+  if (name === 'kick' || name === 'dashkick' || name === 'stomp') kickPose(sp,p,name,t*60);
   if (name === 'punch1' || name === 'punch2') {
     // The shoulder leads the wrist. Protect the opposite cheek through
     // extension, then draw the punching elbow down on the return.
     const s = name === 'punch1' ? -1 : 1, arm = s > 0 ? 'L' : 'R', guard = s > 0 ? 'R' : 'L';
     const hit = ss(.17,.36,u)*ss(.86,.62,u), recover = gauss(u-.8,.11);
+    // Each lunge advances 5 cm per tick through the last active
+    // frame minus one. Let the lead step reach first, then gather
+    // the rear foot in time to chain directly into the next clip.
+    const f = t*60, last = name === 'punch1' ? 13 : 15;
+    const load = gauss(u-.18,.102), weight = ss(.15,.40,u)*ss(.98,.53,u);
+    const contact = (last+1)/2;
+    const front = ss(0,contact,f), back = ss(contact,last,f);
+    const step = v => .05*(last*v-Math.min(f,last))/sp.scale;
+    const arc = v => 4*v*(1-v);
+    p.Hips = {p:[-.028*load+.024*weight,-drop-.072*load-.057*weight,.052*weight-.028*load],
+      r:[0,p.Hips.r[1]*.62+.045,.028*weight*s]};
+    // Lower the pelvis just enough for the wide double support.
+    // Measure from each turned hip so short legs also reach the street.
+    for (const s of [-1,1]) {
+      const hw = sp.hw ?? .10, hip = qrot3(quat(p.Hips.r),[s*hw,-.06,0]);
+      const dx = s*(hw+.061)-hip[0]-p.Hips.p[0];
+      const dz = (s>0 ? lead+step(front) : -trail+step(back))-hip[2]-p.Hips.p[2];
+      const room = Math.sqrt(Math.max(0,.857**2-dx*dx-dz*dz));
+      p.Hips.p[1] = Math.min(p.Hips.p[1],room+.044-.97-hip[1]);
+    }
+    legTo(sp,p,'L',1,lead+step(front),.112*arc(front),-.18*arc(front),.061,.09);
+    legTo(sp,p,'R',-1,-trail+step(back),.132*arc(back),.38*arc(back),.061,-.39);
     const twist = s*.14*hit;
     const offset = (joint, v) => { p[joint] = { ...p[joint], r:add(p[joint].r,v) }; };
     offset('Chest',[.045*hit,-twist,twist*.4]);
@@ -1746,12 +2366,25 @@ function fighterPose(sp, clip, t, pose) {
     offset('UpperArm'+guard,[-.17*hit,s*.2*hit,0]);
     offset('Hand'+arm,[0,s*.72*hit,0]);
   }
+  // Drive the scapula ahead of extension. Translation is relative to
+  // the chest, and every clip keys both pivots to release the previous pose.
+  for (const [sd,side] of [['L',1],['R',-1]]) {
+    const arm = 'UpperArm'+sd;
+    const striking = name === (side > 0 ? 'punch2' : 'punch1');
+    const reach = striking ? ss(.13,.34,u)*ss(.84,.60,u) : 0;
+    const lift = idle ? .5 + .35*side*S(w+.8) : walk || run ? .45+.42*side*rock : 0;
+    p[arm] = {...p[arm],pivot:[-side*.015*reach,.016*lift+.03*reach,.021*lift+.058*reach]};
+  }
   return p;
 }
 
 function emit(sp) {
   const glb = new Glb();
   writeFace(sp);
+  if (sp.hero) {
+    writeSet(TEX, 'top_' + sp.name, workwear(sp,false), 1.3);
+    writeSet(TEX, 'trouser_' + sp.name, workwear(sp,true), 1.35);
+  }
   const mats = materials(glb, sp);
   const { m: g, world } = build(sp);
   const { T, M, world: bindAt } = skeleton(sp); // after build(): a long coat's skirt bones are placed from its cloth
@@ -1779,10 +2412,17 @@ function emit(sp) {
   glb.sceneNodes.push(...meshNodes, jointNodes[0]);
   for (const c of CLIPS) {
     if (c.only && !c.only.includes(sp.name)) continue;
-    const n = Math.max(2, Math.round(c.len * 30) + 1);
+    // Half ticks on the pivot keep the toe planted even at fractional
+    // playback times when the engine interpolates the hip translation.
+    const pivot = sp.hero && c.name === 'spin' && sp.name !== 'dolly';
+    const stepping = sp.hero && ['punch1','punch2','launcher','backfist'].includes(c.name);
+    const strike = ['kick','dashkick','stomp','land','jumpkick','finisher','hammer','throw','knee'].includes(c.name);
+    const samples = pivot || stepping ? 120 : sp.hero && strike ? 60 : 30;
+    // Fifty intervals put exact keys on both heel contacts and both toe-offs.
+    const n = sp.hero && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
     const times = Array.from({ length: n }, (_, i) => (i / (n - 1)) * c.len);
     const poses = times.map((t) => {
-      const pose = fighterPose(sp, c, t, { ...c.pose(t), ...faceHands(c.name, t / c.len) });
+      const pose = fighterPose(sp, c, t, { ...c.pose(t), ...faceHands(c.name, t / c.len, sp.hero) });
       return coatPose(sp, T, c.name, t, armsOut(sp, shieldArm(sp, c.name, t, pose)));
     }), chans = [];
     for (const name of BONES) {
@@ -1803,6 +2443,10 @@ function emit(sp) {
       // face and hand bones are keyed in every clip (the game layers blinks over the lids and reads the clip's value back)
       const always = FACE_BONES.includes(name) || HAND_BONES.includes(name) || COAT_BONES.includes(name);
       if (always || rot.some((v, i) => Math.abs(v - [0, 0, 0, 1][i % 4]) > 1e-6)) chans.push({ node, path: 'rotation', times, values: rot });
+      if (sp.hero && name.startsWith('UpperArm')) {
+        const values = poses.flatMap((p,i)=>add(T[name],(c.loop && i===n-1 ? poses[0] : p)[name].pivot));
+        chans.push({node,path:'translation',times,values});
+      }
       if (name === 'Hips') chans.push({ node, path: 'translation', times, values: pos });
       if (COAT_BONES.includes(name)) chans.push({ node, path: 'translation', times, values: poses.flatMap((p, i) => (c.loop && i === n - 1 ? poses[0] : p)[name].tr) });
       if (FACE_BONES.includes(name)) {
@@ -1833,24 +2477,24 @@ function armsOut(sp, pose) {
 // shape and outline (hood, mohawk, long coat, tails, top hat, hard hat, plates) before colour.
 export const SPECS = [
   // fighters
-  { name: 'rook', hero: true, neckShort: 0.012, fig: { waist: 0.88 }, shoulders: 2.39, heads: 7.08, skull: { chinZ: 1.05, slope: 0.5, chin: 1.12 }, face: { lidUp: 0.15, lidLow: -0.31, browTilt: -0.09, cheek: 1.24, noseW: 1.12, hook: 0.6, brow: 1.5, browThick: 0.09, jawAng: 1.6, chin: 1.35, cleft: 0.5 }, paint: { age: 0.36, stubble: 1.5, shadow: 1, ruddy: 0.32, hairline: true, iris: 0x5a3418, scars: [[0.17, 0.27, 0.28, 0.13, 0.01, false]] },
-    stubble: true, frown: true, scale: 1.06, width: 1.36, chest: 1.24, sw: 0.23, arm: 1.56, leg: 1.15, head: 1.12, hand: 1.43, jaw: 1.45, neck: 1.2, hair: 'crop', gloves: true, belt: true, boots: true,
+  { name: 'rook', hero: true, neckShort: 0.012, fig: { waist: 0.88 }, shoulders: 2.30, heads: 7.36, skull: { chinZ: 1.07, slope: 0.58, chin: 1.15, w:.955, jaw:.978, cheek:.975 }, face: { lidUp: 0.15, lidLow: -0.31, browTilt: -0.09, mw:.29, muzzle:.71, lipU:.72, lipL:.75, cheek: 1.01, hollow:.9, ear:.88, noseW: 1.08, hook: 0.6, brow: 1.5, browThick: 0.09, jawAng: .78, chin: 1.15, cleft: 0.5 }, paint: { age: 0.46, stubble: 2.25, shadow: 2.1, ruddy: 0.32, hairline: true, iris: 0x5a3418, scars: [[0.17, 0.27, 0.28, 0.13, 0.01, false]] },
+    stubble: true, frown: true, scale: 1.06, width: 1.36, chest: 1.24, sw: 0.23, arm: 1.28, armLen:1.054, leg: 1.09, head: 1.12, hand: 1.2, jaw: 1.265, neck: 1.2, hair: 'crop', gloves: true, belt: true, boots: true,
     // a plain black cotton tee (B-PT16: the leather jacket made him look like Arthur), short sleeves, his jeans and boots
     top: 'tee', sleeves: 'short', bottom: 'jeans',
     colors: { skin: 0xc98e60, shirt: 0x24252b, pants: 0x30456a, shoes: 0x3b2618, hair: 0x2a1d14, accent: 0xb02a2a, outer: 0x4a2a1c, glove: 0xb8231f, belt: 0x201a14 } },
   // Dolly, the fourth fighter: a big docks mechanic, the grappler (research: a roster reads when each fighter's main thing shows
   // in the look): broad shoulders, thick arms and leather work gloves, iron-grey hair in a bun under a bandana, coveralls
   // with the top half peeled down and the sleeves knotted at her waist over a plain ribbed tank
-  { name: 'dolly', hero: true, fig: { waist: 0.86, hip: 1.04, bust: 0.7 }, neckShort: 0.03, hairlineH: 0.64, shoulders: 2.5, heads: 7.09, skull: { w: 1.03, slope: 0.3, chin: 1.0 }, adam: false, face: { jawAng: 1.15, chin: 1.05, brow: 1.25, browTilt: -0.05, lidLow: -0.32, browThick: 0.075, noseW: 1.15, cheek: 1.2, lipU: 0.95, lipL: 1.05, mw: 0.25, tilt: 0.02, lidUp: 0.22, naso: 0.8 }, paint: { age: 0.55, browColor: 0x291810, iris: [0.2, 0.28, 0.32], hairline: true, freckles: 0.5, ruddy: 0.3, scars: [[-0.3, 0.3, -0.16, 0.2, 0.01, false]] },
-    scale: 1.13, width: 1.5, chest: 1.2, sw: 0.255, hw: 0.125, arm: 1.63, leg: 1.16, head: 1.03, hand: 1.49, jaw: 1.05, neck: 1.05, hair: 'bun', headband: true, boots: true, gloves: true, tiedSleeves: true,
+  { name: 'dolly', hero: true, fig: { waist: 0.958, hip: 1.04, bust: 0.91 }, neckShort: 0.03, hairlineH: 0.64, shoulders: 2.34, heads: 7.37, skull: { w: .99, slope: 0.3, chin: 1.14, jaw:.95 }, adam: false, face: { jawAng: 1.15, chin: 1.05, brow: 1.25, browTilt: -0.05, eyeR:.16, lidLow: -.28, browThick: 0.075, noseW: 1.15, cheek: 1.10, hollow:.39, ear:.92, lipU: 0.95, lipL: 1.05, mw: 0.25, tilt: 0.02, lidUp: .148, naso: 0.8 }, paint: { age: 0.55, browColor: 0x291810, iris: [0.2, 0.28, 0.32], hairline: true, freckles: 0.5, ruddy: 0.3, scars: [[-0.3, 0.3, -0.16, 0.2, 0.01, false]] },
+    scale: 1.13, width: 1.5, chest: 1.2, sw: 0.255, hw: 0.125, arm: 1.32, armLen:1.05, leg: 1.115, head: 1.03, hand: 1.2, jaw: 1.05, neck: 1.05, hair: 'bun', headband: true, boots: true, gloves: true, tiedSleeves: true,
     top: 'tank', shirtFab: 'cloth', bottom: 'cargo', pantsFab: 'cloth', temper: 'anger',
     colors: { skin: 0x8c5c3c, shirt: 0xb6b1a2, pants: 0x3f5a4c, shoes: 0x2a1c12, hair: 0x8f897e, accent: 0xc8601e, band: 0xc8601e, glove: 0x7a5a30, belt: 0x1a1510 } },
-  { name: 'mika', hero: true, fig: { waist: 0.81, hip: 1.05, bust: 0.65 }, neckShort: 0.031, hairlineH: 0.66, shoulders: 2.01, heads: 7.14, skull: { w: 0.96, h: 0.97, d: 0.96, slope: 0.22, chin: 0.85 }, adam: false, face: { eyeR: 0.18, lidUp: 0.19, lidLow: -0.34, browTilt: -0.083, noseLen: 0.85, noseW: 0.82, noseProj: 0.85, tipUp: 1, lipU: 1.2, lipL: 1.25, mw: 0.23, cheek: 1.25, jawAng: 0.6, chin: 0.8, chinW: 0.8, brow: 0.78, browThick: 0.061, browArch: 0.07, tilt: 0.08, socket: 0.9, naso: 0.4 }, paint: { freckles: 1, liner: 0.85, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: 0.3, iris: [0.25, 0.42, 0.22], hairline: true },
-    scale: 0.97, width: 0.9, chest: 0.95, sw: 0.185, hw: 0.095, arm: 1.12, leg: 1.04, head: 1.14, hand: 1.32, jaw: 0.75, nose: 0.8, hair: 'ponytail', hairRoot: [0, 0.203, -0.1], hairB: [0, -0.13, -0.06], headband: true, wristband: true,
-    top: 'tank', bottom: 'tight', pantsFab: 'cloth', lip: 0xb04a50,
+  { name: 'mika', hero: true, fig: { waist: .939, hip: 1.04, bust: .76 }, neckShort: .026, neck: .86, hairlineH: .53, shoulders: 2.055, heads: 7.48, skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: .99, jaw:.925, cheek:.992 }, adam: false, face: { eyeR: .165, lidUp: .233, lidLow: -.286, browTilt: -.021, noseLen: .93, noseW: .91, noseProj: .98, tipUp: 1, lipU: .93, lipL: .94, mw: 0.23, cheek: .87, hollow:.15, ear:.85, jawAng: 0.6, chin: 0.8, chinW: 0.8, brow: 0.78, browThick: .041, browArch: .054, tilt: 0.08, socket: 0.9, naso: 0.4 }, paint: { freckles: 1, liner: .54, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: .16, iris: [0.25, 0.42, 0.22], hairline: true },
+    scale: 0.97, width: .98, chest: .99, sw: 0.185, hw: .093, armLen:1.055, arm: 1.17, leg: 1.227, head: 1.14, hand: 1.10, jaw: 0.75, nose: 0.8, hair: 'ponytail', hairRoot: [0, 0.203, -0.1], hairB: [0, -0.13, -0.06], headband: true, wristband: true,
+    top: 'tank', bottom: 'tight', pantsFab: 'cloth', lip: 0x9d3741,
     colors: { skin: 0xeab089, shirt: 0xf5a925, pants: 0x262836, shoes: 0xe8e8e8, hair: 0x8a2d1a, accent: 0xd03040, band: 0xd03040 } },
-  { name: 'jet', hero: true, neckShort: 0.028, mohawk: 0.83, fig: { hip: 0.93, waist: 0.87 }, shoulders: 2.34, heads: 7.13, skull: { w: 0.98, d: 1.0, occ: 1.04, chinZ: 1.02 }, recede: 0.02, face: { noseW: 1.35, noseLen: 0.95, noseProj: 0.85, lipU: 1.35, lipL: 1.4, mw: 0.27, lidUp: 0.17, lidLow: -0.29, browTilt: -0.095, browThick: 0.084, cheek: 1.26, jawAng: 1.1 }, paint: { chinstrap: true, browColor: 0x231411, browSlit: 1, beardColor: [0.07, 0.05, 0.04], iris: [0.16, 0.09, 0.05], scalp: 0.7 },
-    scale: 1.0, width: 1.1, chest: 1.14, sw: 0.205, arm: 1.34, leg: 1.03, head: 1.13, hand: 1.38, hair: 'mohawk', shades: true, wristband: true,
+  { name: 'jet', hero: true, neckShort: 0.028, mohawk: 0.83, fig: { hip: 0.93, waist: 0.87 }, shoulders: 2.24, heads: 7.5, skull: { w: 0.98, d: 1.0, occ: 1.04, chinZ: 1.02 }, recede: 0.02, face: { noseW: 1.35, noseLen: 0.95, noseProj: 0.95, hollow:.76, ear:.89, lipU: 1.35, lipL: 1.4, mw: 0.27, lidUp: 0.17, lidLow: -0.29, browTilt: -0.095, browThick: 0.084, cheek: 1.26, jawAng: 1.1 }, paint: { chinstrap: true, browColor: 0x231411, browSlit: 1, beardColor: [0.07, 0.05, 0.04], iris: [0.16, 0.09, 0.05], scalp: 0.7 },
+    scale: 1.0, width: 1.1, chest: 1.14, sw: 0.205, arm: 1.19, armLen:1.06, leg: 1.025, head: 1.13, hand: 1.17, hair: 'mohawk', shades: true, wristband: true,
     top: 'cutoff', bottom: 'cargo', pantsFab: 'cloth', shirtFab: 'knit', kneepads: true,
     colors: { skin: 0x8a5838, shirt: 0x2f9a72, pants: 0x55583a, shoes: 0xf0d030, hair: 0xe0e0e8, accent: 0xf0d030, band: 0xf0d030, pad: 0x202020 } },
   // enemies

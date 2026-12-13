@@ -217,10 +217,10 @@ void stage_frame(const ft_game *g, float dt) {
     float fx = (float)f->x / 1000.0f, fc = (float)f->facing;
     const float *base = S.rim_c[i];
     if (showcase) { /* a portrait: the rim behind and above the far shoulder, the key high in front on the side the face turns to */
-      cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * 0.55f, 2.4f, -1.4f });
-      cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * 1.3f));
-      cw_node_set(S.rim[i], "color", cw_val_color(base[0], base[1], base[2], 1));
-      if (cw_node_valid(S.key[i])) { cw_node3d_set_position(S.key[i], (t3_vec3){ fx + fc * 1.5f, 2.55f, 1.1f }); cw_node_set(S.key[i], "energy", cw_val_float(9.0f)); }
+      cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * 0.78f, 2.12f, -1.12f });
+      cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * (S.stage == 1 ? .74f : 1.46f)));
+      cw_node_set(S.rim[i], "color", i ? cw_val_color(.13f, .66f, 1, 1) : cw_val_color(1, .41f, .16f, 1));
+      if (cw_node_valid(S.key[i])) { cw_node3d_set_position(S.key[i], (t3_vec3){ fx + fc * 1.15f, 2.7f, .84f }); cw_node_set(S.key[i], "energy", cw_val_float(4.15f)); }
     } else {
       /* The sign at the right of the roof throws a cool edge on the
        * shoulders. Mix by world position to keep the colours stable
@@ -234,15 +234,15 @@ void stage_frame(const ft_game *g, float dt) {
       cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * back, 2.3f + (float)f->y / 1000.0f, depth });
       /* a super winding up: the attacker's rim swells to three times and takes their colour, then settles back */
       float w = super_cine_who == i ? super_cine_w : 0;
-      const float *c = FIGHTER_COL[f->def & 3];
+      const float *c = fighter_accent(g, i, FIGHTER_COL[f->def]);
       cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * (1 + 2.0f * w)));
       cw_node_set(S.rim[i], "color", cw_val_color(red + (c[0] - red) * w, green + (c[1] - green) * w, sky + (c[2] - sky) * w, 1));
       /* Soft light from the rooftop sign reaches the face and hands.
        * Keep the source camera-side when a fighter changes direction. */
       if (cw_node_valid(S.key[i])) {
-        if (S.stage == 0)
+        if (S.stage != 2)
           cw_node3d_set_position(S.key[i], (t3_vec3){ fx + .8f, 2.85f + (float)f->y / 1000.0f, 2.25f });
-        cw_node_set(S.key[i], "energy", cw_val_float(S.stage == 0 ? 4.8f : 0));
+        cw_node_set(S.key[i], "energy", cw_val_float(S.stage == 0 ? 4.8f : S.stage == 1 ? 4.2f : 0));
       }
     }
   }

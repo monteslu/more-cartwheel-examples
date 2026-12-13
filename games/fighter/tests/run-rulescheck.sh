@@ -24,7 +24,7 @@ if [ "$MODE" != controls ]; then
   build "$HERE" "$OUT/rulescheck" || exit 2
   # one attacker per process: the search is the slow part
   pids=()
-  for a in bolt grit vex mara; do
+  for a in bolt grit vex mara tempo; do
     "$OUT/rulescheck" "$MOVES" --only FI9 --attacker "$a" > "$OUT/fi9-$a.log" 2>&1 &
     pids+=($!)
   done
@@ -65,7 +65,7 @@ if [ "$MODE" != checks ]; then
   control fi9-no-spent-event FI9 'said so: 0' sim.c 's/emit\(g, EV_JUGGLE_SPENT, d, 0, \(hb\.x0 \+ hb\.x1\) \/ 2, \(hb\.y0 \+ hb\.y1\) \/ 2\);//' --attacker vex --budget 2000
   control fi9-shot-hits-every-frame FI9 'hits from one use' sim.c 's/if \(P->hit >= DEF\(g, a\)->mv\[P->mv\]\.hits\) continue;//' --attacker vex --budget 2000
   control fi10-getup-can-be-hit FI10 'no answer:' sim.c 's/D->state == S_GETUP \|\| //; s/f->invuln = 24;/f->invuln = 0;/'
-  control fi11-jab-kills FI11 'classes nothing beats: [1-9]' - - --patch 'move bolt 5P su=1 dmg=900' --patch 'move grit 5P su=1 dmg=900' --patch 'move vex 5P su=1 dmg=900' --patch 'move mara 5P su=1 dmg=900'
+  control fi11-jab-kills FI11 'classes nothing beats: [1-9]' - - --patch 'move bolt 5P su=1 dmg=900' --patch 'move grit 5P su=1 dmg=900' --patch 'move vex 5P su=1 dmg=900' --patch 'move mara 5P su=1 dmg=900' --patch 'move tempo 5P su=1 dmg=900'
   # the computer as it was before it read anything, and the new one with its reading taken out
   control ai-old-computer AI 'classes hard loses to: [1-9]' ai.c 'BEGIN { $_old = `git -C "$ENV{RC_HERE}" show b7015c4:games/fighter/ai.c`; die "no old ai.c" unless $_old } $_ = $_old'
   control ai-no-reading AI 'classes hard loses to: [1-9]' ai.c 's/return a->score\[best\] >= LV\[lvl\]\.read \? best : -1;/return -1;/'

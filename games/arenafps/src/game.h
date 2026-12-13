@@ -17,6 +17,7 @@
 #include "cartwheel/nav.h"
 #include "cartwheel/physics.h"
 #include "cartwheel/physics3d.h"
+#include "cartwheel/vehicle3d.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/project.h"
@@ -68,7 +69,7 @@ static inline t3_vec3 look_dir(float yaw, float pitch) {
 
 /* ── gfx.c: procedural PBR textures and a mesh builder ── */
 enum { TEX_DIRT, TEX_CONCRETE, TEX_RUBBER, TEX_PAINT, TEX_RUST, TEX_STEEL, TEX_WOOD, TEX_GRAVEL, TEX_GRASS, TEX_CHAIN, TEX_GLASS, TEX_PRIMER,
-       TEX_SLAB, TEX_PANEL_STEEL, TEX_PANEL_TEAL, TEX_PANEL_RED, TEX_HAZARD, TEX_GRATE, TEX_TILES_SAND, TEX_TILES_SLATE, TEX_BLOCKS, TEX_PLASTER, TEX_TREAD, TEX_FORMED, TEX_WINDOWS, TEX_KINDS };
+       TEX_SLAB, TEX_PANEL_STEEL, TEX_PANEL_TEAL, TEX_PANEL_RED, TEX_HAZARD, TEX_GRATE, TEX_TILES_SAND, TEX_TILES_SLATE, TEX_BLOCKS, TEX_PLASTER, TEX_TREAD, TEX_FORMED, TEX_WINDOWS, TEX_STREAM, TEX_GNEISS, TEX_FIELD, TEX_FIELDSTONE, TEX_TRUCK, TEX_KINDS };
 typedef struct tex_set { t3_texture *map, *normal, *rough, *ao; } tex_set;
 const tex_set *tex_get(int kind);
 void tex_anisotropy(float a); /* every set's anisotropic filtering (the graphics preset) */
@@ -101,6 +102,8 @@ void mb_csg(mesh_build *b, const struct cw_csg_mesh *m, float uv_m, const float 
 void mb_box(mesh_build *b, t3_vec3 centre, t3_quat q, t3_vec3 size, float uv_m, const float rgb[3]);
 /* the tint variation mb_box lays over big faces (0 = none): breaks up the tiling over tens of metres */
 extern float mb_macro;
+t3_texture *tex_schist(void);
+t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows);
 t3_texture *tex_clouds(float coverage, uint32_t seed);
 t3_texture *tex_flash(void); /* a muzzle flash star, white hot in the middle and orange out along its rays */
 
@@ -132,11 +135,75 @@ typedef struct pad {
 typedef struct arena_info {
   const char *name, *blurb;
 } arena_info;
-#define ARENAS 4
+#define ARENAS 5
+#define ARENA_SKYVAULT 4
 #define ARENA_BATTLE 3 /* FARMLANDS, the open-country map with command posts (levels/battle.lvl: its "post" lines) */
 extern const arena_info ARENA_INFO[ARENAS];
 
+typedef struct road_vehicle {
+  cw_vehicle3d car;
+  cw_xform3 home, pose;
+  cw_node body, windows, wheels[4], pod;
+  int driver, gunner, tipped, parked;
+  int pulse_wait, pulses, cpu_target;
+#ifdef ARENA_AUTOPILOT
+  int crew_tick, driver_tick;
+  float wheel_error;
+  float hand_error;
+#endif
+  bool cpu, trigger;
+  float aim_yaw, aim_pitch;
+  bool utility, rolling, brake;
+  float steering, throttle, orbit, tilt, rpm, camera_yaw, arm;
+  cw_voice motor;
+} road_vehicle;
+
+/* The wheel plane tilts back towards the seat at the top. Both the
+ * leather rim and the driver's wrist targets use this truck-local frame. */
+#define DRIVER_Z (-.38f)
+static inline t3_vec3 steering_rim(float angle) {
+  float up=.184f*sinf(angle);
+  return v3(.388f-.36f*up,1.239f+.933f*up,DRIVER_Z+.184f*cosf(angle));
+}
+static inline void truck_pose(road_vehicle *t) {
+  cw_node3d_set_position(t->body,t->pose.p);
+  cw_node3d_set_quaternion(t->body,t->pose.q);
+  cw_node3d_set_position(t->windows,t->pose.p);
+  cw_node3d_set_quaternion(t->windows,t->pose.q);
+}
+
+#define BED_X (-1.39f)
+#define BED_Y 1.16f
+/* The bed pod has its own orientation so the second view stays
+ * level over uneven terrain. Local +X is its forward direction. */
+static inline t3_vec3 pod_origin(const road_vehicle *t) {
+  return v3add(t->pose.p,t3_vec3_apply_quat(v3(BED_X,2.31f,0),t->pose.q));
+}
+/* Project the operator's stance onto the moving bed, independent of
+ * the pitch of the view. The soldier faces local +Z. */
+static inline t3_quat crew_rotation(const road_vehicle *t) {
+  t3_quat q=t->pose.q, inv={-q.x,-q.y,-q.z,q.w};
+  t3_vec3 dir=t3_vec3_apply_quat(look_dir(t->aim_yaw,0),inv);
+  return t3_quat_multiply(q,t3_quat_from_axis_angle(v3(0,1,0),cw_atan2(dir.x,dir.z)));
+}
+static inline t3_vec3 crew_position(const road_vehicle *t) {
+  t3_vec3 deck=v3add(t->pose.p,t3_vec3_apply_quat(v3(BED_X,BED_Y,0),t->pose.q));
+  return v3add(deck,t3_vec3_apply_quat(v3(0,0,-.60f),crew_rotation(t)));
+}
+static inline void pod_pose(road_vehicle *t) {
+  t3_quat yaw=t3_quat_from_axis_angle(v3(0,1,0),t->aim_yaw+1.57079633f);
+  t3_quat pitch=t3_quat_from_axis_angle(v3(0,0,1),t->aim_pitch);
+  cw_node3d_set_position(t->pod,pod_origin(t));
+  cw_node3d_set_quaternion(t->pod,t3_quat_multiply(yaw,pitch));
+}
+
 typedef struct arena {
+  road_vehicle trucks[5];
+  int ntrucks, use_after[MAXH];
+#ifdef ARENA_AUTOPILOT
+  unsigned test_pads;
+#endif
+  bool truck_step;
   int id;
   cw_world3d world;
   cw_navmesh nav;
@@ -147,6 +214,10 @@ typedef struct arena {
   int nitems;
   t3_vec3 bounds_min, bounds_max;
   float kill_y;
+  cw_node cabins[2];      /* cable pivots on the two Skyvault lines */
+#ifdef ARENA_AUTOPILOT
+  float cabin_x[2];
+#endif
   cw_node water;          /* Water3D of the Terraces pit (null elsewhere) */
   cw_node probe, grid;    /* the reflection probe; the bounce light grid (in the tree from Medium up, arena_gi_quality) */
 #define MAX_LAMPS 48
@@ -174,6 +245,7 @@ void arena_build(int id, cw_node world_root);
 bool arena_build_step(int id, cw_node world_root); /* a stage of it a call (a stepped load); true when built */
 bool tex_warm(int kind); /* a band of rows of a texture set a call; true when it is made */
 void arena_free(void);
+void arena_cable_motion(int ticks);
 void arena_gi_quality(void); /* the effects preset's level look: the bounce light grid (Medium and up), the ceiling lamps' reach */
 void arena_ground_check(void);
 void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_node post);

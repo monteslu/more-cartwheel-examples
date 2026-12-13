@@ -4,7 +4,7 @@
 // off the move list now and then, hold block a moment). The session opens on Easy: the select screen says so
 // (game.difficulty 0), the newcomer lands a blow inside 10 seconds of FIGHT, and wins a match within three tries; after
 // that win the computer steps up to Normal (game.difficulty 1).
-// Then the arcade: from the select screen punch turns the mode to Arcade, lock in, and four fights follow (the three
+// Then the arcade: from the select screen punch turns the mode to Arcade, lock in, and five fights follow (the four
 // other fighters, then the mirror match), each result screen leading to the next. `sw cpu_hp 1` (the computer starts
 // each round on one life) keeps that part short; the ladder must be cleared, every opponent met once.
 // Controls that must fail: the same newcomer who only walks (no buttons) lands nothing in those 10 seconds; the arcade
@@ -121,7 +121,7 @@ for (const backend of BACKENDS) {
       if (m.panel !== 2) break;
     }
     const a = await rd.read('arcade');
-    if (mode) check('arcade: four fights, the ladder cleared, every opponent met', a[0] === 1 && a[2] === 1 && a[1] === 4 && (a[3] & 16) && [0, 1, 2, 3].filter((d) => a[3] & (1 << d)).length === 3, `arcade ${a}`);
+    if (mode) check('arcade: five fights, the ladder cleared, every opponent met', a[0] === 1 && a[2] === 1 && a[1] === 5 && a[3] === 0b111110, `arcade ${a}`);
     else check('control: Versus clears no ladder', a[2] === 0, `arcade ${a}`);
   }
 }

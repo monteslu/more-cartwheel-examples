@@ -24,6 +24,8 @@ typedef struct ft_input { uint8_t left, right, up, down; uint16_t btn; } ft_inpu
 typedef struct ft_box { int16_t x0, y0, x1, y1; } ft_box; /* x forward of the fighter, y up from the feet */
 
 enum { LV_HIGH, LV_MID, LV_LOW };
+enum { FT_GUARD_BREAK = LV_LOW+1, FT_THROW_ESCAPE };
+enum { FT_KD_NONE, FT_KD_HIT, FT_KD_FINAL };
 enum { FM_AIR = 1, FM_CROUCH = 2, FM_THROW = 4, FM_SPECIAL = 8, FM_SUPER = 16, FM_PROJ = 32 };
 /* move slots, numpad direction + button: punches (mid, high, low, forward), kicks (the same), the hop attacks, the
  * throw, three specials, the super */
@@ -35,7 +37,7 @@ extern const char *const FT_MOVE_ID[FT_NMOVES];
 typedef struct ft_move {
   uint8_t su, ac, rc;       /* startup, active, recovery frames (startup counts up to the first active frame) */
   uint8_t lv, hs, bs, hstop; /* level, hitstun, blockstun, hitstop (frames both fighters freeze) */
-  uint8_t kd, hits, rehit, inv; /* knockdown, number of hits, frames between them, invulnerable frames from the start */
+  uint8_t kd, hits, rehit, inv; /* knockdown mode, number of hits, frames between them, invulnerable frames from the start */
   uint8_t flags;
   int16_t dmg, pushh, pushb, launch, mv, mg; /* damage, pushback (hit, block), launch speed, forward speed while moving, meter gain */
   ft_box hit, ext;          /* active hitbox; the hurtbox the limb adds while active */
@@ -72,6 +74,12 @@ int ft_advantage(const ft_move *m, bool blocked);
  * until held FT_DRIFT_JUMP (up: then that jump) or FT_DRIFT_CROUCH (down: then a crouch) frames. Presses are
  * buffered FT_BUFFER frames, so one made during recovery comes out on the first free frame. */
 #define FT_PREJUMP 4
+#define FT_PUSH_GAP 560 /* minimum separation of grounded fighters, mm */
+#define FT_DASH_TRAVEL 12
+#define FT_DASH_F 18
+#define FT_DASH_B 22
+/* Distance from the start of an unobstructed dash in mm. */
+int ft_dash_distance(int speed, int tick);
 #define FT_DRIFT_JUMP 5
 #define FT_DRIFT_CROUCH 6
 #define FT_BUFFER 6
@@ -90,6 +98,7 @@ typedef struct ft_fighter {
   int32_t x, y, vx, vy, pvx;
   int8_t facing;
   uint8_t def, state, mv, connected, hit_count, air_used, crouch_block, tech_age, parry_win, parry_lock;
+  uint8_t reaction; /* S_HIT presentation: contact level or break/escape, never read by rules */
   uint16_t t, stun, rehit_t;
   int16_t hp, meter, strength, combo_hits, combo_dmg, lastdmg, guard;
   uint8_t jump_dir, invuln, wins, thrown_by_air;

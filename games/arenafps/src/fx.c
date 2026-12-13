@@ -111,6 +111,8 @@ static cw_node part(cw_node boom, const char *name, int amount, float life, floa
 }
 static cw_node mk_boom(int i) {
   cw_node b = cw_node_new("Explosion3D", "Boom");
+  /* Pool entries wait below the map until their first explicit fire. */
+  cw_node_set(b, "autostart", cw_val_bool(false));
   cw_node_set(b, "duration", cw_val_float(3.0));
   cw_node_set(b, "flash_energy", cw_val_float(220));
   cw_node_set(b, "flash_color", cw_val_color(1, 0.62f, 0.3f, 1));
@@ -273,6 +275,40 @@ SND(bounce, 0.14f, tone_into(p, n, rate, 2100, 1900, 0.05f, 0.35f, 20, 1); tone_
 SND(power, 1.1f, tone_into(p, n, rate, 110, 220, 0.1f, 0.6f, 2.2f, 1);
     for (int k = 0; k < 3; k++) { int off = k * (int)(0.11f * (float)rate); tone_into(p + off, n - off, rate, k == 0 ? 523 : k == 1 ? 659 : 784, k == 0 ? 523 : k == 1 ? 659 : 784, 0, 0.32f, 3.5f, 1); })
 
+/* One second of integer harmonics. Modulate the firing pulse gently at
+ * idle and keep both ends phase matched when the sample loops. */
+static void motor_loop(float *p,int n) {
+  for(int i=0;i<n;i++){
+    float phase=6.2831853f*i/n;
+    float crank=phase*24+.10f*sinf(3*phase)+.035f*sinf(11*phase);
+    float pulse=.55f+.27f*sinf(crank)+.16f*sinf(2*crank);
+    p[i]=.31f*sinf(2*crank)+.19f*sinf(4*crank)+pulse*(.21f*sinf(6*crank)+.13f*sinf(9*crank)+.08f*sinf(14*crank));
+  }
+}
+void fx_motor(road_vehicle *t) {
+  if(t->driver<0){
+    if(t->motor.id) cw_voice_stop(t->motor,.22f);
+    t->motor=(cw_voice){0};
+    t->rpm=0;
+    return;
+  }
+  float speed=fabsf(t->car.speed);
+  float load=t->brake ? 0 : fabsf(t->throttle);
+  float ratio=speed<9 ? .122f : speed<17 ? .077f : .056f;
+  float target=.83f+speed*ratio+.44f*load;
+  t->rpm+=(target-t->rpm)*.12f;
+  float gain=.24f+.18f*load;
+  float pitch=(t->utility ? .87f : 1)*fmaxf(t->rpm,.6f);
+  if(!cw_voice_is_playing(t->motor)){
+    cw_voice_3d sp={.position=t->pose.p,.model=CW_ATTEN_INVERSE,.ref_distance=7,.max_distance=72,.rolloff=1};
+    t->motor=cw_audio_play(S[SND_MOTOR],&(cw_play_desc){.bus=cw_shell_sfx_bus(),.loop=true,.volume=gain,.pitch=pitch,.spatial=true,.space=sp});
+  }else{
+    cw_voice_set_position(t->motor,t->pose.p,v3(0,0,0));
+    cw_voice_set_pitch(t->motor,pitch);
+    cw_voice_set_volume(t->motor,gain);
+  }
+}
+
 void fx_init(cw_node root) {
   ROOT = root;
   cw_rng_seed(&R, 99);
@@ -296,6 +332,7 @@ void fx_init(cw_node root) {
   static bool snd_done;
   if (!snd_done) {
     snd_done = true;
+    S[SND_MOTOR]=make_snd(1,motor_loop);
     S[SND_RIFLE] = rifle_m(), S[SND_SCATTER] = scatter_m(), S[SND_ROCKET] = rocket_m(), S[SND_BOOM] = boom_m();
     S[SND_RAIL] = rail_m(), S[SND_HIT] = hit_m(), S[SND_HURT] = hurt_m(), S[SND_PICKUP] = pickup_m();
     S[SND_DIE] = die_m(), S[SND_CLICK] = click_m(), S[SND_SPAWN] = spawn_m(), S[SND_STEP] = step_m();
@@ -306,6 +343,7 @@ void fx_init(cw_node root) {
 }
 
 void fx_reset(void) {
+  for(int i=0;i<A.ntrucks;i++) if(A.trucks[i].motor.id) cw_voice_stop(A.trucks[i].motor,.08f);
   /* the pools' nodes belong to the level root and were freed with it: fx_init again */
   memset(&P_SPARK, 0, sizeof P_SPARK), memset(&P_HIT, 0, sizeof P_HIT), memset(&P_DUST, 0, sizeof P_DUST);
   memset(&P_BOOM, 0, sizeof P_BOOM), memset(&P_TRAIL, 0, sizeof P_TRAIL);
@@ -380,24 +418,29 @@ void fx_explosion(t3_vec3 p, t3_vec3 n, float light_k, bool soft) {
       cw_node_set(d, "visible", cw_val_bool(hk > 0));
     }
   }
-  /* the hot parts (the flash light, the flash sprite, the fire) at light_k of full: a blast at a view's eye (main.c blast).
-   * soft (main.c blastfix, the default): a blast near an eye is one long, gentle swell. Its flash light is lower (0.15 of full
-   * within 3 m, not 0.25), whiter (warm white, not orange: a wall lit orange went deep red as the light faded, a red flash
-   * of its own) and longer (it rises over 0.3 s and dies by 1.2 s, not 0.08 and 0.4), so rockets bursting a second apart
-   * at a wall a few metres off keep the room lit between them instead of lighting it and letting it go dark again with
-   * each one; and smoke that reaches the lens thins out (camera_fade) instead of laying a grey veil over the view between
-   * the flash and the fire. All of it eases out by 12 m: a blast farther off looks as before. The flash sweep's
-   * arenafps-pointblank measures it; ARENA_T_blastfix=0 (autopilot) is its control */
+  /* Near the lens, a warm-white wash rises over 300 ms and fades over
+   * 1.2 s. Keep the light at 2.5% of full strength within 3 m. The
+   * flash and fire sheets overlap when a burst fills one view, so
+   * taper their emission as well. Restore the full effect at 12 m.
+   * ARENA_T_blastfix=0 retains the pointblank test's control. */
   const float w = soft ? CW_CLAMP((1 - light_k) / 0.75f, 0, 1) : 0;
-  cw_node_set(b, "flash_energy", cw_val_float(220 * (light_k - 0.1f * w)));
+  cw_node_set(b, "flash_energy", cw_val_float(220 * (light_k - 0.225f * w)));
   cw_node_set(b, "flash_color", cw_val_color(1, 0.62f + 0.3f * w, 0.3f + 0.45f * w, 1));
   cw_node_set(b, "flash_duration", cw_val_float(0.4f + 0.8f * w));
   cw_node_set(b, "flash_rise", cw_val_float(0.08f + 0.22f * w));
-  { cw_node fl = cw_node_get(b, "Flash"), fi = cw_node_get(b, "Fire");
-    if (cw_node_valid(fl)) cw_node_set(fl, "energy", cw_val_float(16 * light_k));
-    if (cw_node_valid(fi)) cw_node_set(fi, "energy", cw_val_float(1.6f * (0.5f + 0.5f * light_k))); }
-  { static const char *const SM[2] = { "Smoke", "DebrisTrail" };
-    for (int i = 0; i < 2; i++) { cw_node sm = cw_node_get(b, SM[i]); if (cw_node_valid(sm)) cw_node_set(sm, "camera_fade", cw_val_float(soft ? 1.5f : 0)); } }
+
+  /* Also fade the additive sheets as they cross the eye. In split
+   * screen a burst can fill one player's view while the others see
+   * it at street distance. Evaluate each camera independently. */
+  static const char *const parts[] = { "Smoke", "DebrisTrail", "Flash", "Fire" };
+  for (int i = 0; i < 4; i++) {
+    cw_node part_node = cw_node_get(b, parts[i]);
+    if (!cw_node_valid(part_node)) continue;
+    float fade = i < 2 ? 1.5f : 7.5f;
+    cw_node_set(part_node, "camera_fade", cw_val_float(soft ? fade : 0));
+    if (i == 2) cw_node_set(part_node, "energy", cw_val_float(16 * light_k * (1 - .95f * w)));
+    if (i == 3) cw_node_set(part_node, "energy", cw_val_float(1.6f * (0.5f + 0.5f * light_k) * (1 - .72f * w)));
+  }
   cw_explosion_fire(b);
   if (!floor) {
     float s = 2.6f + cw_rng_float(&R) * 0.8f;

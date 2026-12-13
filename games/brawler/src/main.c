@@ -131,8 +131,9 @@ static bool hero_taken(int seat, int def) {
 static void pick_open(void) {
   memset(&g_pick, 0, sizeof g_pick);
   g_pick.on = true;
+  if (ui_pick_portrait()) level_portrait_light(W.stage, true);
   g_freeze = true; /* the fighters stand and turn to the camera (sim.c ent_yaw) */
-  { extern float g_freeze_yaw; g_freeze_yaw = 0.3f; }
+  { extern float g_freeze_yaw; g_freeze_yaw = ui_pick_portrait() ? 0.78f : 0.3f; }
   for (int i = 0; i < W.players; i++) /* each seat starts on a hero nobody else holds */
     if (hero_taken(i, g_heroes[i]))
       for (int k = 0; k < NHEROES; k++) if (!hero_taken(i, HEROES[k])) { sim_set_hero(i, HEROES[k]); break; }
@@ -166,19 +167,27 @@ static void pick_update(void) {
   g_pick.left = ready == n ? 0 : want - g_pick.wait;
   if (ready == n || (ready > 0 && !sw_pick_wait && g_pick.wait >= want)) {
     for (int i = 0; i < n; i++) g_absent[i] = !g_pick.ready[i] && !g_pick.touched[i];
+    level_portrait_light(W.stage, false);
     sim_pick_done();
     g_pick.on = false;
     g_freeze = false;
   }
   level_camera(1.0f / TPS);
   if (g_pick.on) { /* the select's camera: close on the fighters, who turn toward it */
+    chars_secondary(); /* keep the faces and hair moving while the match clock is stopped */
     float cx = 0, cz = 0; int k = 0;
     for (int i = 0; i < W.players; i++) if (W.p[i].used) cx += W.p[i].x, cz += W.p[i].z, k++;
     if (k) cx /= (float)k, cz /= (float)k;
     cw_node cam = cw_node_get(cw_node_get(cw_tree_root(cw_scene_app_tree()), "Level"), "Camera");
-    /* the fighters in the upper part of the picture (the cards are below them): 5.3 m off along a 0.21 rad look down */
-    cw_node3d_set_position(cam, (t3_vec3){ cx, 1.6f, cz + 5.15f });
-    cw_node3d_set_rotation(cam, (t3_vec3){ -0.21f, 0, 0 });
+    if (ui_pick_portrait()) {
+      /* Frame the guard to the left of the solo roster. Leave space above Jet's crest. */
+      float scale = char_scale(g_heroes[0]);
+      cw_node3d_set_position(cam, (t3_vec3){ cx + 0.57f * scale, 1.45f * scale, cz + 2.12f * scale });
+      cw_node3d_set_rotation(cam, (t3_vec3){ -0.108f, 0, 0 });
+    } else {
+      cw_node3d_set_position(cam, (t3_vec3){ cx, 1.6f, cz + 5.15f });
+      cw_node3d_set_rotation(cam, (t3_vec3){ -0.21f, 0, 0 });
+    }
   }
 }
 static void cmd_sw(int argc, const char **argv, cw_reply *r) {
@@ -551,6 +560,8 @@ static void init(void *user) {
   cw_debug_i32("game.weapon", &d_weapon);       /* player 1's weapon (0 none, 1 bat, 2 pipe, 3 knife) */
   cw_debug_i32("game.rigs", &d_rigs);           /* live characters with a valid rig node (a new game from the title must keep them) */
   cw_debug_field("game.hp", d_hp, CW_DBG_F32, MAXP);
+  extern float g_soles[12];
+  cw_debug_field("game.soles", g_soles, CW_DBG_F32, 12);
   cw_debug_field("game.px", d_px, CW_DBG_F32, MAXP);
   cw_debug_field("game.py", d_py, CW_DBG_I32, MAXP);
   cw_debug_i32("game.air_max", &d_air_max);

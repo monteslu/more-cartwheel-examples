@@ -38,10 +38,38 @@ Rook (strong all-rounder), Mika (the quickest), Jet (reach and pace) and Dolly, 
 slowest and hardest to stop. She grabs from further off, holds on through a jab, throws hardest; a double-fist hammer ends her
 combo, she kicks with a headbutt, and her special is a running clothesline.
 
-The playable rigs have individual guard poses and strides. The character generator sets each walk and run cycle
-to cover the distance the fighter travels at full stick. At runtime, the feet speed up on a double tap and slow
-down with the stick. The fighter turns into lane changes and settles back into guard when you stop. Attacks keep
-their own timing.
+The four playable characters shuffle in guard at low speed, walk with a brief overlap between steps and run
+with both feet leaving the ground. Stick pressure, lane direction and dashing determine travel speed. When the
+gait changes, the new clip starts at the same point in the step cycle. A light backward nudge reverses the
+shuffle without turning the fighter around. Crossing the street uses a guarded sidestep. At the curb,
+only the part of a step that fits inside the street drives the animation. Attack timing stays the same.
+
+Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs lanes node tests/brawler-lanes.mjs` from
+the repository root after building the cart. The replay checks all four heroes on GL and WebGPU.
+It measures heel and toe travel during steady strides and checks that both soles settle at the curb.
+The 5 mm per tick limit excludes changes of direction while clips blend.
+
+The generator solves the knees and ankles against the ground as the pelvis turns. The shoe rolls onto the
+heel and off the toe, with the ankle moving around each contact point. The shoulder
+pivot advances ahead of a punch, while the trailing heel lifts and the toes stay on the street. Two small contact
+shadows follow each player’s soles.
+
+### Rebuilding and checking the playable cast
+
+After making the base textures, run these commands from the repository root.
+
+```sh
+node games/brawler/tools/make-characters.mjs rook mika jet dolly
+node games/brawler/tools/check-skin.mjs
+node games/fighter/tools/body-ratios.mjs --check games/brawler/tools/body-roles.json games/brawler/assets/models
+node tests/brawler-heads.mjs
+```
+
+The generator bakes the panels, seams and folds from `tools/workwear.mjs` into the four models. The skin check
+reads the exported clips back and measures how far each planted foot moves after accounting for travel. During
+a sidestep, shuffle, walk or run it tracks the heel and toe as the shoe rolls. On standing guards, punches, kicks and
+landings it checks the support ankle and sole clearance. Each measurement must stay within 6 mm in
+the rig’s coordinate system. The head and garment tests check the full cast and deliberately malformed controls.
 
 ## Who you fight
 

@@ -1,11 +1,13 @@
 # Fighter
 
 A one-on-one fighting game: 2D rules, 3D look. Two players on one screen, or one player against the computer.
-Four fighters, three stages, a training mode that shows hitboxes and frame data.
+Five fighters, three stages, a training mode that shows hitboxes and frame data.
 
 ## Playing
 
 Run `fighter` (or `scripts/build.sh` then `build/native/.../fighter`). Pick Play, join with a pad (the south face button; the host maps the keyboard to pad 0), choose a fighter (left / right) and a stage (up / down), lock in with kick (the south face button).
+
+When both players pick the same fighter, the second seat gets an alternate outfit in selection and during the match. Its life bar, shots and super lighting follow the new colors even if the fighters cross sides. The last Arcade opponent uses the same alternate outfit.
 
 Two seats and one of them never locks in (a second pad that joined and was put down): once the other player has locked in,
 the select screen waits 12 seconds, counting the last 6 down ("P2 has not locked in: the computer plays P2 in 5"), then
@@ -57,7 +59,9 @@ Moving, jumping and crouching:
   takeoff) or up to 3 frames before it gives the high punch or kick. Down and a button is the low one.
 - Hold down to crouch: high attacks pass over a crouch, mids and lows hit it. Down + block is the low guard.
 - Tap forward twice to dash in, back twice to step away (the taps need a moment of neutral between them, so rolling
-  across the d-pad never dashes).
+  across the d-pad never dashes). The first foot leads in the direction of travel. Both dashes move for 12
+  ticks, with a total commitment of 18 ticks forward or 22 back. The peak speeds in `assets/data/moves.txt`
+  set the distance. Bolt covers 99 cm forward or 81 cm back on clear ground. Walls and opponents can stop him early.
 - A button or up pressed during a move's recovery is kept for 6 frames and comes out on the first free frame.
 - The stick has a dead zone (35 percent) and an 8-way gate whose up, down, forward and back sectors are 50 degrees
   wide, so forward pushed a little high still walks. On the d-pad, left + right together is neutral and up +
@@ -65,11 +69,24 @@ Moving, jumping and crouching:
 
 Special moves are a stick motion plus their button, shown on the select screen and in the training move list.
 Motions are written as numpad directions with 6 forward: `236` is down, down-forward, forward; `236 P` is that motion
-then punch. `[4]6` means hold back for half a second, then forward. The super is `236236` with punch or kick and
+then punch. `[4]6` means hold back for half a second, then forward. The super is `236236` with punch or kick (punch only for Grit) and
 needs a full meter. Every fighter's moves are listed by `node tools/framedata.mjs`.
 
 A chain works on hit or block: a punch cancels into a kick (or the lunge), any normal into a special, a special into
 the super. Hits scale their damage in a combo, and a long combo runs out of hitstun. A fighter knocked into the air takes three more hits at most, then falls through the rest (the HUD says JUGGLE OVER).
+
+## Tempo
+
+Move left once from Bolt to choose Tempo. His guard rocks to a beat. Use Toe Snap over a low guard, or drop under a high strike with Split Drop. In Arcade, fight the other four fighters before your mirror match.
+
+| Move | Facing right | Effect |
+|---|---|---|
+| Toe Snap | ↓ ↘ → + kick | Rise onto one toe and snap a high kick. |
+| Split Drop | ↓ ↙ ← + punch | Drop into the splits and land a low punch. |
+| Floor Spin | ↓ ↙ ← + kick | Sweep twice and knock down on the second beat. |
+| Windmill | ↓ ↘ → ↓ ↘ → + punch or kick | Spend a full meter on a six-hit spinning finish. |
+
+Reverse left and right when facing left. The wide select screen shows the two starting orientations side by side. Hold a charge direction for half a second before switching direction.
 
 ## Training mode
 
@@ -78,11 +95,14 @@ Press punch on the select screen to switch Versus to Training. It shows the last
 ## Tools
 
 - `tools/framedata.mjs`: the frame data table from `assets/data/moves.txt` (`--json`, `--csv`, `--fighter id`), and a checker. The file is the one the game reads: edit a move, run the tool, play it.
+- Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs specials node tests/fighter-specials.mjs` after building `fighter_test`. The GL and WebGPU runs play six motion inputs. They measure the drawn head, chest, hands, knee and ankles on the move clock to catch mismatched poses, slipping feet and a spin that reverses during recovery.
+- Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs feet node tests/fighter-footwork.mjs` from the repository root after building `fighter_test`. The GL and WebGPU replays measure Bolt's ankle positions while he walks, makes a short retreat, backs into a wall and pushes the dummy into the opposite corner. The test checks that planted ankles move less than 3 mm per tick, that the short dash still lifts both feet and that a blocked dash keeps them down.
+- Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs guard node tests/fighter-guard.mjs` after building `fighter_test`. Both seats move from standing guard to low guard and crouch with each fighter. The replay measures ankle drift, hand height and hip drop, then checks how Mara absorbs a blocked punch and recovers.
 - `tests/run-simtest.sh`: plain-C rules tests (every direction + button gives its move, move lengths and frame advantage equal the table, the high / mid / low guard triangle, parries, guard breaks, held walks through d-pad drift, one-press jumps, up + button highs, buffering, motions, combos, throws, rounds, determinism) and a computer-vs-computer soak that prints win rates per fighter and per pairing, round length, comebacks, and how often parries, guard breaks and ducked highs happen.
 - `tests/run-rulescheck.sh`: plain-C checks of the rules against the fun rubric, the simulation only, no window or GPU: no degenerate move over the whole move table, an exhaustive combo search for infinites per fighter in the middle and both corners, every move at every timing around wakeup against every answer, bots restricted to one move class against the field, the computer against every one of those bots and against a varied player, comeback rates, cross-ups. Each check has a control that breaks the table or a copy of the rules and must fail. `controls` or `checks` runs one half.
 - `tools/frame-trace.mjs`: frame times from a profiler trace (the select-screen stutter check).
 - `tools/make-textures.mjs`, then `tools/make-characters.mjs` (the fighters; `crowd` for the spectators) and `tools/make-world.mjs` (the stage backgrounds): regenerate the models in assets/models.
-- `tools/make-stages.mjs`, `tools/make-grade.mjs`, `tools/make-audio.mjs`, `tools/make-gate-script.mjs`: regenerate the stage lighting, colour grades, sound and the gate scripts.
+- `tools/make-stages.mjs`, `tools/make-grade.mjs`, `tools/make-audio.mjs`, `tools/make-calls.mjs`, `tools/make-gate-script.mjs`: regenerate the stage lighting, colour grades, sound and the gate scripts.
 - `tools/blender/pose.py`, `tools/blender/lineup.py`: check renders of the fighters in Blender (CPU).
 
 ## How it is built

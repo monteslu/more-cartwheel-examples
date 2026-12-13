@@ -88,9 +88,9 @@ static void g_dirt(float u, float v, texel *t) {
   float d1, d2;
   uint32_t id;
   cells(u, v, 48, 15, &d1, &d2, &id);
-  float pebble = (id & 15) == 0 ? clamp01(1 - d1 * 3.2f) : 0;
+  float pebble = (id & 3) == 0 ? clamp01((.34f - d1) * 6) * clamp01((d2 - d1) * 8) : 0;
   float clod = clamp01((n2 - 0.62f) * 5) * (1 - wet);
-  float k = 0.72f + 0.28f * n1 + 0.1f * (n3 - 0.5f) - 0.1f * rut + 0.08f * clod;
+  float k = 0.62f + 0.53f * n1 + 0.32f * (n3 - 0.5f) - 0.16f * rut + 0.19f * clod;
   rgb(t, 0.36f * k, 0.27f * k, 0.2f * k);
   t->r = mixf(t->r, t->r * 0.5f, wet), t->g = mixf(t->g, t->g * 0.52f, wet), t->b = mixf(t->b, t->b * 0.58f, wet);
   if (pebble > 0) {
@@ -269,13 +269,24 @@ static void g_gravel(float u, float v, texel *t) {
 
 /* late-summer grass: dry, patchy */
 static void g_grass(float u, float v, texel *t) {
-  float n1 = fbm(u, v, 4, 4, 101), n2 = fbm(u, v, 32, 3, 102), blade = h01((int)(u * N), (int)(v * N), 103);
-  float dry = clamp01((fbm(u, v, 3, 3, 104) - 0.35f) * 2);
-  float k = 0.75f + 0.3f * n1 + 0.15f * (blade - 0.5f);
-  rgb(t, mixf(0.3f, 0.55f, dry) * k, mixf(0.42f, 0.46f, dry) * k, mixf(0.16f, 0.22f, dry) * k);
-  t->h = 0.4f + 0.4f * blade * n2;
-  t->rough = 0.92f;
-  t->ao = 0.75f + 0.25f * blade;
+  float patch = fbm(u, v, 4, 4, 101), tuft = fbm(u, v, 32, 3, 102);
+  float dry = clamp01((fbm(u, v, 3, 3, 104) + .36f * tuft - .51f) * 3);
+  /* Two crossing layers of tapered thatch. Integer shears keep both seams periodic. */
+  float straw = 0;
+  for (int layer = 0; layer < 2; layer++) {
+    float x = (u + (layer ? -v : v)) * 96, y = v * 64;
+    int ix = (int)floorf(x), iy = (int)y;
+    float seed = h01(wrapi(ix,96), wrapi(iy,64), 111 + layer);
+    float t = fractf(y), w = fabsf(fractf(x) - .5f + (seed - .5f) * (.4f + .45f*t));
+    straw += clamp01((.22f - .13f*t - w) * 7) * (4*t*(1-t)) * seed;
+  }
+  float soil = clamp01((.37f - patch + .4f*(.5f - tuft)) * 4.5f);
+  float k = .42f + .46f * patch + .52f * tuft + .38f * straw;
+  rgb(t, mixf(.26f + .31f*dry, .39f, soil) * k, mixf(.385f + .12f*dry, .29f, soil) * k,
+      mixf(.15f + .11f*dry, .2f, soil) * k);
+  t->h = .31f + .37f * tuft + .19f * straw - .11f * soil;
+  t->rough = .94f - .12f * straw;
+  t->ao = .66f + .32f * tuft + .09f * straw;
 }
 
 /* chain link: a diamond mesh of wire (alpha cut out), galvanised */
@@ -396,12 +407,17 @@ static void g_grate(float u, float v, texel *t) {
   t->ao = mixf(0.1f, 1, m);
 }
 
-/* square tiles (8 a tile), grout, per-tile colour and wear, chipped corners, a few cracks */
+/* Square slate or offset limestone pavers. The joints in sand are rough
+ * and partly filled with dust, less pronounced than those in slate. */
 static void tiles(float u, float v, texel *t, float cr, float cg, float cb, float var, uint32_t seed) {
-  float tu = fractf(u * 8), tv = fractf(v * 8);
-  int ix = (int)floorf(u * 8), iy = (int)floorf(v * 8);
+  bool sand = seed == 600;
+  float row = v*8, col = sand ? u*5 + .5f*((int)floorf(row)&1) : u*8;
+  float tu = fractf(col), tv = fractf(row);
+  int ix = (int)floorf(col), iy = (int)floorf(row);
   float e = fminf(fminf(tu, 1 - tu), fminf(tv, 1 - tv));
-  float grout = 1 - clamp01((e - 0.025f) * 120);
+  float grit = h01((int)(u*N), (int)(v*N), seed+6);
+  if (sand) e = fmaxf(0, e + .033f*(grit-.5f));
+  float grout = 1 - clamp01((e - 0.012f) * 150);
   float bevel = clamp01(e * 25);
   float id = h01(ix & 7, iy & 7, seed), id2 = h01(ix & 7, iy & 7, seed + 1);
   float n = fbm(u, v, 16, 4, seed + 2), fine = fbm(u, v, 64, 2, seed + 3);
@@ -413,13 +429,18 @@ static void tiles(float u, float v, texel *t, float cr, float cg, float cb, floa
   float k = 1 + var * (id - 0.5f) + 0.12f * (n - 0.5f) + 0.05f * (fine - 0.5f) - 0.25f * dirt;
   float r = cr * k, g = cg * k * (1 + 0.05f * (id2 - 0.5f)), b = cb * k;
   r = mixf(r, 0.16f, crack), g = mixf(g, 0.15f, crack), b = mixf(b, 0.14f, crack);
-  float gr = 0.3f - 0.12f * dirt;
+  if (sand) {
+    float stain = .26f*dirt+.21f*(fine-.5f)+.073f*(grit-.5f);
+    r -= stain; g -= stain*.73f; b -= stain*.46f;
+  }
+  float gr = (cr*.58f + .08f) - .12f*dirt;
   rgb(t, mixf(r, gr, grout), mixf(g, gr * 0.97f, grout), mixf(b, gr * 0.92f, grout));
   t->h = 0.35f + 0.5f * bevel * (1 - grout) + 0.04f * n - 0.2f * crack;
   t->rough = mixf(0.55f + 0.25f * id2 + 0.15f * dirt, 0.95f, grout);
-  t->ao = 1 - 0.5f * grout - 0.2f * crack;
+  t->ao = 1 - (sand ? .25f : .5f)*grout - .2f*crack;
+  if (sand) t->h += .038f*(grit-.5f) + .10f*(fine-.5f);
 }
-static void g_tiles_sand(float u, float v, texel *t) { tiles(u, v, t, 0.74f, 0.58f, 0.42f, 0.22f, 600); }
+static void g_tiles_sand(float u, float v, texel *t) { tiles(u, v, t, .66f, .55f, .45f, .30f, 600); }
 static void g_tiles_slate(float u, float v, texel *t) { tiles(u, v, t, 0.34f, 0.38f, 0.4f, 0.3f, 610); }
 
 /* ashlar stone: courses a quarter tile... an eighth high (0.5 m), random lengths, recessed mortar, weathering */
@@ -432,17 +453,17 @@ static void g_blocks(float u, float v, texel *t) {
   float bx = floorf(x), fu = fractf(x);
   int bid = ((int)bx & 3) + (row & 7) * 4;
   float e = fminf(fminf(fu * 2, (1 - fu) * 2), fminf(rv, 1 - rv)); /* in block units (half for u) */
-  float mortar = 1 - clamp01((e - 0.03f) * 60);
+  float mortar = 1 - clamp01((e - 0.015f) * 83);
   float tone = h01(bid, row & 7, 702), n = fbm(u, v, 8, 5, 703), fine = fbm(u, v, 64, 2, 704);
   float weather = clamp01((fbm(u, v, 3, 4, 705) - 0.45f) * 2);
   float streak = clamp01((fbm(u * 4, v, 4, 3, 706) - 0.55f) * 3);
   float k = 0.9f + 0.22f * (tone - 0.5f) + 0.12f * (n - 0.5f) + 0.05f * (fine - 0.5f) - 0.18f * streak - 0.1f * weather;
   float r = 0.72f * k, g = 0.62f * k, b = 0.5f * k;
   r = mixf(r, 0.42f, weather * 0.3f), g = mixf(g, 0.44f, weather * 0.3f), b = mixf(b, 0.36f, weather * 0.3f); /* lichen-grey */
-  rgb(t, mixf(r, 0.3f, mortar), mixf(g, 0.28f, mortar), mixf(b, 0.25f, mortar));
+  rgb(t, mixf(r, .46f, mortar), mixf(g, .409f, mortar), mixf(b, .34f, mortar));
   t->h = 0.5f + 0.3f * clamp01(e * 10) * (1 - mortar) + 0.1f * n + 0.03f * fine - 0.3f * mortar;
   t->rough = mixf(0.8f + 0.1f * n, 0.95f, mortar);
-  t->ao = 1 - 0.55f * mortar - 0.1f * weather;
+  t->ao = 1 - .30f * mortar - 0.1f * weather;
 }
 
 /* plaster render: warm, patched, cracked, dirt rising from the ground */
@@ -514,10 +535,146 @@ static void g_windows(float u, float v, texel *t) {
   t->ao = 1 - 0.2f * frame;
 }
 
+/* Rounded river stones embedded in mineral sand. The two scales share
+ * a height field so the fine gravel fills gaps between the cobbles. */
+static void g_stream(float u, float v, texel *t) {
+  float bed = fbm(u,v,5,4,702), grain = fbm(u,v,85,2,703);
+  float h = 0, shade = 0, warm = .38f;
+  for (int i = 0; i < 2; i++) {
+    float d, next;
+    uint32_t id;
+    cells(u,v,i ? 25 : 69,711+i,&d,&next,&id);
+    float r = .23f + .20f*((id>>8)&255)/255;
+    float edge = clamp01((next-d)*4) * clamp01((r-d)*7);
+    float cover = edge*clamp01((bed-.20f)*4);
+    float tone = (id&255)/255.f;
+    shade = mixf(shade, .31f*tone-.14f, cover);
+    warm = mixf(warm, ((id>>16)&255)/255.f, cover);
+    h = mixf(h,(i ? .44f : .16f)*(1-.6f*d/r),cover);
+  }
+  float base = .31f + .27f*bed + .17f*(grain-.5f) + shade;
+  rgb(t,base*(.79f+.39f*warm),base,base*(1.11f-.34f*warm));
+  t->h = h + .085f*grain + .15f*bed;
+  t->ao = .74f + .26f*clamp01(h*5);
+  t->rough = .78f - .33f*h;
+}
+
+/* Folded gneiss, iron staining and thin quartz seams in the cut. */
+static void g_gneiss(float u, float v, texel *t) {
+  float fold = fbm(u,v,3,5,723);
+  float grain = fbm(u,v,36,4,724);
+  float y = v+.19f*fold+.011f*grain;
+  float band = fbm(u, y*6, 5, 4, 725);
+  float a,b;
+  uint32_t id;
+  cells(u+.057f*fold,y*2,4,726,&a,&b,&id);
+  float seam = clamp01(1-(b-a)*12);
+  float vein = clamp01(1-fabsf(band-.634f)*42)*clamp01((fold-.34f)*5);
+  float c = (.16f+.24f*band+.19f*grain+.09f*(id&255)/255.f+.17f*vein)*(1-.44f*seam);
+  float iron = clamp01((fold-.51f)*5);
+  rgb(t,c*(.79f+.40f*iron),c,c*(1.09f-.28f*iron));
+  t->h = .38f*band+.17f*grain-.16f*seam+.04f*vein;
+  t->ao = 1-.42f*seam;
+  t->rough = .71f+.16f*grain-.15f*vein;
+}
+
+/* Shared relief under the Farmlands surface colours. Broken turf,
+ * crushed stone and fine grit follow one continuous set of UVs. */
+static void g_field(float u, float v, texel *t) {
+  float clump = fbm(u,v,8,4,517), grit = fbm(u,v,96,2,518);
+  float grain = fbm(u,v,32,3,519);
+  float d,e;
+  uint32_t id;
+  cells(u,v,57,520,&d,&e,&id);
+  float rock = clamp01((.35f-d)*8)*clamp01((e-d)*9)*((id&7)<3);
+  float thatch = fbm(u+v,v,67,2,521);
+  float fibre = clamp01((thatch-.60f)*6)*clamp01((clump-.39f)*6);
+  float c = .415f+.16f*(clump-.5f)+.27f*(grain-.5f)+.34f*(grit-.5f)+.11f*rock+.11f*fibre;
+  rgb(t,c,c,c);
+  t->rough = .91f-.17f*rock-.10f*clump;
+  t->h = .17f*clump+.25f*grain+.11f*grit+.12f*rock+.074f*fibre;
+  t->ao = .68f+.29f*grain+.11f*rock;
+}
+
+/* Rough fieldstone set in lime. Warp the bedding planes separately from the
+ * vertical joints. Every course wraps at a whole number of stones. */
+static void g_fieldstone(float u, float v, texel *t) {
+  float grit = fbm(u,v,96,2,1734);
+  float chip = fbm(u,v,28,4,1938);
+  float bed = fbm(u,v,5,5,1841);
+  float y = 10*v+.54f*(bed-.5f)+.17f*(chip-.5f)+.08f*(grit-.5f);
+  int row = wrapi((int)floorf(y),10);
+  int count = 5+(int)(hash2(row,4,1743)%4);
+  float x = u*count+3*h01(row,1,1754)+.47f*(fbm(u,v,6,4,1782)-.5f)+.1f*(chip-.5f);
+  int col = wrapi((int)floorf(x),count);
+  float tone = h01(col,row,1781), warm = h01(col,row,1863);
+  float dx = (.5f-fabsf(fractf(x)-.5f))*10/count, dy = .5f-fabsf(fractf(y)-.5f);
+  float edge = fminf(dx,dy)-.07f*clamp01(1-(dx+dy)*4)-.085f*(chip-.5f);
+  float face = clamp01((edge-.016f)*22), bevel = clamp01(edge*6.2f);
+  float moss = clamp01((.62f*bed+.27f*chip+.11f*grit-.59f)*8);
+  float shade = .45f+.21f*tone+.25f*(chip-.5f)+.19f*(grit-.5f)+.22f*(bed-.5f);
+  float base = mixf(.29f+.24f*grit,shade,face);
+  rgb(t,base*(1.01f+.19f*warm-.29f*moss),base*(.97f+.046f*warm-.115f*moss),
+        base*(.97f-.19f*warm-.34f*moss));
+  t->h = .16f+.065f*face+(.19f+.091f*tone)*bevel+.15f*chip+.075f*grit+.044f*moss;
+  t->rough = .94f-.16f*face+.14f*grit;
+  t->ao = .62f+.26f*bevel+.12f*grit;
+}
+
+/* Truck atlas, from bottom to top in UV space: splash zone, clear coat,
+ * matte trim and an unwrapped tire. Keep wear in vehicle coordinates so
+ * the suspension and wheels carry their own dirt through every turn. */
+static void g_truck(float u,float v,texel *t) {
+  float grit=h01((int)(u*N),(int)(v*N),912);
+  float grain=vnoise(u*152,v*155,152,936);
+  float cloud=fbm(u,v,9,3,951);
+  float tone=.9f+.09f*cloud+.018f*(grit-.5f);
+  t->h=.5f+.003f*(grit-.5f);
+  t->rough=.29f+.11f*grain;
+  t->ao=1;
+  if(v<.32f){
+    /* Door sills collect a film of dust, with fans of dried spray
+     * trailing each wheel opening. The clean top meets the hood. */
+    float x=(u-.5f)*5, y=(v-.04f)*5;
+    float arch=fabsf(fabsf(x)-1.47f);
+    float arch_height=sqrtf(arch*arch+(y-.18f)*(y-.18f));
+    float lip=clamp01(1-4*fabsf(arch_height-.59f));
+    float fan=clamp01(1-1.6f*fabsf(x+.64f+.65f*y-1.47f));
+    float spray=fbm(u+v*.59f,v,41,3,943);
+    float film=clamp01(.95f-y*1.6f+.4f*lip+.26f*fan+.48f*(cloud-.5f));
+    float mud=clamp01((film*.65f+spray*.6f+.24f*grit-.71f)*5);
+    float dust=clamp01(film*.56f+mud*.6f);
+    tone=mixf(tone,.65f+.17f*grit,dust);
+    t->rough=mixf(t->rough,.94f,dust);
+    t->h+=mud*(.03f+.045f*grit);
+    t->ao=1-.14f*mud;
+    rgb(t,tone,tone*(1-.09f*dust),tone*(1-.22f*dust));
+    return;
+  }
+  if(v>.72f){
+    tone=.74f+.18f*cloud+.09f*grit;
+    t->rough=.76f+.19f*grain;
+    t->h+=.012f*grit;
+    if(v>.84f){
+      /* Offset shoulder blocks across three channels. One full wrap
+       * covers the circumference, including the seam at the axle. */
+      float across=(v-.92f)*8;
+      float row=fractf((across+.5f)*4);
+      float rib=fractf(36*u-.69f*fabsf(across)+(across>0 ? .38f : 0));
+      float land=clamp01((.45f-fabsf(row-.5f))*10)*clamp01((.41f-fabsf(rib-.5f))*9);
+      float block=mixf(.32f,1,land);
+      t->h+=.112f*land;
+      tone*=block;
+      t->ao=block;
+    }
+  }
+  rgb(t,tone,tone,tone);
+}
+
 static const gen_fn GEN[TEX_KINDS] = { g_dirt, g_concrete, g_rubber, g_paint, g_rust, g_steel, g_wood, g_gravel, g_grass, g_chain, g_glass, g_primer,
-                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows };
+                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field, g_fieldstone, g_truck };
 static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 2.5f, 4, 1, 5, 1.5f, 3, 3, 2, 2, 0.5f, 1.5f,
-                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3 };
+                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f, 3.35f, 3.2f };
 
 static tex_set SETS[TEX_KINDS];
 static float ANISO = 8; /* the sets' anisotropic filtering (tex_anisotropy) */
@@ -1121,6 +1278,109 @@ t3_texture *tex_flash(void) {
   return t;
 }
 
+/* Fine fractures repeat independently of the snow and haze maps.
+ * Curl the tilted beds, then differentiate across the wrap seam. */
+t3_texture *tex_schist(void) {
+  enum { S = 256 };
+  float *height = malloc(S*S*sizeof *height);
+  uint8_t *px = malloc(S*S*4);
+  for (int y=0; y<S; y++) for (int x=0; x<S; x++) {
+    float u = (float)x/S, v = (float)y/S;
+    float fold = fbm(u,v,4,4,513);
+    float bed = fbm(u,v*4-u+fold*.68f,16,3,61);
+    float split = fabsf(fbm(u*3+v+.44f*fold,v,11,3,740)-.5f);
+    height[y*S+x] = .87f*bed + .56f*split + .12f*h01(x,y,59);
+  }
+  for (int y=0; y<S; y++) for (int x=0; x<S; x++) {
+    float a = 3*(height[y*S+wrapi(x-1,S)]-height[y*S+wrapi(x+1,S)]);
+    float b = 3*(height[wrapi(y-1,S)*S+x]-height[wrapi(y+1,S)*S+x]);
+    float k = .5f/sqrtf(1+a*a+b*b);
+    uint8_t *q = px+4*(y*S+x);
+    q[0] = b8(.5f+a*k); q[1] = b8(.5f+b*k); q[2] = b8(.5f+k); q[3] = 255;
+  }
+  t3_texture *t = t3_texture_new(S,S,px);
+  free(px);
+  free(height);
+  t->wrap_s = t->wrap_t = T3_REPEAT;
+  t->repeat = (t3_vec2){32,14};
+  t->flip_y = false;
+  t->generate_mipmaps = true;
+  t->min_filter = T3_LINEAR_MIPMAP_LINEAR;
+  return t;
+}
+
+/* Sample the same triangle split as sk_ground. Each vertex falls on
+ * a texel centre in the low resolution polar haze table. */
+static float crag_sample(const float *v, int cols, float x, float y) {
+  int i = (int)x, j = (int)y;
+  float a = x-i, b = y-j;
+  v += 3*(j*cols+i)+1;
+  return (1-fmaxf(a,b))*v[0] + fminf(a,b)*v[3*cols+3]
+       + fabsf(a-b)*(a>b ? v[3] : v[3*cols]);
+}
+
+/* Polar strip for the mountain ranges. Warp two intersecting sets of fractures
+ * and break the tilted layers into smaller, darker fissures. */
+t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows) {
+  const int w = 2048, h = 256;
+  uint8_t *px = malloc((size_t)w*h*4);
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) {
+      float u = (x+.5f)/h, v = (y+.5f)/h;
+      if (village == 0) {
+        /* Ledges cross the slope in metres. Snow sticks to shelves
+         * and fills the gullies, leaving ribs of bare rock exposed. */
+        float gx = CW_CLAMP((x+.5f)*cols/w-.5f,0,cols-1.001f);
+        float gy = CW_CLAMP(v*rows-.5f,0,rows-1.001f);
+        float height = crag_sample(grid->pos,cols,gx,gy);
+        float up = crag_sample(grid->nor,cols,gx,gy);
+        float warp = fbm(u,v,5,3,493);
+        float seam = fbm(u+.065f*warp+.27f*v,v,28,3,101);
+        float grit = fbm(u,v,105,2,483);
+        float bed = fbm(u,height*.021f+.11f*warp+.014f*grit,16,2,921);
+        float cut = clamp01((.14f-fabsf(seam-.47f))*8);
+        float rock = .41f+.21f*(warp-.5f)+.71f*(bed-.5f)+.61f*(grit-.5f)-.26f*cut;
+        float snow = smooth(clamp01((height-19)*.037f+(up-.58f)*1.96f
+                                    +(bed-.5f)*1.45f+(grit-.5f)*.87f+.36f*cut));
+        float ice = .66f+.41f*grit+.16f*seam;
+        uint8_t *q = px+4*(w*y+x);
+        q[0] = b8(mixf(rock,ice,snow));
+        q[1] = b8(mixf(rock*1.06f,ice,snow));
+        q[2] = b8(mixf(rock*1.14f,ice,snow));
+        q[3] = 255;
+        continue;
+      }
+      /* Reserve white for the village and fade the fractures in
+       * across the foothills, keeping the low fields unbroken. */
+      float rock = clamp01((v-village-.27f)*4.5f);
+      if (rock == 0) {
+        memset(px+4*(w*y+x),255,4);
+        continue;
+      }
+      /* The village ridge occupies a shallow band of the polar grid.
+       * Compress the vertical scale of its strata to match the cliffs. */
+      v *= 2.4f;
+      float fold = fbm(u,v,6,4,301);
+      float a = u + .09f*fold + .32f*v;
+      float b = v + .08f*fold - .25f*u;
+      float vein = fbm(a,b*.5f,39,3,97);
+      float shelf = fbm(a,b*2,29,3,77);
+      float edge = clamp01((fabsf(vein-.45f)-.014f)*13);
+      float shade = -.35f + .46f*edge + .94f*shelf + .49f*fold;
+      uint8_t *q = px+4*(w*y+x);
+      q[0] = q[1] = q[2] = b8(1+.78f*rock*(shade-1));
+      q[3] = 255;
+    }
+  t3_texture *t = t3_texture_new(w,h,px);
+  free(px);
+  t->flip_y = false;
+  t->wrap_s = t->wrap_t = T3_REPEAT;
+  t->color_space = T3_SRGB_COLOR_SPACE;
+  t->generate_mipmaps = true;
+  t->min_filter = T3_LINEAR_MIPMAP_LINEAR;
+  return t;
+}
+
 t3_texture *tex_clouds(float coverage, uint32_t seed) {
   const int n = 512;
   uint8_t *px = malloc((size_t)n * n * 4);
@@ -1147,7 +1407,7 @@ t3_texture *tex_clouds(float coverage, uint32_t seed) {
   return t;
 }
 
-/* ── baked CSG meshes (cartwheel/csg.h, levels/*.cwcsg from tools/make-levels.mjs) ── */
+/* ── baked CSG meshes (cartwheel/csg.h, the .cwcsg files in levels/ from tools/make-levels.mjs) ── */
 
 /* one triangle, split at its longest edge until no edge is over 2 m, so the macro tint varies across the big faces of a
  * baked wall as it does across mb_box faces */

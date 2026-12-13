@@ -15,16 +15,23 @@
 #include "game.h"
 
 enum { GS_SELECT, GS_MATCH, GS_RESULT };
-enum { SFX_HIT_L, SFX_HIT_M, SFX_HIT_H, SFX_BLOCK, SFX_WHOOSH_L, SFX_WHOOSH_H, SFX_FIRE, SFX_KO, SFX_SUPER, SFX_LAND, SFX_BELL, SFX_ROUND, SFX_N };
+enum { SFX_HIT_L, SFX_HIT_M, SFX_HIT_H, SFX_BLOCK, SFX_WHOOSH_L, SFX_WHOOSH_H, SFX_FIRE, SFX_KO, SFX_SUPER, SFX_LAND, SFX_BELL, SFX_ROUND, SFX_HEE, SFX_SHAM, SFX_N };
 static const char *const SFX_FILE[SFX_N] = { "audio/hit_l.wav", "audio/hit_m.wav", "audio/hit_h.wav", "audio/block.wav", "audio/whoosh_l.wav", "audio/whoosh_h.wav",
-  "audio/fire.wav", "audio/ko.wav", "audio/super.wav", "audio/land.wav", "audio/bell.wav", "audio/round.wav" };
+  "audio/fire.wav", "audio/ko.wav", "audio/super.wav", "audio/land.wav", "audio/bell.wav", "audio/round.wav", "audio/tempo_hee.wav", "audio/tempo_sham.wav" };
 #define STAGES 3
 static const char *const STAGE_NAME[STAGES] = { "Rooftop Dusk", "Neon Alley", "Dojo Courtyard" };
 static const char *const MUSIC[STAGES] = { "audio/music_dusk.ogg", "audio/music_neon.ogg", "audio/music_dojo.ogg" };
 static const char *const DIFF_NAME[3] = { "Easy", "Normal", "Hard" };
-static const char *const ROLE[4] = { "All-rounder", "Heavy grappler", "Fast, light hands", "Zoner, long legs" };
-const float FIGHTER_COL[4][3] = { { 0.9f, 0.25f, 0.2f }, { 0.95f, 0.55f, 0.1f }, { 0.15f, 0.85f, 0.95f }, { 0.4f, 0.9f, 0.4f } };
+static const char *const ROLE[FT_MAX_ROSTER] = { "All-rounder", "Heavy grappler", "Fast, light hands", "Zoner, long legs", "Breakdance, mix-ups" };
+const float FIGHTER_COL[FT_MAX_ROSTER][3] = { { 0.9f, 0.25f, 0.2f }, { 0.95f, 0.55f, 0.1f }, { 0.15f, 0.85f, 0.95f }, { 0.4f, 0.9f, 0.4f }, { 1, 0.26f, 0.72f } };
 #define FCOL FIGHTER_COL
+
+const float *fighter_accent(const ft_game *g, int seat, const float *base) {
+  static const float alternate[FT_MAX_ROSTER][3] = {
+    { .15f, .48f, 1 }, { .22f, .72f, 1 }, { 1, .63f, .08f }, { 1, .18f, .39f }, { .05f, .76f, .95f }
+  };
+  return seat == 1 && g->f[0].def == g->f[1].def ? alternate[g->f[1].def] : base;
+}
 
 typedef struct save_t { uint32_t magic; int32_t wins[4], matches; } save_t;
 
@@ -35,10 +42,11 @@ static struct {
   /* the computer's level: a session opens on Easy and steps up to Normal after the first win against it, until the
    * player picks a level themselves (diff_picked). stepped_up: the result screen says so */
   int diff_picked, stepped_up;
-  /* arcade (one player): the three other fighters on the three stages, then the mirror match a level up. arc_step is the
-   * fight being played (0..3), arc_clear set when the fourth is won */
+  /* arcade (one player): all other fighters in rotation, then the mirror match a level up. arc_step is the
+   * current fight, arc_clear set after winning the mirror */
   int arcade, arc_step, arc_clear, arc_lost, arc_stage0;
-  int32_t d_arc[4]; /* debug arcade: mode on, fights won, cleared, the fighters faced (a bit each; the mirror is bit 4) */
+  int32_t d_arc[4]; /* debug arcade: mode on, fights won, cleared, the fighters faced (a bit each; the mirror is bit roster.n) */
+  int hide_training;
   int sw_cpu_hp;    /* test switch (sw cpu_hp 1): the computer starts every round on 1 life (the arcade gate wins quickly) */
   int sel[2], ready[2], sel_stage;
   /* a seat that does not lock in: ticks the other side has waited since it locked in, the sides the computer plays for
@@ -54,7 +62,7 @@ static struct {
   cw_font font_ui, font_bold, font_score;
   cw_sound sfx[SFX_N];
   cw_sound music[STAGES];
-  cw_voice music_voice;
+  cw_voice music_voice, tempo_voice[2];
   cw_bus music_bus, sfx_bus;
   float shown_hp[2];
   float lag_hp[2];
@@ -73,6 +81,10 @@ static struct {
   int32_t d_slow, d_tense;
   int no_slowmo; /* FIGHTER_NO_SLOWMO (test builds): the knockout at full speed, as before (the slow-motion gate's control) */
   float d_cam[3], d_spring;
+#ifdef FIGHTER_SCRIPTED
+  float d_pair[32], d_gaze[12];
+  int32_t d_move[2];
+#endif
 } G;
 
 static save_t *SAVE;
@@ -122,7 +134,7 @@ static ft_input read_pad(int p) {
  * (chars.c), under a node of their own that outlives stage changes. Picking a fighter only shows another model and
  * hides the last (a playtest found that switching fighters on the select screen stuttered, because every switch reloaded
  * the stage, its crowd and both fighters' glb files). The stage reloads only when the stage itself changes. */
-static fighter_model *pool[2][4];
+static fighter_model *pool[2][FT_MAX_ROSTER];
 static cw_node cast_node;
 static int loaded_stage = -1;
 static int pool_warm; /* frames left with every pooled model drawn under the floor (start-up) */
@@ -132,20 +144,21 @@ static void make_pool(void) {
   cast_node = cw_node_new("Node3D", "Cast");
   cw_node_add_child(cw_tree_root(cw_scene_app_tree()), cast_node);
   for (int side = 0; side < 2; side++)
-    for (int d = 0; d < 4 && d < G.roster.n; d++) { pool[side][d] = model_new(d, cast_node); model_park(pool[side][d]); }
+    for (int d = 0; d < G.roster.n; d++) { pool[side][d] = model_new(d, cast_node, side == 1); model_park(pool[side][d]); }
   pool_warm = 3;
 }
 /* after the warm-up frames only the two fighters in play stay visible */
 static void pool_frame(void) {
   if (!pool_warm || --pool_warm) return;
   for (int side = 0; side < 2; side++)
-    for (int d = 0; d < 4; d++) if (pool[side][d] && pool[side][d] != G.mdl[0] && pool[side][d] != G.mdl[1]) model_set_visible(pool[side][d], false);
+    for (int d = 0; d < G.roster.n; d++) if (pool[side][d] && pool[side][d] != G.mdl[0] && pool[side][d] != G.mdl[1]) model_set_visible(pool[side][d], false);
 }
 static void show_fighters(void) {
   make_pool();
   for (int side = 0; side < 2; side++) {
-    fighter_model *m = pool[side][G.sim.f[side].def & 3];
+    fighter_model *m = pool[side][G.sim.f[side].def];
     if (G.mdl[side] != m) { if (!pool_warm) model_set_visible(G.mdl[side], false); model_reset(m); }
+    if (side == 1) model_set_alternate(m, G.sim.f[0].def == G.sim.f[1].def);
     model_set_showcase(m, 0);
     model_set_visible(m, true);
     G.mdl[side] = m;
@@ -218,7 +231,7 @@ static void load_match(void) {
 /* everything (shutdown) */
 static void unload_match(void) {
   unload_stage();
-  for (int side = 0; side < 2; side++) for (int d = 0; d < 4; d++) { model_free(pool[side][d]); pool[side][d] = NULL; }
+  for (int side = 0; side < 2; side++) for (int d = 0; d < G.roster.n; d++) { model_free(pool[side][d]); pool[side][d] = NULL; }
   G.mdl[0] = G.mdl[1] = NULL;
   if (cw_node_valid(cast_node)) cw_node_free(cast_node);
   cast_node = (cw_node){ 0 };
@@ -235,7 +248,7 @@ static void begin_match(void) {
   G.sim.cpu[1] = G.players < 2 || G.training == 2;
   G.sim.cpu_level[0] = 1;
   G.sim.cpu_level[1] = (uint8_t)G.difficulty;
-  if (G.arcade && G.players < 2) G.sim.cpu_level[1] = (uint8_t)(G.arc_step == 3 ? (G.difficulty < 2 ? G.difficulty + 1 : 2) : G.difficulty); /* the mirror match: a level up */
+  if (G.arcade && G.players < 2) G.sim.cpu_level[1] = (uint8_t)(G.arc_step == G.roster.n-1 ? (G.difficulty < 2 ? G.difficulty + 1 : 2) : G.difficulty); /* the mirror match: a level up */
   for (int p = 0; p < 2; p++) if (G.cpu_seat[p]) { G.sim.cpu[p] = true; G.sim.cpu_level[p] = (uint8_t)G.difficulty; } /* a seat nobody chose for */
   int d0 = G.sel[0], d1 = G.sel[1];
 #ifdef FIGHTER_AUTOPILOT
@@ -244,7 +257,7 @@ static void begin_match(void) {
 #endif
   ft_game_start(&G.sim, &G.roster, d0, d1);
   memset(&ft_stat, 0, sizeof ft_stat);
-  if (G.arcade && G.players < 2) G.d_arc[3] |= 1 << (G.arc_step == 3 ? 4 : d1);
+  if (G.arcade && G.players < 2) G.d_arc[3] |= 1 << (G.arc_step == G.roster.n-1 ? G.roster.n : d1);
   G.sim.rng = 12345u + (uint32_t)(d0 * 31 + d1 * 7 + G.sel_stage);
   load_match();
   G.state = GS_MATCH;
@@ -268,7 +281,7 @@ static void select_scene(void) {
   shown_sel[0] = G.sel[0]; shown_sel[1] = b; shown_sel[2] = G.sel_stage;
   G.sim.training = true;
   ft_game_start(&G.sim, &G.roster, G.sel[0], b);
-  G.sim.f[0].x = -800; G.sim.f[1].x = 800; /* close together, turned three quarters to the camera, in their guard */
+  G.sim.f[0].x = -608; G.sim.f[1].x = 608; /* close together, turned three quarters to the camera, in their guard */
   G.sim.f[0].state = G.sim.f[1].state = S_IDLE;
   load_match();
   for (int i = 0; i < 2; i++) model_set_showcase(G.mdl[i], 0.9f);
@@ -307,11 +320,11 @@ static bool select_touched(int p) {
 enum { SEAT_WAIT = 60 * 12, SEAT_WARN = 60 * 6 };
 static int seat_waiting(void) { return G.players > 1 && G.ready[0] != G.ready[1] ? (G.ready[0] ? 1 : 0) : -1; }
 
-/* the arcade's fight k: the other three fighters in turn from the one after yours, then your own fighter (the mirror),
+/* the arcade's fight k: the other fighters in turn from the one after yours, then your own fighter (the mirror),
  * each on the next stage from the one chosen */
 static void arcade_setup(int k) {
   G.arc_step = k;
-  G.sel[1] = k < 3 ? (G.sel[0] + 1 + k) % G.roster.n : G.sel[0];
+  G.sel[1] = k < G.roster.n-1 ? (G.sel[0] + 1 + k) % G.roster.n : G.sel[0];
   G.sel_stage = (G.arc_stage0 + k) % STAGES;
 }
 /* the mode the punch button turns through on the select screen: versus, arcade (one player), training */
@@ -332,7 +345,7 @@ static void update_select(void) {
       if (cw_action_just_pressed(0, G.a_down)) { G.sel_stage = (G.sel_stage + 1) % STAGES; sfx(SFX_LAND, 0.4f, 1.3f); }
       if (cw_action_just_pressed(0, G.a_p)) { next_mode(); sfx(SFX_BELL, 0.3f, 1.2f); }
       /* random: the cursor jumps to a fighter picked from the clock (any other than the one it is on) */
-      if (cw_action_just_pressed(0, G.a_pk)) { G.sel[0] = (G.sel[0] + 1 + (int)(hash01(G.sim.tick * 2654435761u) * 2.999f)) % G.roster.n; sfx(SFX_LAND, 0.4f, 1.6f); }
+      if (cw_action_just_pressed(0, G.a_pk)) { G.sel[0] = (G.sel[0] + 1 + (int)(hash01(G.sim.tick * 2654435761u) * (G.roster.n - 1.001f))) % G.roster.n; sfx(SFX_LAND, 0.4f, 1.6f); }
       if (back_out(0) && G.players < 2) { G.difficulty = (G.difficulty + 1) % 3; G.diff_picked = 1; sfx(SFX_BELL, 0.3f, 1.0f); }
     }
     if (confirm(p)) { G.ready[p] = 1; sfx(SFX_ROUND, 0.6f, 1.0f); }
@@ -379,8 +392,8 @@ static void fixed(void *u, double dt) {
   }
   if (G.state == GS_SELECT && !getenv("FIGHTER_SELECT") && !g_hold) {
     const char *e;
-    G.sel[0] = (e = getenv("FIGHTER_P1")) ? atoi(e) & 3 : 0;
-    G.sel[1] = (e = getenv("FIGHTER_P2")) ? atoi(e) & 3 : 2;
+    G.sel[0] = (e = getenv("FIGHTER_P1")) ? (unsigned)atoi(e) % G.roster.n : 0;
+    G.sel[1] = (e = getenv("FIGHTER_P2")) ? (unsigned)atoi(e) % G.roster.n : 2;
     G.sel_stage = (e = getenv("FIGHTER_STAGE")) ? atoi(e) % STAGES : 0;
     G.players = 2;
     G.training = getenv("FIGHTER_TRAINING") != NULL;
@@ -408,7 +421,7 @@ static void fixed(void *u, double dt) {
       else { if (G.arcade) arcade_setup(G.arc_step); begin_match(); } /* the next fight, or this one again */
     } else if (G.result_t > 40 && back_out(0)) { G.state = GS_SELECT; seats_reset(); shown_sel[0] = -1; }
 #if defined(FIGHTER_AUTOPILOT)
-    if (G.result_t > 200 && !g_hold) { G.sel_stage = (G.sel_stage + 1) % STAGES; G.sel[0] = (G.sel[0] + 1) % 4; G.sel[1] = (G.sel[1] + 1) % 4; begin_match(); }
+    if (G.result_t > 200 && !g_hold) { G.sel_stage = (G.sel_stage + 1) % STAGES; G.sel[0] = (G.sel[0] + 1) % G.roster.n; G.sel[1] = (G.sel[1] + 1) % G.roster.n; begin_match(); }
 #endif
     return;
   }
@@ -431,7 +444,25 @@ static void fixed(void *u, double dt) {
   }
   uint8_t was = G.sim.f[0].state, was_mv = G.sim.f[0].mv;
   if (G.sw_cpu_hp > 0 && G.sim.phase == P_INTRO) for (int i = 0; i < 2; i++) if (G.sim.cpu[i] && !G.sim.cpu[1 - i] && G.sim.f[i].hp > G.sw_cpu_hp) G.sim.f[i].hp = (int16_t)G.sw_cpu_hp;
+  bool calling[2];
+  for (int i = 0; i < 2; i++)
+    calling[i] = G.sim.f[i].state == S_ATTACK && (G.sim.f[i].mv == M_SP1 || G.sim.f[i].mv == M_SP2);
   ft_step(&G.sim, in);
+  /* Edge-trigger each call in simulation time so a held frame in hit stop
+   * cannot retrigger the syllables. A mirror unison plays one voice. */
+  int played = -1;
+  for (int i = 0; i < 2; i++) {
+    const ft_fighter *f = &G.sim.f[i];
+    if (calling[i] || f->state != S_ATTACK || f->mv == played || (f->mv != M_SP1 && f->mv != M_SP2)) continue;
+    if (strcmp(G.roster.d[f->def].id, "tempo")) continue;
+    /* The held vowels outlast recovery. Crossfade a quick repeat so one
+     * fighter never sings over himself. */
+    cw_sound call = G.sfx[f->mv == M_SP1 ? SFX_HEE : SFX_SHAM];
+    if (CW_HANDLE_IS_NULL(call)) continue;
+    if (!CW_HANDLE_IS_NULL(G.tempo_voice[i])) cw_voice_stop(G.tempo_voice[i], .02f);
+    G.tempo_voice[i] = cw_audio_play(call, &(cw_play_desc){ .bus = G.sfx_bus, .volume = .72f, .pitch = 1 });
+    played = f->mv;
+  }
   {
     const ft_fighter *f = &G.sim.f[0];
     int32_t *c = G.d_ctl;
@@ -451,15 +482,22 @@ static void fixed(void *u, double dt) {
     if (G.sim.match_winner >= 0) model_set_showcase(G.mdl[G.sim.match_winner], 0.9f);
     else for (int i = 0; i < 2; i++) model_set_showcase(G.mdl[i], 0.9f);
     G.result_t = 0;
-    if (SAVE && G.sim.match_winner >= 0) { SAVE->wins[G.sim.f[G.sim.match_winner].def & 3]++; SAVE->matches++; cw_shell_save_commit(); }
+    if (SAVE && G.sim.match_winner >= 0) {
+      /* Preserve the version-one save layout. Tempo's wins are the total
+       * decided matches less the four original counters. */
+      int winner = G.sim.f[G.sim.match_winner].def;
+      if (winner < 4) SAVE->wins[winner]++;
+      SAVE->matches++;
+      cw_shell_save_commit();
+    }
     /* the first win against the easy computer: the next match is on Normal (the player can still pick Easy) */
     G.stepped_up = 0;
     int w = G.sim.match_winner;
     if (w >= 0 && !G.sim.cpu[w] && G.sim.cpu[1 - w] && !G.training && !G.arcade && !G.diff_picked && G.difficulty == 0) { G.difficulty = 1; G.stepped_up = 1; }
-    /* arcade: a win moves up the ladder (the fourth clears it); a loss stays on this fight */
+    /* arcade: a win moves up the ladder (the mirror clears it); a loss stays on this fight */
     if (G.arcade && G.players < 2) {
       G.arc_lost = w != 0;
-      if (w == 0) { if (G.arc_step == 3) G.arc_clear = 1; else G.arc_step++; }
+      if (w == 0) { if (G.arc_step == G.roster.n-1) G.arc_clear = 1; else G.arc_step++; }
     }
   }
   /* debug state */
@@ -561,15 +599,22 @@ static void update_camera(float dt, float aspect) {
   cw_frame_params p = { .yaw = 0, .pitch = -0.04f, .fov_y = 34.0f * 0.0174533f, .aspect = aspect, .margin = 0.12f, .min_dist = 5.4f, .max_dist = 15.0f };
   int npts = 2;
   if ((G.state == GS_SELECT || G.state == GS_RESULT) && g_cam[0] <= 0) {
-    /* portraits: a longer lens from further back (no wide-angle swelling of heads and fists), the fighters at three
-     * quarter body. The select screen frames both from the knees up with the heads in the band between the title and the
-     * cards; the result screen frames the winner alone a little closer, from a little to the side of the way they face.
-     * The camera sits at chest height and looks slightly up at the faces. */
+    /* Keep the pair within the safe horizontal field on narrow displays.
+     * A long lens leaves the forward hand in proportion to the face. */
     stage_set_showcase(true);
     int w = G.state == GS_RESULT ? g->match_winner : -1;
-    float fov = w >= 0 ? 24.0f : 25.0f, half = w >= 0 ? 0.78f : 1.12f; /* half the frame's height in metres */
+    float fov = w >= 0 ? 24.0f : 18.0f, half = w >= 0 ? 0.78f : fmaxf(.76f, 1.13f / aspect); /* half the frame's height in metres */
     float cx = w >= 0 ? (float)g->f[w].x / 1000.0f : ((float)g->f[0].x + (float)g->f[1].x) * 0.0005f;
-    float cy = w >= 0 ? 1.5f : 1.4f, yaw = w >= 0 ? (g->f[w].facing > 0 ? 0.32f : -0.32f) : 0.0f;
+    float cy = w >= 0 ? 1.5f : 1.48f, yaw = w >= 0 ? (g->f[w].facing > 0 ? 0.32f : -0.32f) : 0.0f;
+    if (w >= 0) {
+      /* Start wide for the arm sweep, then move in as the winner
+       * settles. Raise the aim with the move to clear the score band. */
+      float u = cw_clampf((G.result_t-22)/104.f,0,1);
+      float ease = u*u*(3-2*u);
+      half = fmaxf(.78f-.112f*ease,.76f/aspect);
+      cy += .075f*ease;
+      yaw *= 1-.29f*ease;
+    }
     float dist = half / tanf(fov * 0.5f * 0.0174533f);
     t3_vec3 tgt = { cx, cy, 0 }, pos = { cx + sinf(yaw) * dist, 1.3f, cosf(yaw) * dist };
     cw_node_set(G.camera, "fov", cw_val_float(fov));
@@ -716,7 +761,11 @@ static void update(void *u, double dtd) {
     cw_voice_set_pitch(G.music_voice, 1.0f + 0.0595f * lift);
     cw_voice_set_volume(G.music_voice, 0.55f + 0.2f * lift);
   }
-  for (int i = 0; i < 2; i++) model_pose(G.mdl[i], &G.sim, i, dt);
+  for (int i = 0; i < 2; i++) {
+    int result = G.state == GS_RESULT && G.sim.match_winner == i ? G.result_t : -1;
+    model_pose(G.mdl[i], &G.sim, i, dt, result);
+  }
+  for (int i = 0; i < 2; i++) if (G.sim.f[1-i].state == S_THROWN) model_grip(G.mdl[i],G.mdl[1-i],&G.sim,i);
   super_cine(dt);
   G.d_spring = model_spring_speed(G.mdl[0]) + model_spring_speed(G.mdl[1]);
   stage_frame(&G.sim, dt);
@@ -756,7 +805,7 @@ static float grow(cw_font f, float size) { return cw_text_drawn_size(f, size) / 
  * names sit at the far ends, the pips by the timer) */
 static float pip_y(float s) {
   float k = grow(G.font_bold, 20 * s);
-  return k < 1.001f ? 90 * s : 58 * s + 13 * s * k;
+  return k < 1.001f ? 68 * s : 58 * s + 13 * s * k;
 }
 static float text_w(cw_font f, const char *s, float size) { return cw_font_measure(f, s, &(cw_text_style){ .size = size }).width; }
 /* a hint line of parts split by `sep` (runs of spaces), wrapped onto as many lines as it needs to fit `maxw`: the
@@ -786,13 +835,27 @@ static int wrap_parts(cw_font f, const char *s, const char *sep, int player, flo
   return lines;
 }
 
+/* A cut corner points toward the clock. Keep each player's health anchored
+ * at the clock end even when the remaining fill is narrower than the cut. */
+static void ribbon(float x, float y, float w, float h, float cut, cw_color c) {
+  if (w <= 0) return;
+  cw_vec2 v[4] = {{x, y}, {x + w, y}, {x + w + cut, y + h}, {x + cut, y + h}};
+  cw_r2d_polygon(v, 4, c);
+}
+
 static void bar(float x, float y, float w, float h, float fill, float lag, cw_color c, bool right_to_left) {
-  cw_r2d_round_rect(cw_rect_make(x - 3, y - 3, w + 6, h + 6), h * 0.35f, 6, rgba(0.02f, 0.02f, 0.03f, 0.9f));
-  cw_r2d_round_rect(cw_rect_make(x, y, w, h), h * 0.3f, 6, rgba(0.15f, 0.12f, 0.12f, 1));
+  float d = (right_to_left ? 1 : -1) * h * .5f;
+  float edge = h * .12f, a = x - d * .5f;
   float lw = w * lag, fw = w * fill;
-  cw_r2d_rect(cw_rect_make(right_to_left ? x + w - lw : x, y, lw, h), rgba(0.95f, 0.8f, 0.2f, 1));
-  cw_r2d_rect(cw_rect_make(right_to_left ? x + w - fw : x, y, fw, h), c);
-  cw_r2d_rect(cw_rect_make(right_to_left ? x + w - fw : x, y, fw, h * 0.4f), rgba(1, 1, 1, 0.22f));
+  float fx = right_to_left ? a + w - fw : a;
+  ribbon(a - edge - d * .12f, y - edge, w + 2 * edge, h + 2 * edge, d * 1.24f, rgba(.012f,.018f,.035f,.96f));
+  ribbon(a, y, w, h, d, rgba(.17f,.11f,.14f,1));
+  ribbon(right_to_left ? a + w - lw : a, y, lw, h, d, rgba(1,.8f,.29f,1));
+  ribbon(fx, y, fw, h, d, c);
+  ribbon(fx, y, fw, h * .12f, d * .12f, rgba(1,1,1,.54f));
+  ribbon(fx + d * .73f, y + h * .73f, fw, h * .27f, d * .27f, rgba(.03f,.02f,.12f,.23f));
+  for (int i = 1; i < 10; i++)
+    ribbon(a + w * i * .1f + .69f*d, y + h * .69f, .07f*h, .31f*h, d * .31f, rgba(.02f,.02f,.08f,.49f));
 }
 
 static const char *btn_name(int b) { return b == 0 ? "P" : b == 1 ? "K" : "G"; }
@@ -959,7 +1022,7 @@ static void draw_hud(float W, float H, float s) {
     G.lag_hp[i] += (target - G.lag_hp[i]) * 0.03f;
     if (G.lag_hp[i] < target) G.lag_hp[i] = target;
     float x = i == 0 ? W * 0.5f - gap - bw : W * 0.5f + gap;
-    const float *fc = FCOL[f->def & 3];
+    const float *fc = fighter_accent(g, i, FCOL[f->def]);
     bar(x, by, bw, bh, G.shown_hp[i], G.lag_hp[i], rgba(fc[0] * 0.85f + 0.15f, fc[1] * 0.85f + 0.15f, fc[2] * 0.85f + 0.15f, 1), i == 0);
     /* the guard gauge: a thin bar under the life bar, filled by blocked hits (full: the guard breaks) */
     if (f->guard > 0) {
@@ -998,7 +1061,11 @@ static void draw_hud(float W, float H, float s) {
   else snprintf(t, sizeof t, "%d", (g->timer + 59) / 60);
   {
     float tg = grow(G.font_score, 42 * s), tw = fmaxf(76 * s, text_w(G.font_score, t, 42 * s) + 16 * s);
-    cw_r2d_round_rect(cw_rect_make(W * 0.5f - tw * 0.5f, by - 6 * s, tw, 56 * s * tg), 12 * s, 8, rgba(0.02f, 0.02f, 0.03f, 0.85f));
+    float cx = W * .5f, top = by - 6*s, bottom = top + 56*s*tg;
+    cw_vec2 plate[] = {{cx-tw*.5f-7*s, top}, {cx+tw*.5f+7*s, top},
+                       {cx+tw*.5f-6*s, bottom}, {cx-tw*.5f+6*s, bottom}};
+    cw_r2d_polygon(plate, 4, rgba(.02f,.024f,.052f,.94f));
+    cw_r2d_rect(cw_rect_make(cx-tw*.5f+6*s, bottom, tw-12*s, 2*s), rgba(1,.76f,.36f,1));
   }
   text(G.font_score, t, W * 0.5f, by - 2 * s, 42 * s, g->timer < 600 && !g->training ? rgba(1, 0.4f, 0.3f, 1) : rgba(1, 1, 1, 1), CW_ALIGN_CENTER);
   /* banners */
@@ -1035,18 +1102,117 @@ static void draw_hud(float W, float H, float s) {
       text(G.font_score, w, g->training ? W * 0.5f : side == 0 ? W * 0.25f : W * 0.75f, H * 0.2f, 30 * s, kind == EV_GUARDBREAK ? rgba(1, 0.35f, 0.25f, a) : rgba(0.6f, 0.9f, 1, a), CW_ALIGN_CENTER);
     }
   }
-  if (g->training) draw_training(W, H, s);
+  if (g->training && !G.hide_training) draw_training(W, H, s);
   /* a super or a knockout dims the world for a moment (fx_flash swells and lifts): a darkening, never a white wash */
   float fl = fx_flash();
   if (fl > 0.01f) cw_r2d_rect(cw_rect_make(0, 0, W, H), rgba(0.02f, 0.02f, 0.05f, fl * 0.45f));
 }
 
+/* Read the same motion strings as the simulation. The right fighter faces
+ * left at round start, but both sets of inputs read from left to right. */
+static void select_arrow(int dir, int side, float x, float y, float s, cw_color color) {
+  float dx = ((dir - 1) % 3 - 1) * (side ? -1 : 1), dy = 1 - (dir - 1) / 3;
+  float scale = dx && dy ? .707107f * s : s;
+  dx *= scale;
+  dy *= scale;
+  cw_vec2 tip = { x + 6*dx, y + 6*dy };
+  cw_r2d_line((cw_vec2){ x - 6*dx, y - 6*dy }, tip, 2*s, color);
+  for (int k = -1; k <= 1; k += 2)
+    cw_r2d_line(tip, (cw_vec2){ x + dx + k*5*dy, y + dy - k*5*dx }, 2*s, color);
+}
+
+static const char *select_button(uint16_t button) {
+  return button == B_P ? "{atk_p}" : button == B_K ? "{atk_k}" : "{atk_p}/{atk_k}";
+}
+
+static float select_motion(const ft_def *d, int k, int side, float x, float y, float s, bool draw) {
+  int port = side && G.players < 2 ? 0 : side;
+  const char *button = select_button(d->mbtn[k]);
+  cw_color ink = rgba(1, .92f, .72f, 1);
+  float width = cw_prompt_text_size(G.font_ui, button, port, 16*s).x + 4*s;
+  for (const char *m = d->motion[k]; *m; m++) {
+    if (*m == '[') width += 41*s;
+    if (*m >= '1' && *m <= '9') width += 18*s;
+  }
+  if (!draw) return width;
+  if (side) x -= width;
+  for (const char *m = d->motion[k]; *m; m++) {
+    if (*m == '[') {
+      text(G.font_ui, "Hold", x, y, 14*s, ink, CW_ALIGN_LEFT);
+      x += 41*s;
+    } else if (*m >= '1' && *m <= '9') {
+      select_arrow(*m - '0', side, x + 8*s, y + 10*s, s, ink);
+      x += 18*s;
+    }
+  }
+  ptext(G.font_ui, button, port, x + 4*s, y, 16*s, ink, CW_ALIGN_LEFT);
+  return width;
+}
+
+/* Interpolate the tint across the portraits without stair steps on skin. */
+static void select_tint(float W, float y0, float y1, cw_color top, cw_color bottom) {
+  const cw_vertex2d v[] = {
+    {{0,y0}, {0,0}, top}, {{W,y0}, {0,0}, top},
+    {{W,y1}, {0,0}, bottom}, {{0,y1}, {0,0}, bottom}
+  };
+  static const uint32_t idx[] = {0,1,2, 0,2,3};
+  cw_r2d_triangles((cw_texture){0}, v, 4, idx, 6);
+}
+
+static void draw_select_wings(float W, float H, float s, float y0) {
+  int n = G.roster.n;
+  for (int j = 0; j < 32; j++) {
+    float a = floorf(W*.26f*j/32), b = floorf(W*.26f*(j+1)/32);
+    float v = 1 - j/31.f;
+    cw_color shade = rgba(.009f, .014f, .032f, .96f*v*(2-v));
+    cw_r2d_rect(cw_rect_make(a, 0, b-a, H), shade);
+    cw_r2d_rect(cw_rect_make(W-b, 0, b-a, H), shade);
+  }
+  for (int p = 0; p < 2; p++) {
+    int id = shown_sel[p];
+    float x = p ? W-26*s : 26*s;
+    cw_text_align align = p ? CW_ALIGN_RIGHT : CW_ALIGN_LEFT;
+    cw_color accent = p ? rgba(.42f, .8f, 1, 1) : rgba(1, .42f, .29f, 1);
+    bool cpu = p && G.players < 2;
+    const char *label = cpu ? "CPU" : p ? (G.ready[p] ? "P2  READY" : "P2") : (G.ready[p] ? "P1  READY" : "P1");
+    const ft_def *d = &G.roster.d[id];
+    text(G.font_bold, label, x, 116*s, 17*s, accent, align);
+    text(G.font_score, d->name, x, 137*s, 36*s, rgba(1, .97f, .9f, 1), align);
+    cw_r2d_rect(cw_rect_make(p ? x-48*s : x, 183*s, 48*s, 3*s), accent);
+    for (int k = 0; k < 4; k++) {
+      float y = (196 + 51*k)*s;
+      char name[96];
+      snprintf(name, sizeof name, "%s%s", k == 3 ? "SUPER  " : "", d->mv[k == 3 ? M_SUPER : M_SP1 + k].name);
+      text(G.font_bold, name, x, y, 16*s, k == 3 ? accent : rgba(1, 1, 1, 1), align);
+      select_motion(d, k, p, x, y + 20*s, s, true);
+    }
+  }
+  float width = (W-48*s)/n;
+  for (int i = 0; i < n; i++) {
+    float x = 24*s + i*width;
+    const ft_def *d = &G.roster.d[i];
+    bool left = i == G.sel[0], right = G.players > 1 && i == G.sel[1];
+    cw_r2d_rect(cw_rect_make(x, y0, width-2*s, 62*s), rgba(.075f, .088f, .125f, left||right ? .98f : .48f));
+    for (int p = 0; p < 2; p++) {
+      if (!(p ? right : left)) continue;
+      float span = (width-2*s)/(left && right ? 2 : 1);
+      cw_color c = G.ready[p] ? rgba(1, .83f, .26f, 1) : p ? rgba(.2f, .64f, 1, 1) : rgba(1, .29f, .17f, 1);
+      cw_r2d_rect(cw_rect_make(x+(p && left ? span : 0), y0, span, 4*s), c);
+      cw_r2d_rect(cw_rect_make(x+(p && left ? span : 0), y0+4*s, span, 58*s), rgba(c.r, c.g, c.b, .22f));
+    }
+    char life[32];
+    snprintf(life, sizeof life, "Life %d", d->hp);
+    text(G.font_bold, d->name, x+13*s, y0+7*s, 24*s, rgba(1, 1, 1, 1), CW_ALIGN_LEFT);
+    text(G.font_ui, life, x+width-15*s, y0+15*s, 13*s, rgba(1, .9f, .69f, 1), CW_ALIGN_RIGHT);
+    text(G.font_ui, ROLE[i], x+13*s, y0+37*s, 14*s, rgba(.8f, .86f, .94f, 1), CW_ALIGN_LEFT);
+  }
+}
+
 static void draw_select(float W, float H, float s) {
   /* the two picked fighters stand on the stage behind this, framed on their faces (update_camera) */
-  for (int i = 0; i < 32; i++) { /* a darkening toward the cards: bands that touch but never overlap (overlaps show as stripes) */
-    float y0b = floorf(H * (0.6f + 0.4f * (float)i / 32.0f)), y1b = floorf(H * (0.6f + 0.4f * (float)(i + 1) / 32.0f));
-    cw_r2d_rect(cw_rect_make(0, y0b, W, y1b - y0b), rgba(0.02f, 0.025f, 0.05f, 0.2f + 0.7f * (float)i / 31.0f));
-  }
+  cw_color backing = rgba(.02f, .025f, .05f, .92f);
+  select_tint(W, H*.60f, H*.75f, rgba(.02f, .025f, .05f, 0), backing);
+  cw_r2d_rect(cw_rect_make(0, H*.75f, W, H*.25f), backing);
   /* everything is laid out from the drawn text, top down and bottom up: at 100% it sits where it always did, at a
    * bigger text size the lines move apart, the long hints wrap to the screen and the cards grow round their words.
    * When the screen cannot hold it all (200% on a short screen) the cards put each special's name under its input, and
@@ -1056,7 +1222,7 @@ static void draw_select(float W, float H, float s) {
   static const char *const NAV_HINT = "{mv_left|mv_right} fighter     {atk_pk} random     {atk_k} or {ui_start} lock in     {atk_g} back out (two players) or computer level     {ui_quit} title";
   char stage[160], mode[160], move[320], btn[320], nav[320];
   snprintf(stage, sizeof stage, "Stage: %s   ({mv_up|mv_down})", STAGE_NAME[G.sel_stage]);
-  snprintf(mode, sizeof mode, "Mode: %s   ({atk_p})", G.training ? "Training" : G.players > 1 ? "Versus" : G.arcade ? "Arcade, four fights" : "Versus the computer");
+  snprintf(mode, sizeof mode, "Mode: %s   ({atk_p})", G.training ? "Training" : G.players > 1 ? "Versus" : G.arcade ? "Arcade, five fights" : "Versus the computer");
   if (G.players < 2) { size_t l = strlen(mode); snprintf(mode + l, sizeof mode - l, "      Computer: %s   ({atk_g})", DIFF_NAME[G.difficulty]); }
   const float maxw = W - 24 * s;
   wrap_parts(G.font_ui, MOVE_HINT, "     ", -1, 16 * s, maxw, move, sizeof move);
@@ -1080,7 +1246,7 @@ static void draw_select(float W, float H, float s) {
   /* the cards: name, life, role and the three specials, spaced by their drawn size */
   int n = G.roster.n;
   const float k13 = grow(G.font_ui, 13 * s), gap = 16 * s;
-  char sp[4][3][96];
+  char sp[FT_MAX_ROSTER][3][96];
   float content_w = 0;
   for (int i = 0; i < n; i++) {
     const ft_def *d = &G.roster.d[i];
@@ -1088,16 +1254,16 @@ static void draw_select(float W, float H, float s) {
     char b[96];
     snprintf(b, sizeof b, "Life %d", d->hp);
     content_w = fmaxf(content_w, text_w(G.font_ui, b, 13 * s));
-    content_w = fmaxf(content_w, text_w(G.font_ui, ROLE[i & 3], 13 * s));
+    content_w = fmaxf(content_w, text_w(G.font_ui, ROLE[i], 13 * s));
     for (int k = 0; k < 3; k++) { /* the specials: motion, button, name */
       uint16_t mb = d->mbtn[k]; /* the motion in direction digits, then the button as a prompt */
-      snprintf(sp[i][k], sizeof sp[i][k], "%s %s %s", d->motion[k], mb == B_P ? "{atk_p}" : mb == B_K ? "{atk_k}" : "{atk_p}/{atk_k}", d->mv[M_SP1 + k].name);
+      snprintf(sp[i][k], sizeof sp[i][k], "%s %s %s", d->motion[k], select_button(mb), d->mv[M_SP1 + k].name);
     }
   }
   float sp_w = 0;
   for (int i = 0; i < n; i++)
     for (int k = 0; k < 3; k++) sp_w = fmaxf(sp_w, cw_prompt_text_size(G.font_ui, sp[i][k], -1, 13 * s).x);
-  float cw_ = fmaxf(190 * s, fmaxf(content_w, sp_w) + 16 * s);
+  float cw_ = fmaxf(164 * s, fmaxf(content_w, sp_w) + 16 * s);
   bool split = (float)n * cw_ + (float)(n - 1) * gap > W - 16 * s; /* each special on two lines: its input, then its name */
   if (split) {
     float w2 = 0;
@@ -1107,7 +1273,7 @@ static void draw_select(float W, float H, float s) {
         if (nm) *nm = '\n';
         w2 = fmaxf(w2, cw_prompt_text_size(G.font_ui, sp[i][k], -1, 13 * s).x);
       }
-    cw_ = fmaxf(190 * s, fmaxf(content_w, w2) + 16 * s);
+    cw_ = fmaxf(164 * s, fmaxf(content_w, w2) + 16 * s);
     if ((float)n * cw_ + (float)(n - 1) * gap > W - 16 * s) cw_ = (W - 16 * s - (float)(n - 1) * gap) / (float)n;
   }
   const float sp_step = 15 * s * k13 * (split ? 2 : 1);
@@ -1150,28 +1316,52 @@ static void draw_select(float W, float H, float s) {
     y_btn = y_nav - 0.8f * s - slot_h;
     y0 = y_btn - 2 * s - ch;
   }
-  cw_r2d_rect(cw_rect_make(0, 0, W, band), rgba(0.02f, 0.025f, 0.05f, 0.55f));
-  text(G.font_score, "CHOOSE YOUR FIGHTER", W * 0.5f, y_title, 34 * s, rgba(1, 0.9f, 0.5f, 1), CW_ALIGN_CENTER);
-  ptext(G.font_ui, stage, 0, W * 0.5f, y_stage, 19 * s, rgba(1, 1, 1, 1), CW_ALIGN_CENTER);
-  ptext(G.font_ui, mode, 0, W * 0.5f, y_mode, 17 * s, rgba(1, 0.9f, 0.6f, 1), CW_ALIGN_CENTER);
+  /* Wide displays leave two clear wings beside the actors. Keep inputs by
+   * the fighter who uses them, and reserve the lower strip for navigation.
+   * Long prompts and enlarged type keep the wrapping layout below. */
+  bool wings = W >= 920*s && k13 <= 1.01f && !split && pages == 1 &&
+    mode_w < W - 490*s && h_nav <= one16 + 1 && h_btn <= one16 + 1 &&
+    h_move <= one16 + 1 && content_w < 175*s && shown_sel[0] >= 0 && shown_sel[1] >= 0;
+  for (int p = 0; wings && p < 2; p++) {
+    const ft_def *d = &G.roster.d[shown_sel[p]];
+    for (int k = 0; k < 4; k++)
+      if (select_motion(d, k, p, 0, 0, s, false) > .20f*W) wings = false;
+  }
+  if (wings) {
+    band = 94*s;
+    y_title = 15*s;
+    y_stage = 10*s;
+    y_mode = 37*s;
+    y_move = 68*s;
+    y_nav = H - 29*s;
+    y_btn = H - 53*s;
+    y0 = H - 130*s;
+    draw_select_wings(W, H, s, y0);
+  }
+  /* Feather the top of the stage into the typography. */
+  select_tint(W, 0, band, rgba(.013f,.017f,.04f,.93f), rgba(.013f,.017f,.04f,.37f));
+  text(G.font_score, "CHOOSE YOUR FIGHTER", wings ? 24*s : W * 0.5f, y_title, 34 * s, rgba(1, 0.9f, 0.5f, 1), wings ? CW_ALIGN_LEFT : CW_ALIGN_CENTER);
+  ptext(G.font_ui, stage, 0, wings ? W-24*s : W * 0.5f, y_stage, 19 * s, rgba(1, 1, 1, 1), wings ? CW_ALIGN_RIGHT : CW_ALIGN_CENTER);
+  ptext(G.font_ui, mode, 0, wings ? W-24*s : W * 0.5f, y_mode, 17 * s, rgba(1, 0.9f, 0.6f, 1), wings ? CW_ALIGN_RIGHT : CW_ALIGN_CENTER);
   int page = pages > 1 ? (int)((G.sim.tick / 240u) % (uint32_t)pages) : 0; /* four seconds a page */
   if (pages == 1) ptext(G.font_ui, move, -1, W * 0.5f, y_move, 16 * s, rgba(0.85f, 0.92f, 1, 1), CW_ALIGN_CENTER);
   float total = (float)n * cw_ + (float)(n - 1) * gap, x0 = (W - total) * 0.5f;
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; !wings && i < n; i++) {
     const ft_def *d = &G.roster.d[i];
     float x = x0 + (float)i * (cw_ + gap), cx = x + cw_ * 0.5f;
-    const float *c = FCOL[i & 3];
+    const float *c = FCOL[i];
     bool p1 = G.sel[0] == i, p2 = G.players > 1 && G.sel[1] == i;
-    cw_r2d_round_rect(cw_rect_make(x, y0, cw_, ch), 12 * s, 8, rgba(0.06f, 0.07f, 0.1f, 0.88f));
-    cw_r2d_round_rect(cw_rect_make(x + 8 * s, y0 + 8 * s, cw_ - 16 * s, 5 * s), 2 * s, 4, rgba(c[0], c[1], c[2], 1));
+    cw_r2d_rect(cw_rect_make(x, y0, cw_, ch), rgba(.025f,.032f,.065f,.95f));
+    cw_r2d_rect(cw_rect_make(x, y0, cw_, 4*s), rgba(c[0], c[1], c[2], 1));
+    cw_r2d_rect(cw_rect_make(x, y0+4*s, cw_, y_life-5*s), rgba(c[0], c[1], c[2], p1||p2 ? .26f : .10f));
     text(G.font_bold, d->name, cx, y0 + 16 * s, 24 * s, rgba(1, 1, 1, 1), CW_ALIGN_CENTER);
     char b[96];
     snprintf(b, sizeof b, "Life %d", d->hp);
     text(G.font_ui, b, cx, y0 + y_life, 13 * s, rgba(0.8f, 0.85f, 0.95f, 1), CW_ALIGN_CENTER);
-    text(G.font_ui, ROLE[i & 3], cx, y0 + y_role, 13 * s, rgba(0.75f, 0.8f, 0.9f, 1), CW_ALIGN_CENTER);
+    text(G.font_ui, ROLE[i], cx, y0 + y_role, 13 * s, rgba(0.75f, 0.8f, 0.9f, 1), CW_ALIGN_CENTER);
     for (int k = 0; k < 3 && !compact; k++) ptext(G.font_ui, sp[i][k], -1, cx, y0 + y_sp + sp_step * (float)k, 13 * s, rgba(1, 0.85f, 0.5f, 1), CW_ALIGN_CENTER);
-    if (p1) cw_r2d_round_rect_lines(cw_rect_make(x - 4 * s, y0 - 4 * s, cw_ + 8 * s, ch + 8 * s), 14 * s, 4 * s, 8, G.ready[0] ? rgba(1, 0.85f, 0.2f, 1) : rgba(1, 0.4f, 0.3f, 1));
-    if (p2) cw_r2d_round_rect_lines(cw_rect_make(x - 8 * s, y0 - 8 * s, cw_ + 16 * s, ch + 16 * s), 16 * s, 3 * s, 8, G.ready[1] ? rgba(1, 0.85f, 0.2f, 1) : rgba(0.3f, 0.6f, 1, 1));
+    if (p1) cw_r2d_round_rect_lines(cw_rect_make(x - 4 * s, y0 - 4 * s, cw_ + 8 * s, ch + 8 * s), 3 * s, 3 * s, 4, G.ready[0] ? rgba(1, 0.85f, 0.2f, 1) : rgba(1, 0.4f, 0.3f, 1));
+    if (p2) cw_r2d_round_rect_lines(cw_rect_make(x - 8 * s, y0 - 8 * s, cw_ + 16 * s, ch + 16 * s), 4 * s, 3 * s, 4, G.ready[1] ? rgba(1, 0.85f, 0.2f, 1) : rgba(0.3f, 0.6f, 1, 1));
     if (p1) text(G.font_bold, "P1", x + 10 * s, y0 - tag_h, 18 * s, rgba(1, 0.5f, 0.4f, 1), CW_ALIGN_LEFT);
     if (p2) text(G.font_bold, "P2", x + cw_ - 10 * s, y0 - tag_h, 18 * s, rgba(0.4f, 0.7f, 1, 1), CW_ALIGN_RIGHT);
   }
@@ -1182,6 +1372,7 @@ static void draw_select(float W, float H, float s) {
     snprintf(m, sizeof m, "P%d has not locked in: the computer plays P%d in %d", w + 1, w + 1, left);
     if (text_w(G.font_bold, m, 22 * s) > W - 48 * s) snprintf(m, sizeof m, "P%d: the computer plays in %d", w + 1, left);
     float mw = text_w(G.font_bold, m, 22 * s), mh = 34 * s * grow(G.font_bold, 22 * s), my = floorf((band + y0 - tag_h) * 0.5f - mh * 0.5f);
+    if (wings) my = y0 - mh - 8*s;
     cw_r2d_round_rect(cw_rect_make(W * 0.5f - mw * 0.5f - 18 * s, my, mw + 36 * s, mh), 10 * s, 8, rgba(0.06f, 0.07f, 0.1f, 0.88f));
     text(G.font_bold, m, W * 0.5f, my + 5 * s, 22 * s, w ? rgba(0.5f, 0.75f, 1, 1) : rgba(1, 0.55f, 0.45f, 1), CW_ALIGN_CENTER);
   }
@@ -1198,7 +1389,7 @@ static void draw_result(float W, float H, float s) {
   char hint[256], raw[200];
   if (G.arcade && G.arc_clear) snprintf(raw, sizeof raw, "{atk_k} or {ui_start} back to fighter select");
   else if (G.arcade && G.arc_lost) snprintf(raw, sizeof raw, "{atk_k} or {ui_start} try again      {atk_g} back to fighter select");
-  else if (G.arcade) snprintf(raw, sizeof raw, "{atk_k} or {ui_start} next fight: %s%s      {atk_g} back to fighter select", G.arc_step == 3 ? "the mirror, " : "", G.roster.d[G.arc_step < 3 ? (G.sel[0] + 1 + G.arc_step) % G.roster.n : G.sel[0]].name);
+  else if (G.arcade) snprintf(raw, sizeof raw, "{atk_k} or {ui_start} next fight: %s%s      {atk_g} back to fighter select", G.arc_step == G.roster.n-1 ? "the mirror, " : "", G.roster.d[G.arc_step < G.roster.n-1 ? (G.sel[0] + 1 + G.arc_step) % G.roster.n : G.sel[0]].name);
   else snprintf(raw, sizeof raw, "{atk_k} or {ui_start} rematch      {atk_g} back to fighter select");
   wrap_parts(G.font_ui, raw, "      ", -1, 22 * s, W - 32 * s, hint, sizeof hint);
   float hh = cw_prompt_text_size(G.font_ui, hint, -1, 22 * s).y, hy = H - 50 * s + cw_prompt_text_size(G.font_ui, "M", -1, 22 * s).y / grow(G.font_ui, 22 * s) - hh; /* its last line ends where a line at 100% always did */
@@ -1214,8 +1405,8 @@ static void draw_result(float W, float H, float s) {
   if (G.arcade) {
     char a[64];
     if (G.arc_clear) snprintf(a, sizeof a, "ARCADE CLEAR");
-    else snprintf(a, sizeof a, "Arcade: fight %d of 4 %s", G.arc_step + (G.arc_lost ? 1 : 0), G.arc_lost ? "lost" : "won");
-    if (!G.arc_lost && !G.arc_clear) snprintf(a, sizeof a, "Arcade: %d of 4 won", G.arc_step);
+    else snprintf(a, sizeof a, "Arcade: fight %d of %d %s", G.arc_step + (G.arc_lost ? 1 : 0), G.roster.n, G.arc_lost ? "lost" : "won");
+    if (!G.arc_lost && !G.arc_clear) snprintf(a, sizeof a, "Arcade: %d of %d won", G.arc_step, G.roster.n);
     text(G.font_bold, a, W * 0.5f, H - bot - 40 * s * grow(G.font_bold, 26 * s), 26 * s, G.arc_clear ? rgba(1, 0.85f, 0.3f, 1) : rgba(1, 1, 1, 1), CW_ALIGN_CENTER);
   }
   if (G.stepped_up) text(G.font_ui, "The computer steps up to Normal", W * 0.5f, H - bot - 34 * s * grow(G.font_ui, 20 * s), 20 * s, rgba(1, 0.85f, 0.45f, 1), CW_ALIGN_CENTER);
@@ -1224,6 +1415,23 @@ static void draw_result(float W, float H, float s) {
 
 static void render(void *u, double alpha) {
   (void)u; (void)alpha;
+#ifdef FIGHTER_SCRIPTED
+  for (int i=0; i<2; i++) if (G.mdl[i]) model_gaze(G.mdl[i],G.d_gaze+6*i);
+  if (G.mdl[0]) {
+    const ft_fighter *actor = &G.sim.f[0];
+    G.d_move[0] = actor->state == S_ATTACK ? actor->mv : -1;
+    G.d_move[1] = actor->t;
+    /* Matched wrist, chest and leg positions for either side of a throw. */
+    const int joints[] = { J_HEAD, J_HAND_F, J_HAND_B, J_CHEST, J_HIPS, J_KNEE_F, J_FOOT_F, J_FOOT_B };
+    for (int seat=0; seat<2; seat++) if (G.mdl[seat]) {
+      for (int j=0; j<8; j++) {
+        t3_vec3 point = model_joint(G.mdl[seat],joints[j]);
+        G.d_pair[16*seat+2*j] = point.x;
+        G.d_pair[16*seat+2*j+1] = point.y;
+      }
+    }
+  }
+#endif
   cw_r2d_begin(&(cw_r2d_pass_desc){ .clear = false });
   cw_vec2 cs = cw_r2d_canvas_size();
   float W = cs.x, H = cs.y, s = H / 540.0f;
@@ -1275,8 +1483,8 @@ static void cmd_screen(int argc, const char **argv, cw_reply *r) {
   if (!strcmp(argv[1], "off")) { g_hold = false; if (r) cw_reply_printf(r, "{\"hold\":false}"); return; }
   g_hold = true;
   if (!strcmp(argv[1], "select")) {
-    if (argc > 2) G.sel[0] = atoi(argv[2]) & 3;
-    int b = argc > 3 ? atoi(argv[3]) & 3 : (G.sel[0] + 1) & 3;
+    if (argc > 2) G.sel[0] = (unsigned)atoi(argv[2]) % G.roster.n;
+    int b = argc > 3 ? (unsigned)atoi(argv[3]) % G.roster.n : (G.sel[0] + 1) % G.roster.n;
     if (argc > 4) G.sel_stage = atoi(argv[4]) % STAGES;
     G.players = 2; G.sel[1] = b; seats_reset();
     shown_sel[0] = -1; G.state = GS_SELECT; select_scene();
@@ -1291,8 +1499,8 @@ static void cmd_screen(int argc, const char **argv, cw_reply *r) {
 static void cmd_match(int argc, const char **argv, cw_reply *r) {
   if (argc < 2) { cw_reply_error(r, "usage: match <stage 0-2> [p1 0-3] [p2 0-3]"); return; }
   G.sel_stage = atoi(argv[1]) % STAGES;
-  if (argc > 2) G.sel[0] = atoi(argv[2]) & 3;
-  if (argc > 3) G.sel[1] = atoi(argv[3]) & 3;
+  if (argc > 2) G.sel[0] = (unsigned)atoi(argv[2]) % G.roster.n;
+  if (argc > 3) G.sel[1] = (unsigned)atoi(argv[3]) % G.roster.n;
   g_hold = false;
   begin_match();
   if (r) cw_reply_printf(r, "{\"stage\":%d}", G.sel_stage);
@@ -1315,18 +1523,19 @@ static void cmd_bind(int argc, const char **argv, cw_reply *r) {
 /* the gates' switches: sw seat_wait 1 waits for ever for a seat that never locks in (the control of
  * tests/fighter-idle-seat.mjs); sw crowd_sync 1 is the crowd as it was, every spectator answering an event at once */
 static void cmd_sw(int argc, const char **argv, cw_reply *r) {
+  if (argc >= 3 && !strcmp(argv[1], "hide_training")) { G.hide_training = atoi(argv[2]) != 0; cw_reply_printf(r, "{\"hide_training\":%d}", G.hide_training); return; }
   if (argc >= 3 && !strcmp(argv[1], "seat_wait")) { G.sw_seat_wait = atoi(argv[2]) != 0; cw_reply_printf(r, "{\"seat_wait\":%d}", G.sw_seat_wait); return; }
   if (argc >= 3 && !strcmp(argv[1], "flash_cap")) { fx_flash_cap = atoi(argv[2]) != 0; cw_reply_printf(r, "{\"flash_cap\":%d}", fx_flash_cap); return; }
   if (argc >= 3 && !strcmp(argv[1], "hitfx_off")) { fx_hitfx_off = atoi(argv[2]); cw_reply_printf(r, "{\"hitfx_off\":%d}", fx_hitfx_off); return; }
   if (argc >= 3 && !strcmp(argv[1], "boom_every")) { fx_boom_every = atoi(argv[2]); cw_reply_printf(r, "{\"boom_every\":%d}", fx_boom_every); return; }
   if (argc >= 3 && !strcmp(argv[1], "cpu_hp")) { G.sw_cpu_hp = atoi(argv[2]); cw_reply_printf(r, "{\"cpu_hp\":%d}", G.sw_cpu_hp); return; }
   if (argc >= 3 && !strcmp(argv[1], "crowd_sync")) { crowd_sync = atoi(argv[2]) != 0; crowd_same_max = 0; cw_reply_printf(r, "{\"crowd_sync\":%d}", crowd_sync); return; }
-  cw_reply_error(r, "usage: sw seat_wait <0|1> | sw crowd_sync <0|1> | sw cpu_hp <n> | sw flash_cap <0|1> | sw boom_every <ticks>");
+  cw_reply_error(r, "usage: sw hide_training <0|1> | sw seat_wait <0|1> | sw crowd_sync <0|1> | sw cpu_hp <n> | sw flash_cap <0|1> | sw boom_every <ticks>");
 }
 
 static void init(void *u) {
   (void)u;
-  cw_debug_command("sw", "sw seat_wait <0|1> | crowd_sync <0|1> | cpu_hp <n> | flash_cap <0|1> | boom_every <ticks>: test switches (explosion flashes capped at one per 24 ticks, or every one as before; a heavy blow's effects every n ticks; the select screen waits for ever for a seat that never locks in, as before; the crowd answers every event at once, as before; the computer starts each round on n life)", cmd_sw);
+  cw_debug_command("sw", "sw hide_training <0|1> | sw seat_wait <0|1> | crowd_sync <0|1> | cpu_hp <n> | flash_cap <0|1> | boom_every <ticks>: test switches (explosion flashes capped at one per 24 ticks, or every one as before; a heavy blow's effects every n ticks; the select screen waits for ever for a seat that never locks in, as before; the crowd answers every event at once, as before; the computer starts each round on n life)", cmd_sw);
 #if defined(FIGHTER_AUTOPILOT) || defined(FIGHTER_SCRIPTED)
   cw_debug_command("cam", "cam <zoom> [who 0|1|2] [yaw]: close-up camera (zoom 0: normal)", cmd_cam);
   cw_debug_command("match", "match <stage 0-2> [p1] [p2]: start a match on a stage", cmd_match);
@@ -1367,7 +1576,7 @@ static void init(void *u) {
 }
 
 /* the start's load, a part a call (about 25 ms of them a frame): the title's backdrop (cw_shell_init asked for it): its
- * stage (the glb), the crowd a member a call, the fighters' four glTF loads in the background (finished in request order,
+ * stage (the glb), the crowd a member a call, the fighters' glTF loads in the background (finished in request order,
  * the same objects as models_preload's loads); then init's own backdrop() and the rest of init. The same work in the same
  * order as one init */
 static void init_rest(void);
@@ -1376,7 +1585,7 @@ static bool warmup(void *u) {
   enum { W_STAGE, W_CROWD, W_STAGE_END, W_MODELS, W_FIGHTERS, W_REST, W_DONE };
   static int stage = W_STAGE, crowd_i, units;
   static uint64_t last_frame = UINT64_MAX;
-  const int total = 4 + CROWD_MAX + 8;
+  const int total = G.roster.n + CROWD_MAX + 8;
   bool again = cw_frame_index() == last_frame; /* called again in the same frame: a test's whole warm-up in one frame */
   last_frame = cw_frame_index();
   struct timespec t0, t1;
@@ -1461,6 +1670,13 @@ static void init_rest(void) {
   cw_debug_field("sim.hp", G.d_hp, CW_DBG_I32, 2); cw_debug_field("sim.meter", G.d_meter, CW_DBG_I32, 2); cw_debug_field("sim.wins", G.d_wins, CW_DBG_I32, 2);
   cw_debug_field("sim.pos", G.d_pos, CW_DBG_I32, 4); cw_debug_field("sim.fstate", G.d_fstate, CW_DBG_I32, 2); cw_debug_field("sim.def", G.d_def, CW_DBG_I32, 2);
   cw_debug_i32("seat.wait", &G.wait_t); cw_debug_field("seat.cpu", G.cpu_seat, CW_DBG_I32, 2); /* the select screen's wait for a seat, the seats the computer plays */
+#ifdef FIGHTER_SCRIPTED
+  cw_debug_field("fighter.move", G.d_move, CW_DBG_I32, 2);
+  cw_debug_f32_array("fighter.gaze", G.d_gaze, 12);
+  cw_debug_f32_array("fighter.pair", G.d_pair, 32);
+  cw_debug_f32_array("fighter.pose", G.d_pair, 12);
+  cw_debug_f32_array("fighter.feet", G.d_pair+12, 4);
+#endif
   cw_debug_field("sim.guard", G.d_guard, CW_DBG_I32, 2); cw_debug_field("sim.stats", G.d_stats, CW_DBG_I32, 6);
   cw_debug_field("ctl.p1", G.d_ctl, CW_DBG_I32, 10);
   cw_debug_u32("sim.hash", &G.d_hash); cw_debug_i32("sim.combo", &G.d_combo); cw_debug_i32("sim.adv", &G.d_adv); cw_debug_i32("ticks", &G.d_tick);
@@ -1469,6 +1685,9 @@ static void init_rest(void) {
   cw_debug_u32("tex.hash", &tex_hash); cw_debug_f32_array("cam.pos", G.d_cam, 3); cw_debug_f32("fighter.spring", &G.d_spring);
   cw_debug_field("cam.offset", cam_offset, CW_DBG_I32, 3);
   cw_debug_field("rumble.sent", fx_rumble_sent, CW_DBG_I32, 2);
+#ifdef FIGHTER_AUTOPILOT
+  cw_debug_i32("crowd.drift_mm", &crowd_drift_mm);
+#endif
   cw_debug_i32("crowd.same", &crowd_same_max); cw_debug_i32("fx.flashes", &fx_flashes);
   cw_debug_field("arcade", G.d_arc, CW_DBG_I32, 4);
   cw_debug_i32("ko.slow", &G.d_slow); cw_debug_i32("music.tense", &G.d_tense); cw_debug_u32("ko.end_hash", &G.d_end_hash);

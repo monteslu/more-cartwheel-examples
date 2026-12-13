@@ -3,7 +3,9 @@
 // other leg reads as "gum" between the legs on wide poses), and vertices weighted to limbs on both sides of the body.
 //   node tools/check-skin.mjs [--max 8] [--clips kick,jumpkick,...] [name ...]
 // CHECK_SKIN_DIR=<dir> audits another models folder (the control: the models before the leg fix must fail).
-// Exit 1 when any character has a stretched triangle over --max or a vertex weighted to both legs (or both arms).
+// Also check the playable guards, each planted phase of the gait and the punches and kicks. The
+// attack clips used to slide the feet by nearly half a metre and sink the soles below the street.
+// Exit 1 on stretched triangles, weights crossing limbs, missing contacts or excessive foot drift.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +60,10 @@ function sample(times, vals, n, t) {
   return Array.from(vals.subarray(vals.length - n));
 }
 
+// Check the exported animation, including interpolation between the keys.
+// Account for the model's full-stick speed during each stance phase.
+const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
+const sharedPlants = { grab: 1, knee: 1, throw: 1, idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -80,13 +86,21 @@ for (const name of names.length ? names : ALL) {
   }
   // stretch over every clip
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
+  const plant = name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
+  const contacts = new Set();
+  let drift = 0, gap = 0;
+  const badStrikes = new Set();
   let worst = { r: 0 }; const hot = new Map();
   for (const an of json.animations) {
     if (CLIPS && !CLIPS.includes(an.name)) continue;
     const chans = an.channels.map((c) => ({ node: c.target.node, path: c.target.path, T: acc(an.samplers[c.sampler].input), V: acc(an.samplers[c.sampler].output) }));
     const len = Math.max(...chans.map((c) => c.T[c.T.length - 1]));
-    for (let f = 0; f <= 12; f++) {
-      const t = (f / 12) * len;
+    const check = speed[name] && plant[an.name];
+    const points = [[], []];
+    // Keep the original 12 stretch samples. Add 84 poses for foot placement.
+    const steps = check ? 96 : 12;
+    for (let f = 0; f <= steps; f++) {
+      const t = (f / steps) * len;
       const loc = rest.map((r) => ({ t: r.t, r: r.r, s: r.s }));
       for (const c of chans) {
         const v = sample(c.T, c.V, c.path === 'rotation' ? 4 : 3, t);
@@ -94,6 +108,108 @@ for (const name of names.length ? names : ALL) {
       }
       const world = new Map();
       const W = (i) => { if (world.has(i)) return world.get(i); const l = trs(loc[i].t, loc[i].r, loc[i].s); const m = parent.has(i) ? mm(W(parent.get(i)), l) : l; world.set(i, m); return m; };
+      if (check) {
+        contacts.add(an.name);
+        const tick = t*60;
+        const joint = id => W(joints[jname.indexOf(id)]);
+        // Opposite trajectories through the same 20–28 tick contact window.
+        if (an.name === 'finisher' && tick >= 20 && tick <= 28) {
+          const fist = joint('HandR');
+          if (fist[14] < .35 || (tick >= 24 && fist[13] < joint('Head')[13])) badStrikes.add(an.name);
+        }
+        if (an.name === 'hammer' && tick >= 20 && tick <= 28) {
+          for (const fist of [joint('HandL'), joint('HandR')])
+            if (fist[14] < .80 || fist[13] > joint('Head')[13]) badStrikes.add(an.name);
+        }
+        if (an.name === 'backfist' && tick >= 6 && tick <= 11 && joint('HandL')[14] < .65)
+          badStrikes.add(an.name);
+        for (let k = 0; k < 2; k++) {
+          const phase = check === 1 ? 0 : (f / steps + k * .5) % 1;
+          if (phase > check) continue;
+          const m = W(joints[jname.indexOf(k ? 'FootR' : 'FootL')]);
+          const sole = Math.min(m[13] - .044*m[5] - .086*m[9], m[13] - .044*m[5] + .195*m[9]);
+          // Check strike height through the active frames from sim.c.
+          // Only the support leg plants, and a dash has a flight phase.
+          // Both soles settle on frame four and hold through compression.
+          if (an.name === 'knee' && k===1) {
+            if (tick>=9 && tick<=13) {
+              const knee = joint('LowerLegR');
+              if (knee[13]<.88 || knee[14]<.39) badStrikes.add(an.name);
+            }
+            gap = Math.max(gap,-sole);
+            if (tick>0 && tick<26) continue;
+          }
+          if (an.name === 'land' && tick < 4) continue;
+          if (an.name === 'punch1' || an.name === 'punch2' || an.name === 'backfist') {
+            const last = an.name === 'punch1' ? 13 : an.name === 'backfist' ? 11 : 15;
+            const rate = an.name === 'backfist' ? .025 : .05;
+            const travel = rate*Math.min(tick,last);
+            if (sole < -.006) badStrikes.add(an.name);
+            const contact = (last+1)/2;
+            if (tick > (k ? contact : 0) && tick < (k ? last : contact)) continue;
+            points[k].push([m[12],m[14]+travel-(tick > (k ? contact : 0) ? rate*last : 0)]);
+            gap = Math.max(gap,Math.abs(sole));
+            continue;
+          }
+          if (an.name === 'launcher') {
+            if (k) {
+              if (tick>=12 && tick<=20 && (m[14]<.64 || sole<.72 || (tick>=18 && sole<1.11))) badStrikes.add(an.name);
+              continue;
+            }
+            if (tick>29 && tick<37) continue;
+            points[0].push([m[12],m[14]+(tick>29 ? 0 : Math.min(tick,19)/60)]);
+            gap = Math.max(gap,Math.abs(sole));
+            continue;
+          }
+          if (an.name === 'spin') {
+            // Dolly uses a separate running lariat. The other three
+            // turn on the front toe while the rear shoe clears the road.
+            if (tick < 9 || tick > 33) continue;
+            if (k) {
+              if (tick >= 13 && tick <= 25 && sole < .12) badStrikes.add(an.name);
+              continue;
+            }
+            points[0].push([m[12]-.044*m[4]+.195*m[8],m[14]-.044*m[6]+.195*m[10]]);
+            gap = Math.max(gap, Math.abs(sole));
+            continue;
+          }
+          if (an.name === 'jumpkick') {
+            if (tick >= 4 && k && (sole < .60 || m[14] < .74)) badStrikes.add(an.name);
+            continue;
+          }
+          if (an.name === 'stomp' || an.name === 'kick' || an.name === 'dashkick') {
+            const dash = an.name === 'dashkick', stomp = an.name === 'stomp';
+            if (k) {
+              const active = stomp ? tick >= 10 && tick <= 16 : dash ? tick >= 5 && tick <= 18 : tick >= 14 && tick <= 23;
+              if (active && (stomp ? sole < .10 || sole > .29 || m[14] < .50 : sole < .65 || m[14] < .80))
+                badStrikes.add(an.name);
+              continue;
+            }
+            if (dash) {
+              if (tick > 3 && tick < 19) continue;
+              // Compare the landing separately from the moving takeoff.
+              points[tick > 3 ? 1 : 0].push([m[12], m[14] + (tick > 3 ? 0 : .075*tick)]);
+              gap = Math.max(gap, Math.abs(sole));
+              continue;
+            }
+          }
+          gap = Math.max(gap, Math.abs(sole));
+          if (check === 1) {
+            points[k].push([m[12], m[14]]);
+          } else {
+            // Track the material point touching the street. Refer both
+            // pivots to the flat shoe origin so heel and toe agree even
+            // though they are 281 mm apart. m carries the rig scale.
+            const pivot = m[9] < 0 ? .195 : -.086;
+            const yaw = k ? -.072 : .072;
+            const scale = Math.hypot(m[0],m[1],m[2]);
+            const travel = phase*len*speed[name], sideways = an.name === 'sidestep';
+            points[k].push([m[12] - .044*m[4] + pivot*(m[8] - scale*Math.sin(yaw)) + (sideways ? travel : 0),
+              m[14] - .044*m[6] + pivot*(m[10] - scale*Math.cos(yaw)) + (sideways ? 0 : travel)]);
+          }
+        }
+        if (f % 8) continue;
+      }
       const skinM = joints.map((j, k) => mm(W(j), Array.from(ibm.subarray(k * 16, k * 16 + 16))));
       for (const p of prims) {
         const nv = p.P.length / 3, Q = new Float32Array(nv * 3);
@@ -120,8 +236,16 @@ for (const name of names.length ? names : ALL) {
         }
       }
     }
+    if (check) for (const foot of points) {
+      for (const [x,z] of foot) for (const [x0,z0] of foot)
+        drift = Math.max(drift, Math.hypot(x-x0, z-z0));
+    }
   }
-  const fail = hot.size > 0 || cross > 0;
+  const missing = speed[name] ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
+  if (badStrikes.size) console.log(name, "missed strike height or reach", [...badStrikes]);
+  const fail = badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
+  if (contacts.size) console.log(name, 'plant drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
+  if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;
   console.log(`${fail ? 'FAIL' : 'ok  '} ${name.padEnd(10)} worst stretch ${worst.r.toFixed(2)} (${worst.mat} ${worst.clip} t=${worst.t} at x=${worst.x} y=${worst.y}); cross-side vertices ${cross}${crossMats.size ? ' ' + JSON.stringify(Object.fromEntries(crossMats)) : ''}`);
   if (VERBOSE || fail) for (const [k, r] of [...hot].sort((a, b) => b[1] - a[1]).slice(0, 8)) console.log(`       ${k}: ${r.toFixed(2)}`);

@@ -286,6 +286,8 @@ export function battle(OUT, write = true) {
   const o = [`# battle: written by tools/make-levels.mjs (tools/battle-map.mjs), do not edit`, `half ${B.half}`, `top 4.1`, `storey 3.6`,
     'csg battle_grass.cwcsg leaf', 'csg battle_dirt.cwcsg floor', 'csg battle_gravel.cwcsg clad', 'csg battle_rings.cwcsg trim',
     'csg battle_ruins.cwcsg wall', 'csg battle_cover.cwcsg accent', 'csg battle_edge.cwcsg pillar'];
+  // Local frames for the visible details around the openings in the baked shells.
+  for (const r of csg.ruins) o.push(`ruin ${[r.x,r.y,r.z,r.yaw,r.w,r.d,r.h].map(v => f(v)).join(" ")} ${r.seed}`);
   // posts: index, name, centre on the ground, ring radius, home side (-1: neutral)
   // (the game reads them for the Battle mode; the arenas have none)
   P.forEach((p, i) => o.push(`post ${i} ${p.name} ${f(p.x)} ${f(ground(p.x, p.z))} ${f(p.z)} ${B.ring} ${p.home}`));

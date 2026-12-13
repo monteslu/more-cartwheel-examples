@@ -54,16 +54,20 @@ function asphalt({ base = [0.2, 0.2, 0.21], wet = 0, seed = 1, stripe = false })
     o.h = grain * 0.3 + peb * 0.5 + g * 0.25 - crack * 1.1 - patch * 0.1;
     o.ro = clamp(0.88 - peb * 0.15 + stain * 0.08 - patch * 0.05, 0.4, 1);
     o.ao = 1 - crack * 0.6;
-    if (wet > 0) { // damp sheen only: the puddles are separate meshes now (tools/make-world.mjs), so they never repeat
-      const pud = 0;
-      mulc(o, 1 - pud * 0.5); o.ro = lerp(o.ro, 0.06, pud); o.h = lerp(o.h, 0.15, pud);
-      o.ro = lerp(o.ro, 0.55, (1 - pud) * wet * 0.3);
-    }
+    // A thin film fills the aggregate first. Keep the large pools in the
+    // separate puddle meshes so they don't repeat with the asphalt tile.
+    const film = smooth(.26, .68, g*.5 + .5*fbm(u,v,7,4,seed+46) + .08*grain2);
+    const water = clamp(wet * (.54 + .94*film) - .21*peb, 0, 1);
+    mulc(o, 1 - .46*water);
+    o.b *= 1 + .12*water;
+    o.ro = lerp(o.ro, .13 + .06*grain2, water);
+    o.h = lerp(o.h, .23 + .18*g - .32*crack, water*.92);
     if (stripe) { // a faded painted line across the tile
       const d = Math.abs(v - 0.5);
       const wear = smooth(0.35, 0.65, fbm(u, v, 10, 3, seed + 61));
-      const s = (1 - smooth(0.012, 0.02, d)) * (0.35 + 0.65 * wear);
-      mixc(o, [0.75, 0.7, 0.45], s * 0.9); o.ro = lerp(o.ro, 0.55, s);
+      const chip = smooth(.22,.52, .48*wear+.27*grain2+.25*grain-.6*crack);
+      const s = (1 - smooth(.010,.015,d + .005*(grain2-.5))) * chip * (.33 + .56*wear);
+      mixc(o, [0.75, 0.7, 0.45], s * 0.9); o.ro = lerp(o.ro, .58 - .28*water, s);
     }
   };
 }
@@ -225,6 +229,18 @@ function facade({ wall, cells: nc = 4, seed = 9, lit = 0.5, lamps = [[1, 0.78, 0
     // reflection of the street on dark glass: a soft diagonal sheen
     mixc(o, [0.2, 0.25, 0.32], smooth(0.2, 0.0, Math.abs(gx - gy * 0.8 - 0.2)) * 0.25);
     if (bars) { const b = Math.abs(((gx * 4) % 1) - 0.5) < 0.07; if (b) { setc(o, [0.1, 0.1, 0.1], 1); o.h = 0.6; o.ro = 0.7; return; } }
+    if (blinds) {
+      // Reflected roofline and a few amber windows on the opposite block.
+      const col = Math.floor(gx*5), skyline = .19+.41*hash2(col,ci,seed+14);
+      const sky = smooth(skyline+.012,skyline-.012,gy);
+      const glint = (gx*12)%1 < .42 && (gy*9)%1 < .43 &&
+        hash2(Math.floor(gx*12),Math.floor(gy*9),ci+13*cj) < .19;
+      mixc(o, [.22,.34,.43], sky*.55);
+      if (!isLit) {
+        const warm = glint ? (1-sky)*.23 : 0;
+        o.er = .058*sky + warm; o.eg = .13*sky + .62*warm; o.eb = .19*sky + .29*warm;
+      }
+    }
     if (isLit) {
       const lc = lamps[Math.floor(hash2(ci, cj, seed + 4) * lamps.length) % lamps.length];
       const room = 0.4 + 0.35 * hash2(ci, cj, seed + 5);
@@ -234,7 +250,12 @@ function facade({ wall, cells: nc = 4, seed = 9, lit = 0.5, lamps = [[1, 0.78, 0
       const shape = gy > 0.75 && Math.abs(gx - (0.3 + 0.4 * hash2(ci, cj, seed + 8))) < 0.18 ? 0.35 : 1;
       k *= curtain * shape;
       if (blinds) {
-        const drop = hash2(ci, cj, seed + 17);
+        // A pendant and its pool of light behind the blind.
+        const dx = gx - (.29+.4*hash2(ci,cj,seed+12)), dy = gy-.29;
+        k *= .68 + .83*Math.exp(-10*dx*dx-5*dy*dy);
+        if (dy<0 && (Math.abs(dx)<.007 || (dy>-.09 && Math.abs(dx)<.108+.68*dy))) k *= .13;
+        if (Math.abs(dx)<.088 && dy>=0 && dy<.018) k = 1;
+        const drop = hash2(ci, cj, seed + 17)*.78;
         if (gy < drop * .84) k *= (gy * 18) % 1 < .68 ? .21 : .76;
         // Narrow cords and the bottom rail silhouette against each room.
         if (gy < drop * .84 && (Math.abs(gx - .19) < .012 || Math.abs(gx - .81) < .012)) k *= .22;
@@ -647,7 +668,7 @@ function bloodShape(k, u, v) { // u, v in -1..1; returns [coverage 0..1, darknes
 // ── the set ─────────────────────────────────────────────────────────────
 const jobs = {
   // street grounds, one per stage
-  ground_alley: () => [bake(1024, asphalt({ base: [0.26, 0.255, 0.26], seed: 1, wet: 0.62, stripe: true })), 2.2],
+  ground_alley: () => [bake(1024, asphalt({ base: [0.26, 0.255, 0.26], seed: 1, wet: 0.81, stripe: true })), 2.2],
   ground_docks: () => [bake(1024, asphalt({ base: [0.22, 0.24, 0.26], seed: 21, wet: 1.0 })), 2.0],
   ground_arcade: () => [bake(1024, tiles({ a: [0.1, 0.1, 0.13], b: [0.14, 0.12, 0.19], n: 4, seed: 31 })), 1.6],
   ground_roof: () => [bake(1024, plate({ color: [0.34, 0.33, 0.33], seed: 41, rust: 0.16, diamonds: 10, panels: 2 })), 1.8],

@@ -59,6 +59,7 @@ static const cw_ragdoll_part PARTS[] = {
 enum { M_NONE, M_LIMP, M_GETUP, M_STILL, M_SINK };
 typedef struct rstate {
   bool bound;
+  float step_x, step_z, landing, side; /* origin and lead foot placement for the current attack */
   cw_pose pose, still;   /* the rig's skeleton; a dead body's last pose */
   cw_ragdoll *rd;
   int mode, t, ent;      /* ent: index (MAXP + e) of the entity it shows, -1 for a sinking corpse */
@@ -144,6 +145,102 @@ static bool bind(int rid) {
   if (!o || !cw_pose_bind(&s->pose, o)) return false;
   return s->bound = true;
 }
+/* A quick change of lead. Spot the new direction before the pelvis
+ * comes around, gather the shoes under the body and clear the street
+ * during the crossing. The regular stride takes the landing. */
+static void turn_step(int rid, const ent *e) {
+  if (g_freeze || !bind(rid)) return;
+  cw_pose *p = &RS[rid].pose;
+  cw_pose_capture(p);
+  float left = fabsf(e->turn_yaw);
+  float swing = cw_sin(cw_clampf(left,0,3.14159f));
+  float lead = -cw_clampf(e->turn_yaw,-1,1) * (.38f+.62f*swing);
+  int chest = cw_pose_find(p,"Chest"), head = cw_pose_find(p,"Head");
+  if (chest >= 0) p->rot[chest] = t3_quat_multiply(cw_quat_axis_angle_det((t3_vec3){0,1,0},.32f*lead),p->rot[chest]);
+  if (head >= 0) p->rot[head] = t3_quat_multiply(cw_quat_axis_angle_det((t3_vec3){0,1,0},.51f*lead),p->rot[head]);
+  int hips = cw_pose_find(p,"Hips");
+  /* Load and catch on bent knees. The hips rise through the brief
+   * flight phase, with the feet gathered at the top of the turn. */
+  float settle = e->settle ? cw_sin((8-e->settle)*.39269908f) : 0;
+  float rise = swing*(.21f*swing-.183f) - .056f*settle;
+  if (hips >= 0) p->pos[hips].y += rise;
+  cw_pose_update_model(p);
+  for (int i = 0; i < 2; i++) {
+    int foot = cw_pose_find(p,i ? "FootR" : "FootL");
+    if (foot < 0 || p->parent[foot] < 0) continue;
+    int knee = p->parent[foot], thigh = p->parent[knee];
+    if (thigh < 0) continue;
+    t3_vec3 target = cw_pose_model_position(p,foot);
+    target.z *= 1-.61f*swing;
+    target.y -= rise;
+    target.y += (i == (e->face > 0) ? .092f : .041f)*swing;
+    cw_ik2_opts opt = CW_IK2_OPTS_DEFAULT;
+    opt.use_end_rotation = true;
+    opt.end_rotation = cw_pose_model_rotation(p,foot);
+    /* Blending bent leg rotations can carry a shoe through the floor.
+     * Use the same two sole probes as the contact shadows. */
+    float heel = t3_vec3_apply_quat((t3_vec3){0,-.044f,-.086f},opt.end_rotation).y;
+    float toe = t3_vec3_apply_quat((t3_vec3){0,-.044f,.195f},opt.end_rotation).y;
+    target.y = fmaxf(target.y, -char_scale(e->def)*fminf(heel,toe));
+    cw_ik_two_bone(p,thigh,knee,foot,target,&opt);
+  }
+  cw_pose_flush(p);
+}
+
+/* The authored steps assume an unobstructed lunge. Subtract the actual
+ * displacement and bring the swinging foot to the projected end of the
+ * shortened stride. Keep its authored height and sole angle throughout. */
+static void fit_step(int rid, const ent *e) {
+  extern ent *g_pose_e;
+  bool launch = e->atk == A_LAUNCH;
+  if (!launch && e->atk != A_PUNCH1 && e->atk != A_PUNCH2 && e->atk != A_BACK) return;
+  if (e == g_pose_e || !e->anim.id) return;
+  rstate *s = &RS[rid];
+  int t = e->t;
+  /* The animation clock keeps advancing while hit stop holds the simulation. */
+  float time = (float)t / TPS;
+  if (fabsf((float)cw_anim_player_position(e->anim) - time) > 0.5f / TPS)
+    cw_anim_player_seek(e->anim, time, true);
+  if (!t) { s->step_x = e->x; s->step_z = e->z; }
+  const atk_data *a = &ATK[e->atk];
+  int last = a->a1 - 1, contact = a->a1 / 2;
+  float rate = a->lunge * 5 / TPS, length = rate * last, past = rate * (t < last ? t : last);
+  float moved = e->face * (e->x - s->step_x), lateral = -e->face * (e->z - s->step_z);
+  float room = view_halfw(e->z, 1) - 0.6f - e->face * (e->x - W.cam_x);
+  float end = moved + cw_clampf(room, 0, length - past);
+  if (t <= contact) { s->landing = end; s->side = lateral; }
+  cw_pose *p = &s->pose;
+  bool captured = false;
+  for (int k = 0; k < (launch ? 1 : 2); k++) {
+    /* Match the swing windows in make-characters.mjs. */
+    int start = launch ? 29 : k ? contact : 0;
+    int finish = launch ? 37 : k ? last : contact;
+    float u = cw_clampf((float)(t - start) / (finish - start), 0, 1);
+    u *= u * (3 - 2 * u);
+    bool lead = !k && !launch;
+    float dx = (lead ? s->side : lateral) * u - lateral;
+    float dz = past - moved + ((lead ? s->landing : end) - length) * u;
+    if (dx * dx + dz * dz < 1e-8f) continue;
+    if (!captured) {
+      if (!bind(rid)) return;
+      cw_pose_capture(p);
+      captured = true;
+    }
+    int foot = cw_pose_find(p, k ? "FootR" : "FootL");
+    if (foot < 0 || p->parent[foot] < 0) continue;
+    int knee = p->parent[foot], thigh = p->parent[knee];
+    if (thigh < 0) continue;
+    cw_ik2_opts opt = CW_IK2_OPTS_DEFAULT;
+    opt.use_end_rotation = true;
+    opt.end_rotation = cw_pose_model_rotation(p, foot);
+    t3_vec3 goal = cw_pose_model_position(p, foot);
+    goal.x += dx;
+    goal.z += dz;
+    cw_ik_two_bone(p, thigh, knee, foot, goal, &opt);
+  }
+  if (captured) cw_pose_flush(p);
+}
+
 static void end_ragdoll(rstate *s) {
   if (s->rd) { cw_ragdoll_destroy(s->rd); s->rd = NULL; live--; }
   /* (every clip that follows a fall keys all the part bones: get-ups, the jump in, idle: nothing to reset) */
@@ -235,6 +332,8 @@ void rag_tick(void) {
     int rid = rig_id_of(e);
     if (rid < 0) continue;
     rstate *s = &RS[rid];
+    if (e->player && e->st == S_ATK) fit_step(rid, e);
+    else if (e->player && (e->turn_yaw || e->settle) && (e->st == S_WALK || e->st == S_IDLE)) turn_step(rid,e);
     bool down = e->st == S_FALL || e->st == S_THROWN || e->st == S_DOWN || e->st == S_DEAD;
     bool fell = (e->st == S_FALL || e->st == S_THROWN) && !(prev == S_FALL || prev == S_THROWN);
     if (fell && !(s->mode == M_LIMP && prev == S_THROWN && e->st == S_FALL)) start(i, e, rid); /* a thrown body that lands stays the same ragdoll */

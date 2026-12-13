@@ -56,7 +56,7 @@ function asphalt({ base = [0.2, 0.2, 0.21], wet = 0, seed = 1, stripe = false })
     if (wet > 0) {
       const pud = smooth(0.58, 0.66, fbm(u, v, 3, 4, seed + 51)) * wet;
       mulc(o, 1 - pud * 0.5); o.ro = lerp(o.ro, 0.06, pud); o.h = lerp(o.h, 0.15, pud);
-      o.ro = lerp(o.ro, 0.55, (1 - pud) * wet * 0.3);
+      o.ro = lerp(o.ro, stripe ? 0.39 : 0.55, (1 - pud) * wet * (stripe ? 0.79 : 0.3));
     }
     if (stripe) { // a faded painted line across the tile
       const d = Math.abs(v - 0.5);
@@ -400,6 +400,32 @@ function skinTex({ seed = 14 }) {
     o.h = -pore + 0.2 * g + 0.15 * (fz - 0.5); o.ro = clamp(0.58 + 0.15 * pore + 0.15 * (g - 0.5), 0.3, 0.9); o.ao = 1 - pore * 0.25;
   };
 }
+// The neck and bare chest use the lower half of the body map. The
+// other islands sample plain skin. One material keeps the same draw.
+function fighterSkin() {
+  const pore = skinTex({seed:15});
+  const G = (d,w) => Math.exp(-(d*d)/(w*w));
+  return (u,v,o) => {
+    pore(u, (2*v)%1, o);
+    if (v < .5) return;
+    const y = (v-.76)/1.22;
+    const a = Math.abs(Math.atan2(Math.sin(2*Math.PI*(u-.25)),Math.cos(2*Math.PI*(u-.25))));
+    const front = smooth(1.75,.3,a);
+    const underJaw = smooth(-.043,.083,y) * (.54+.46*front);
+    const tendon = a - (.32 + 1.05*smooth(-.025,.112,y));
+    const neck = G(y-.032,.064);
+    const notch = G(a,.24)*G(y+.058,.023);
+    const clavicle = G(a-.56,.52)*G(y+.059+.032*a,.012);
+    const pec = G(a-.49,.39)*G(y+.202,.018);
+    const shade = (.42*underJaw + .12*neck*G(tendon+.27,.17) +
+      .16*notch + .09*clavicle + .13*pec) * smooth(.995,.96,v);
+    o.r *= 1-shade*.90;
+    o.g *= 1-shade;
+    o.b *= 1-shade*.94;
+    o.ao *= 1-shade;
+    o.h += neck*(.44*G(tendon,.18)-.21*G(tendon+.27,.17))-.28*notch;
+  };
+}
 function hairTex({ seed = 15 }) {
   return (u, v, o) => {
     const s = fbm(u * 40, v * 1.2, 40, 4, seed), s2 = hash2(Math.floor(u * 256), 0, seed);
@@ -502,14 +528,28 @@ export function faceSkin(spec) {
     if (spec.role && !spec.role.startsWith('crowd')) {
       // Paint into the orbital hollow, the lower plane of the cheek and
       // the jaw hinge. Coordinates here follow the sculpt's face mapping.
-      const socket = near(L.eyeX, .004, .024, .012);
+      const socket = near(L.eyeX, .006, .024, .012);
+      // Asymmetric lid shadow and warm reflected colour below the eye.
+      const lid = near(L.eyeX, .006 + .09*(ax-L.eyeX), .018, .005);
+      const nose = near(.008, -.047 * L.noseK, .006, .0028);
+      const fold = near(.02 + .45*(-y-.05), -.055, .004, .013);
+      const lipShade = near(0, L.mouthY-.014, .016, .004);
+      mulc(o, 1 - .33*lid - .37*nose - .11*fold - .19*lipShade);
+      const high = near(.042, -.022, .017, .012) + .75*near(.002, -.025, .006, .019);
+      mulc(o, 1 + .087*high);
+      if (spec.role === 'mara' || spec.role === 'bolt') {
+        const fleck = hash2(Math.floor(u*W*.52), Math.floor(v*H*.52), seed+34);
+        mulc(o, 1 - .25*smooth(.91,.99,fleck)*near(.029,-.025,.035,.011));
+      }
       const hollow = near(.055, -.048 + .45 * (ax - .05), .024, .019);
-      mulc(o, 1 - .27 * socket - .13 * hollow - .09 * near(.011, -.037, .011, .007));
+      mulc(o, 1 - .18 * socket - .14 * hollow - .09 * near(.011, -.037, .011, .007));
       if (spec.stubble) {
         const edge = -.071 + .036 * smooth(.024, .078, ax);
-        const cut = smooth(edge + .006, edge - .004, y) * smooth(1.85, 1.15, aphi);
+        const tip = edge + .0035 * (fine - .5);
+        const fade = spec.role === 'grit' ? .029 : .013;
+        const cut = smooth(tip + fade, tip - .009, y) * smooth(1.85, 1.15, aphi);
         const moustache = near(.017, -.052 - ax * .17, .014, .005);
-        const t = spec.role === 'grit' ? .89 : .29;
+        const t = spec.role === 'grit' ? .84 : .23;
         mixc(o, [.13, .09, .077], Math.max(cut, moustache) * t * (.72 + .48 * fine));
       }
     }
@@ -525,7 +565,8 @@ export function faceSkin(spec) {
     if (lipm > 0) {
       const edge = M.up > M.lo ? 1 - Math.min(1, M.su) : 1 - Math.min(1, M.sl);
       const lc = lipCol.map((c, i) => c * (0.85 + 0.15 * (1 - edge)) * (1 - 0.12 * edge * edge));
-      mixc(o, lc, lipm * 0.9);
+      mixc(o, lc, lipm * .83);
+      mulc(o, 1 - .43 * G(y-M.yl,.0012) * M.q * smooth(.2,.6,front));
       o.ro = lerp(o.ro, 0.36, lipm); o.h += lipm * (0.12 * Math.pow(Math.abs(Math.sin(x * 2600 + 2 * fine)), 3) - 0.06);
     }
     // brows: a dense underlay along the brow so skin never shows between the strands
@@ -539,13 +580,17 @@ export function faceSkin(spec) {
     if (spec.hair && spec.hairline) {
       let hl;
       if (spec.hairline === 'mohawk') { const line = (spec.role === 'vex' ? 0.046 : 0.062) - (spec.role === 'vex' ? 0.065 : 0.07) * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); const scalp = smooth(line - 0.002, line + 0.006, y); const d = hash2(Math.floor(u * W * 0.5), Math.floor(v * H * 0.5), 9) > 0.5 ? 1 : 0.4; hl = scalp * (spec.role === 'vex' ? 0.7 + 0.28*d : 0.45 + 0.4*d); }
-      else { const line = 0.066 - 0.012 * G(P.phi / 0.5, 1) * 0 + 0.004 * Math.cos(P.phi * 2) - 0.07 * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); hl = smooth(line - 0.003, line + 0.006, y) * (1 - smooth(1.3, 1.48, aphi) * G(y + 0.015, 0.03)); }
+      else { const line = 0.063 - 0.012 * G(P.phi / 0.42, 1) + 0.004 * Math.cos(P.phi * 2) - 0.07 * smooth(1.0, 1.55, aphi) - 0.02 * smooth(1.9, 2.8, aphi); hl = smooth(line - 0.003, line + 0.006, y) * (1 - smooth(1.3, 1.48, aphi) * G(y + 0.015, 0.03)); }
       const strand = 0.55 + 0.45 * fbm(u * 3, v * 0.2, 60, 3, seed + 30);
       if (hl > 0) { mixc(o, spec.hair.map((c) => c * strand), hl * (spec.hairline === 'mohawk' ? 0.85 : 0.95)); o.ro = lerp(o.ro, 0.6, hl); o.h += hl * 0.2 * strand; }
     }
     // stubble: dots of hair over the beard zone (and the scalp on a shaved head)
     if (spec.stubble) {
       const d = hash2(Math.floor(u * W * 0.5), Math.floor(v * H * 0.5), 3), s = d > 0.55 ? 1 : 0, lipClear = 1 - smooth(0.0, 0.3, lipm);
+      if (spec.role === 'grit' && front > .3) {
+        const chin = smooth(.074,.056,ax) * smooth(-.078+.021*ax/.065,-.102+.021*ax/.065,y);
+        mixc(o,[.065,.044,.036],chin*lipClear*(.66+.2*s));
+      }
       const k = beard * lipClear * (spec.stubble === true ? 1 : spec.stubble);
       mixc(o, [0.06, 0.045, 0.035], (0.18 + 0.4 * s) * k); o.h += 0.25 * s * k; o.ro = lerp(o.ro, 0.62, k * 0.5);
     }
@@ -554,7 +599,7 @@ export function faceSkin(spec) {
       const fh = Math.pow(Math.abs(Math.sin((y - 0.034) * 360 + 0.4 * Math.sin(x * 60))), 10) * smooth(0.032, 0.042, y) * smooth(0.08, 0.065, y) * smooth(0.06, 0.03, ax);
       const crow = Math.pow(Math.abs(Math.sin(Math.atan2(y - 0.001, ax - L.eyeX - 0.02) * 7)), 16) * near(L.eyeX + 0.03, 0.001, 0.014, 0.014);
       const under = Math.pow(Math.abs(Math.sin((y + 0.014) * 900)), 12) * near(L.eyeX, -0.015, 0.016, 0.006);
-      const k = (fh * fm + crow + 0.6 * under) * age; mulc(o, 1 - 0.12 * k); o.h -= 0.9 * k;
+      const k = (.34 * fh * fm + .44 * crow + 0.3 * under) * age; mulc(o, 1 - 0.12 * k); o.h -= 0.9 * k;
     }
     if (spec.scar) { const sx = x - 0.034, d = Math.abs(sx * 0.92 + (y - 0.0) * 0.4); if (d < 0.0016 && y > -0.035 && y < 0.04 && front > 0.2) { const k = smooth(0.0016, 0.0004, d); mixc(o, [skin[0] * 1.1, skin[1] * 0.64, skin[2] * 0.62], 0.75 * k); o.h += 0.8 * k; o.ro = 0.36; } }
     if (spec.war && ax > .016 && ax < .076 && front > .08) {
@@ -630,6 +675,32 @@ const burst = (u, v, o) => {
 // Oil-dark stone carrying the club's old enamel sun. The emblem is baked
 // through the joints and scuffs, so a low camera never sees a floating decal.
 const roofSlabs = slabs({ base: [0.39, 0.42, 0.46], n: 14, seed: 61, vary: 1 });
+// Brass and cinnabar blossom in the slate. Use the same wear field across
+// both inlays and the surrounding stone, including gaps between slabs.
+const slate = slabs({base:[.34,.38,.43],n:16,seed:82,vary:1});
+function blossomCourt(u,v,o) {
+  slate(u,v,o);
+  const x=(u-.5)*11.2, z=(v-.5)*11.2, r=Math.hypot(x,z), a=Math.atan2(z,x);
+  const rain = smooth(.34,.74,fbm(u,v,7,5,169));
+  mulc(o,1-.25*rain);
+  o.ro = clamp(o.ro-.36*rain,.28,1);
+  if (r>3.42) return;
+  const wear = fbm(u,v,81,3,711);
+  const axis = (a+Math.PI*2.5)%(Math.PI*.4)-Math.PI*.2;
+  const X = r*Math.cos(axis), Y = r*Math.sin(axis);
+  const petal=Math.hypot((X-.98)/.85, Y/.51)+.17*smooth(.12,0,Math.abs(Y))*smooth(1.37,1.8,X);
+  const stamens = r>.28 && r<.86 && Math.abs(Math.sin(a*15))<.24;
+  const braid = Math.abs(r-2.37-.08*Math.sin(a*25))<.023 || Math.abs(r-2.37+.08*Math.sin(a*25))<.023;
+  const gold = Math.abs(petal-1)<.04 || stamens || r<.21 || Math.abs(r-.285)<.016 ||
+    Math.abs(r-2.17)<.034 || Math.abs(r-2.55)<.04 || braid ||
+    (Math.abs(Math.sin(a*20))<.17 && r>2.69 && r<2.93+.46*Math.cos(a*5));
+  if (!gold && petal>=1) return;
+  const coverage = smooth(.2,.74,wear)*o.ao*o.ao;
+  mixc(o,gold?[.96,.72,.34]:[.64,.18,.095],coverage*(gold?.95:.73));
+  o.ro = lerp(o.ro,.37,coverage);
+  o.h -= coverage*.11;
+}
+
 function roofCourt(u, v, o) {
   roofSlabs(u, v, o);
   const x = (u - 0.5) * 10.8, z = (v - 0.5) * 10.8;
@@ -685,7 +756,7 @@ const jobs = {
   facade_office: () => [bake(1024, facade({ wall: plate({ color: [0.32, 0.34, 0.37], seed: 65, rust: 0.05, diamonds: 2, panels: 4 }), seed: 65, lit: 0.5, glass: [0.05, 0.07, 0.1], frame: [0.2, 0.21, 0.23], win: [0.06, 0.08, 0.94, 0.92], lamps: [[0.85, 0.92, 1], [1, 0.9, 0.7], [0.8, 0.9, 1]] })), 2.2],
   facade_tower: () => [bake(1024, facade({ wall: plaster({ base: [0.55, 0.52, 0.48], seed: 66 }), seed: 66, lit: 0.38, win: [0.25, 0.12, 0.75, 0.88] })), 2.4],
   // neon alley
-  ground_wet: () => [bake(1024, asphalt({ base: [0.2, 0.2, 0.22], seed: 71, wet: 1.0 })), 2.0],
+  ground_wet: () => [bake(1024, asphalt({ base: [0.2, 0.2, 0.22], seed: 71, wet: 1.0, stripe: true })), 2.0],
   wall_brick: () => [bake(512, brick({ seed: 72 })), 2.6],
   wall_brick_dark: () => [bake(512, brick({ cols: [[0.34, 0.2, 0.2], [0.3, 0.18, 0.18], [0.26, 0.17, 0.2]], mortar: [0.3, 0.3, 0.3], seed: 73, soot: 0.6 })), 2.6],
   facade_alley: () => [bake(1024, facade({ wall: brick({ seed: 74, rows: 24, nx: 8, soot: 0.55 }), seed: 74, lit: 0.4, bars: true })), 2.4],
@@ -696,6 +767,7 @@ const jobs = {
   wood: () => [bake(512, planks({ color: [0.45, 0.3, 0.17], n: 6, seed: 78 })), 2.2],
   // dojo courtyard
   deck: () => [bake(1024, planks({ color: [0.5, 0.36, 0.22], n: 8, seed: 81, knots: true })), 2.0],
+  blossom_court: () => [bake(1024, blossomCourt), 1.7],
   stone: () => [bake(1024, slabs({ base: [0.56, 0.54, 0.5], n: 3, seed: 82, tint: [1, 1, 0.97] })), 1.8],
   plaster_white: () => [bake(512, plaster({ base: [0.86, 0.83, 0.76], seed: 83, stain: 0.25 })), 2.0],
   roof_tiles: () => [bake(512, roofTiles({ seed: 84 })), 2.2],
@@ -710,6 +782,7 @@ const jobs = {
   fab_gi: () => [bake(512, giCloth({ seed: 17 })), 1.8],
   fab_denim: () => [bake(256, denim({ seed: 13 })), 1.6],
   fab_leather: () => [bake(256, leather({ seed: 14 })), 1.4],
+  fighter_skin: () => [bake(256, fighterSkin(), 512), 0.5],
   fab_skin: () => [bake(256, skinTex({ seed: 15 })), 0.5],
   fab_hair: () => [bake(256, hairTex({ seed: 16 })), 1.6],
   hair_card: () => [hairCard(31), 1.2],

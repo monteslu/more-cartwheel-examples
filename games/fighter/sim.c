@@ -123,9 +123,12 @@ int ft_roster_load(ft_roster *r, const char *text, const char **err) {
     char *p = line;
     while (*p == ' ') p++;
     if (!*p || *p == '#' || *p == '\r') continue;
-    char *tok[24];
+    char *tok[32];
     int nt = 0;
-    for (char *t = strtok(p, " \t\r"); t && nt < 24; t = strtok(NULL, " \t\r")) tok[nt++] = t;
+    for (char *t = strtok(p, " \t\r"); t; t = strtok(NULL, " \t\r")) {
+      if (nt == (int)(sizeof tok / sizeof *tok)) FAIL("moves line %d: too many fields", ln);
+      tok[nt++] = t;
+    }
     if (nt < 2) FAIL("moves line %d: too short", ln);
     if (!strcmp(tok[0], "fighter")) {
       if (r->n >= FT_MAX_ROSTER) FAIL("moves line %d: more than %d fighters", ln, FT_MAX_ROSTER);
@@ -168,6 +171,9 @@ int ft_roster_load(ft_roster *r, const char *text, const char **err) {
       ft_move *m = &d->mv[s];
       if (!m->su || (!m->ac) ) FAIL("fighter %s move %s: needs su and ac", d->id, FT_MOVE_ID[s]);
       if (!m->hits) m->hits = 1;
+      if (m->kd > FT_KD_FINAL || (m->kd == FT_KD_FINAL &&
+          (m->hits < 2 || !m->rehit || (m->hits - 1) * m->rehit >= m->ac || (m->flags & (FM_PROJ | FM_THROW)))))
+        FAIL("fighter %s move %s: invalid knockdown mode", d->id, FT_MOVE_ID[s]);
       if (m->mv && !m->mvto) FAIL("fighter %s move %s: mv without mvto", d->id, FT_MOVE_ID[s]);
       if (!m->name[0]) snprintf(m->name, sizeof m->name, "%s", DEFAULT_NAME[s]);
     }
@@ -286,6 +292,14 @@ static bool double_tap(const ft_fighter *f, bool forward, int window) {
     a++;
   }
   return false;
+}
+
+/* Dash speeds in moves.txt are peak mm/tick. Sum the eased velocity
+ * in eighths before rounding so the full step covers exactly 9 * speed.
+ * The animation samples the same curve for push-off and foot contact. */
+int ft_dash_distance(int speed, int tick) {
+  static const uint8_t travel[FT_DASH_TRAVEL+1] = { 0,3,8,15,23,31,39,47,55,62,67,70,72 };
+  return speed * travel[tick < 0 ? 0 : tick > FT_DASH_TRAVEL ? FT_DASH_TRAVEL : tick] / 8;
 }
 
 static void set_state(ft_fighter *f, int s) { f->state = (uint8_t)s; f->t = 0; }
@@ -479,8 +493,8 @@ static void control(ft_game *g, int i) {
     bool drift = walking && dir != 6 && dir != 4 && side == (f->state == S_WALKF ? 1 : -1);
     f->drift_t = drift ? (uint8_t)(f->drift_t < 250 ? f->drift_t + 1 : 250) : 0;
     if (drift && down && f->drift_t >= FT_DRIFT_CROUCH) drift = false; /* held down-forward long enough: a crouch */
-    if (double_tap(f, true, 14)) { set_state(f, S_DASHF); cw_cmd_consume(&f->cb); emit(g, EV_DUST, i, 2, f->x, 0); break; }
-    if (double_tap(f, false, 14)) { set_state(f, S_DASHB); f->invuln = 5; cw_cmd_consume(&f->cb); emit(g, EV_DUST, i, 2, f->x, 0); break; }
+    if (double_tap(f, true, 14)) { set_state(f, S_DASHF); f->vx = 0; cw_cmd_consume(&f->cb); emit(g, EV_DUST, i, 2, f->x, 0); break; }
+    if (double_tap(f, false, 14)) { set_state(f, S_DASHB); f->vx = 0; f->invuln = 5; cw_cmd_consume(&f->cb); emit(g, EV_DUST, i, 2, f->x, 0); break; }
     bool up = dir >= 7;
     if (drift && up && f->drift_t >= FT_DRIFT_JUMP) {
       /* held up long enough on the diagonal: the walk's side jump, taking off now (the drift frames were its prejump) */
@@ -599,14 +613,13 @@ static void control(ft_game *g, int i) {
     if (f->stun) f->stun--;
     if (!f->stun) { set_state(f, S_AIRHIT); f->vy = 70; f->vx = -fw * 25; }
     break;
-  case S_DASHF:
-    f->vx = f->t <= 12 ? fw * d->dash / 8 : 0;
-    if (f->t >= 18) set_state(f, S_IDLE);
+  case S_DASHF: case S_DASHB: {
+    bool forward = f->state == S_DASHF;
+    int speed = forward ? d->dash : d->dash_back;
+    f->vx = (forward ? fw : -fw) * (ft_dash_distance(speed, f->t) - ft_dash_distance(speed, f->t-1));
+    if (f->t >= (forward ? FT_DASH_F : FT_DASH_B)) set_state(f, S_IDLE);
     break;
-  case S_DASHB:
-    f->vx = f->t <= 12 ? -fw * d->dash_back / 8 : 0;
-    if (f->t >= 22) set_state(f, S_IDLE);
-    break;
+  }
   case S_LAND:
     if (f->t >= f->stun) set_state(f, S_IDLE);
     break;
@@ -714,6 +727,7 @@ static void resolve(ft_game *g, int a, int dfn, const ft_move *m, bool proj, int
     if (D->guard >= FT_GUARD_MAX) {
       D->guard = 0;
       set_state(D, S_HIT);
+      D->reaction = FT_GUARD_BREAK;
       D->stun = 34;
       D->crouch_block = 0;
       g->hitstop = 16;
@@ -745,16 +759,22 @@ static void resolve(ft_game *g, int a, int dfn, const ft_move *m, bool proj, int
   D->meter += m->mg / 2; if (D->meter > FT_METER_MAX) D->meter = FT_METER_MAX;
   g->hitstop = m->hstop;
   bool was_air = ft_airborne(D) && D->state != S_THROWN;
+  /* Some ground chains keep the opponent on their feet until the last
+   * beat. A late catch can also be the final hit if no repeat fits.
+   * Targets already in the air still use the normal juggle limit. */
+  bool finish = m->kd != FT_KD_FINAL || A->hit_count >= m->hits || A->t + m->rehit > m->su + m->ac;
+  bool knockdown = finish && (m->kd || m->launch);
   if (!(m->flags & FM_THROW)) {
-    if (m->launch || m->kd || was_air) {
+    if (knockdown || was_air) {
       bool juggle = was_air;
       if (juggle) D->juggle++;
       set_state(D, S_AIRHIT);
-      D->vy = m->launch ? m->launch : (juggle ? 70 : 60);
-      D->vx = A->facing * (m->launch ? 14 : 26);
+      D->vy = finish && m->launch ? m->launch : (juggle ? 70 : 60);
+      D->vx = A->facing * (finish && m->launch ? 14 : 26);
       D->y = D->y < 1 ? 1 : D->y;
     } else {
       set_state(D, S_HIT);
+      D->reaction = m->lv;
       int cut = D->combo_hits > FT_STUN_DECAY_FROM ? D->combo_hits - FT_STUN_DECAY_FROM : 0;
       D->stun = m->hs > cut ? (uint16_t)(m->hs - cut) : 1;
       D->crouch_block = 0;
@@ -763,10 +783,10 @@ static void resolve(ft_game *g, int a, int dfn, const ft_move *m, bool proj, int
     }
   }
   D->invuln = 0;
-  emit(g, EV_HIT, dfn, power + (m->kd || m->launch ? 3 : 0), hx, hy);
+  emit(g, EV_HIT, dfn, power + (knockdown ? 3 : 0), hx, hy);
   if (!proj) A->connected = 1;
   g->adv_valid = 0;
-  g->watch_adv = !proj && !(m->kd || m->launch || was_air); g->atk_free_tick = -1; g->def_free_tick = -1;
+  g->watch_adv = !proj && !(knockdown || was_air); g->atk_free_tick = -1; g->def_free_tick = -1;
   if (D->hp <= 0) { D->hp = 0; finish_ko(g, dfn); }
 }
 
@@ -798,7 +818,10 @@ static void detect_hits(ft_game *g) {
     if (!can_be_hit(g, d)) continue;
     if (m->flags & FM_THROW) {
       const ft_fighter *D = &g->f[d];
-      if (!(grounded_free(D) || D->state == S_DASHF || D->state == S_DASHB || D->state == S_LAND)) continue;
+      /* A simultaneous throw must reach the overlap and tech checks.
+       * Only admit another throw within the normal break window. */
+      bool counter = D->state == S_ATTACK && D->tech_age <= 7 && (DEF(g,d)->mv[D->mv].flags & FM_THROW);
+      if (!(counter || grounded_free(D) || D->state == S_DASHF || D->state == S_DASHB || D->state == S_LAND)) continue;
       if (D->state == S_BLOCK && D->stun > 0) { /* a blocking defender can still be thrown after blockstun only */ continue; }
       if (D->invuln) continue;
     }
@@ -823,11 +846,13 @@ static void detect_hits(ft_game *g) {
     const ft_move *m = &DEF(g, a)->mv[g->f[a].mv];
     if (m->flags & FM_THROW) {
       ft_fighter *D = &g->f[1 - a], *A = &g->f[a];
-      if (D->tech_age <= 7 || (g->f[1 - a].state == S_ATTACK && (DEF(g, 1 - a)->mv[D->mv].flags & FM_THROW))) {
+      if (D->tech_age <= 7) {
+        if (D->state == S_ATTACK) hits[1-a].yes = false; /* break the pair once */
         hits[a].yes = false;
         set_state(A, S_HIT); A->stun = 12; A->pvx = -A->facing * 50;
         set_state(D, S_HIT); D->stun = 12; D->pvx = -D->facing * 50;
-        D->tech_age = 200;
+        A->reaction = D->reaction = FT_THROW_ESCAPE;
+        A->tech_age = D->tech_age = 200;
         emit(g, EV_TECH, a, 0, (A->x + D->x) / 2, 1000);
         g->hitstop = 8;
       }
@@ -966,7 +991,7 @@ void ft_step(ft_game *g, const ft_input in_[2]) {
   {
     ft_fighter *a = &g->f[0], *b = &g->f[1];
     bool ga = a->y <= 0 && a->state != S_KD, gb = b->y <= 0 && b->state != S_KD;
-    int min = 560;
+    int min = FT_PUSH_GAP;
     if (ga && gb && iabs(a->x - b->x) < min) {
       int dx = (min - iabs(a->x - b->x));
       int s = a->x <= b->x ? 1 : -1; /* a is left of b */

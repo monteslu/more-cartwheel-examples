@@ -11,11 +11,9 @@
 
 #include "game.h"
 
-enum { C_HIPS, C_SPINE, C_CHEST, C_HEAD, C_UAL, C_LAL, C_UAR, C_LAR, C_FL, C_FR, CB };
-static const char *const CBONE[CB] = { "Hips", "Spine", "Chest", "Head", "UpperArmL", "LowerArmL", "UpperArmR", "LowerArmR", "Middle1L", "Middle1R" };
-/* the other knuckles curl with the middle finger */
-static const char *const CFING[2][3] = { { "Index1L", "Ring1L", "Pinky1L" }, { "Index1R", "Ring1R", "Pinky1R" } };
-
+enum { C_HIPS, C_SPINE, C_CHEST, C_HEAD, C_UAL, C_LAL, C_UAR, C_LAR, CB };
+static const char *const CBONE[CB] = { "Hips", "Spine", "Chest", "Head", "UpperArmL", "LowerArmL", "UpperArmR", "LowerArmR" };
+static const char *const LEG[2][3] = { { "UpperLegL", "LowerLegL", "FootL" }, { "UpperLegR", "LowerLegR", "FootR" } };
 /* where people stand per stage: x, z, floor height, model */
 typedef struct spot { float x, z, y; int model; } spot;
 static const spot SPOTS[3][10] = {
@@ -24,8 +22,8 @@ static const spot SPOTS[3][10] = {
     { 4.55f, -5.4f, 0, 0 }, { 6.7f, -6.2f, 0, 3 }, { -8.1f, -4.1f, 0, 2 }, { 7.85f, -4.5f, 0, 1 } },
   { { -8.6f, -4.1f, 0, 3 }, { -5.0f, -4.6f, 0, 5 }, { -1.3f, -6.9f, 0, 1 }, { 1.2f, -7.6f, 0, 0 }, { 0.2f, -9.5f, 0, 2 }, { 4.2f, -4.4f, 0, 4 },
     { 8.8f, -4.0f, 0, 2 }, { 11.2f, -4.6f, 0, 0 }, { -11.6f, -4.3f, 0, 4 }, { -2.4f, -10.8f, 0, 3 } },
-  { { -10.3f, -6.4f, 0.5f, 6 }, { -8.7f, -6.7f, 0.5f, 7 }, { -7.1f, -6.4f, 0.5f, 6 }, { -1.4f, -7.0f, 0.5f, 8 }, { 7.1f, -6.4f, 0.5f, 7 }, { 8.7f, -6.7f, 0.5f, 6 },
-    { 10.3f, -6.4f, 0.5f, 7 }, { 1.2f, -7.0f, 0.5f, 6 }, { -13.6f, -2.2f, 0, 7 }, { 13.8f, -2.6f, 0, 6 } },
+  { { -10.3f, -6.4f, 0.5f, 6 }, { -8.7f, -6.7f, 0.5f, 7 }, { -7.1f, -6.4f, 0.5f, 6 }, { -3.51f, -6.25f, 0.5f, 8 }, { 7.1f, -6.4f, 0.5f, 7 }, { 8.7f, -6.7f, 0.5f, 6 },
+    { 10.3f, -6.4f, 0.5f, 7 }, { 3.68f, -6.17f, 0.5f, 6 }, { -13.6f, -2.2f, 0, 7 }, { 13.8f, -2.6f, 0, 6 } },
 };
 
 static void euler(const float r[3], t3_quat *q) {
@@ -50,7 +48,11 @@ void crowd_add(crowd *c, int stage, cw_node parent, int i) {
     if (!m->g) return;
     bool ok = true;
     for (int b = 0; b < CB && ok; b++) ok = (m->b[b] = t3_object_get_by_name(m->g->scene, CBONE[b])) != NULL;
-    for (int h = 0; h < 2; h++) for (int k = 0; k < 3; k++) m->fing[h][k] = t3_object_get_by_name(m->g->scene, CFING[h][k]);
+    hand_bind(m->g->scene,m->fing);
+    for (int side = 0; side < 2; side++) for (int j = 0; j < 3; j++) {
+      m->leg[side][j] = t3_object_get_by_name(m->g->scene, LEG[side][j]);
+      if (!m->leg[side][j]) ok = false;
+    }
     if (!ok) { t3_release(m->g); m->g = NULL; return; }
     m->hips = m->b[C_HIPS]->position;
     char nm[16];
@@ -61,6 +63,9 @@ void crowd_add(crowd *c, int stage, cw_node parent, int i) {
     cw_node3d_set_object(m->node, m->g->scene);
     cw_node3d_set_position(m->node, (t3_vec3){ s->x, s->y, s->z });
     m->x = s->x; m->z = s->z;
+    /* Feet stay aimed at the middle of the stage, slightly staggered. */
+    m->facing = cw_atan2(-s->x,-s->z) + .12f * ((i % 5) - 2);
+    cw_node3d_set_quaternion(m->node, t3_quat_from_axis_angle((t3_vec3){0,1,0}, m->facing));
     m->phase = (float)((i * 53) % 97) * 0.065f;
     m->thr = 0.15f + 0.07f * (float)((i * 29) % 9);
     m->rate = 8.0f + 0.35f * (float)((i * 41) % 7); /* their own pumping and clapping tempo */
@@ -82,9 +87,45 @@ void crowd_free(crowd *c) {
   memset(c, 0, sizeof *c);
 }
 
-int32_t crowd_same_max;
+int32_t crowd_same_max, crowd_drift_mm = -1;
 int crowd_sync; /* test switch (sw crowd_sync 1): everyone hears every event at once and answers alike, as the crowd once did */
 static uint32_t chash(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
+
+/* The leg segments have equal lengths. Solve to the same ankle targets
+ * through the weight shift, cheer and recoil, then level the soles. */
+static void stance(crowd_member *m, int i, float sway, float pump) {
+  float side = (i & 1) ? 1 : -1;
+  float wide = .055f + .024f * (i % 4), lead = side * (.045f + .026f * (i % 3));
+  float hip = side*.032f + .024f*sway;
+  float back = .023f*m->flinch;
+  float span = -2*m->leg[0][1]->position.y;
+  float dx = wide + fabsf(hip), dz = fabsf(lead) + back;
+  float drop = sqrtf(span*span - dx*dx - dz*dz) - .006f - .035f*m->cheer*(1-pump) - .045f*m->flinch;
+  m->b[C_HIPS]->position = (t3_vec3){m->hips.x+hip, m->hips.y+drop-span, m->hips.z-back};
+  for (int j=0; j<2; j++) {
+    float sign = j ? -1 : 1, x = sign*wide-hip, z = sign*lead+back;
+    float down = sqrtf(drop*drop+x*x);
+    float half = cw_acos(cw_clampf(sqrtf(down*down+z*z)/span,0,1));
+    t3_quat roll = t3_quat_from_axis_angle((t3_vec3){0,0,1},cw_atan2(x,drop));
+    t3_quat pitch = t3_quat_from_axis_angle((t3_vec3){1,0,0},-cw_atan2(z,down)-half);
+    t3_quat upper = t3_quat_multiply(roll,pitch);
+    t3_quat knee = t3_quat_from_axis_angle((t3_vec3){1,0,0},2*half);
+    t3_quat lower = t3_quat_multiply(upper,knee);
+    t3_quat toe = t3_quat_from_axis_angle((t3_vec3){0,1,0},sign*.14f);
+    m->leg[j][0]->quaternion = upper;
+    m->leg[j][1]->quaternion = knee;
+    m->leg[j][2]->quaternion = t3_quat_multiply((t3_quat){-lower.x,-lower.y,-lower.z,lower.w},toe);
+#ifdef FIGHTER_AUTOPILOT
+    /* Reconstruct the animated ankle from the exported rig. An absent
+     * spectator leaves the metric at -1 rather than passing at zero. */
+    t3_vec3 reach = t3_vec3_add(t3_vec3_apply_quat(m->leg[j][1]->position,upper),
+                                t3_vec3_apply_quat(m->leg[j][2]->position,lower));
+    float ex = reach.x-x, ey = reach.y+drop, ez = reach.z-z;
+    int mm = (int)(1000*sqrtf(ex*ex + ey*ey + ez*ez) + .5f);
+    if (mm > crowd_drift_mm) crowd_drift_mm = mm;
+#endif
+  }
+}
 
 void crowd_frame(crowd *c, const ft_game *g, float dt) {
   if (!c->n) return;
@@ -125,23 +166,62 @@ void crowd_frame(crowd *c, const ft_game *g, float dt) {
     float ph = m->phase, sway = (float)cw_sin(t * 0.7f + ph);
     float cheer = cw_clampf((m->ex - m->thr) * 3.0f, 0, 1), clap = cw_clampf((m->ex - m->thr * 0.4f) * 4.0f, 0, 1) * (1 - cheer);
     if (m->kind == 3) { clap = fmaxf(clap, cheer); cheer = 0; } /* this one claps through the big moments */
-    m->cheer += (cheer - m->cheer) * (1 - cw_exp(-dt * 6.0f));
-    m->clap += (clap - m->clap) * (1 - cw_exp(-dt * 5.0f));
+    /* Let a faster clapper also raise their arms sooner. */
+    float response = m->rate / 9.0f;
+    m->cheer += (cheer - m->cheer) * (1 - cw_exp(-dt * 6.0f * response));
+    m->clap += (clap - m->clap) * (1 - cw_exp(-dt * 5.0f * response));
     float r[CB][3];
     memset(r, 0, sizeof r);
     /* watching: weight on one leg, arms loose, head toward the fight */
     r[C_SPINE][2] = 0.03f * sway; r[C_CHEST][0] = 0.04f; r[C_HEAD][0] = 0.05f;
     r[C_UAL][2] = 0.12f; r[C_UAR][2] = -0.12f; r[C_LAL][0] = -0.25f; r[C_LAR][0] = -0.3f;
-    float fl = 0.7f, fr = 0.7f;
+    /* Stagger the resting poses even during a long neutral exchange.
+     * Fade these offsets out before the authored claps and cheers. */
+    float rest = (1 - m->clap) * (1 - m->cheer);
+    float breath = cw_sin(2.4f * t + ph);
+    r[C_CHEST][0] += rest * (.06f + .03f * breath);
+    r[C_HEAD][0] -= rest * (.10f + .02f * breath);
+    r[C_SPINE][1] = rest * (.11f * sway + ((i & 1) ? .14f : -.14f));
+    r[C_HEAD][1] = -r[C_SPINE][1];
+    int upper = (i & 1) ? C_UAL : C_UAR, lower = (i & 1) ? C_LAL : C_LAR;
+    switch (i % 4) {
+    case 0: /* hand at hip */
+      r[upper][2] += rest * ((i & 1) ? .55f : -.55f);
+      r[upper][1] = rest * ((i & 1) ? -1.24f : 1.24f);
+      r[lower][0] -= rest * 1.06f;
+      break;
+    case 1: /* fist held up */
+      r[upper][0] -= rest * (.83f + .11f * breath);
+      r[lower][0] -= rest * 1.78f;
+      break;
+    case 2: /* leaning over the rail */
+      r[C_UAL][0] -= rest*(.42f+.13f*sway);
+      r[C_UAR][0] -= rest*.58f;
+      r[C_LAL][0] -= rest*.54f;
+      r[C_LAR][0] -= rest*.69f;
+      r[C_UAL][2] -= rest*.29f;
+      r[C_UAR][2] += rest*.31f;
+      r[C_SPINE][0] += rest * (.18f + .06f * sway);
+      r[C_HEAD][0] -= rest * .21f;
+      break;
+    default:
+      r[C_UAL][0] -= rest * .44f;
+      r[C_UAR][0] -= rest * .26f;
+      r[C_LAL][0] -= rest * 1.32f;
+      r[C_LAR][0] -= rest * .9f;
+    }
+    float fl = .36f + .15f*breath, fr = .34f - .12f*sway;
+    if (i%4 == 1) fl += .46f*rest;
+    if (i%4 == 3) fr += .43f*rest;
     /* clapping: forearms up in front, hands meeting at their own tempo */
     float cl = m->clap, beat = 0.5f + 0.5f * (float)cw_sin(t * m->rate * 3.0f + ph * 3);
     r[C_UAL][0] += -0.75f * cl; r[C_UAR][0] += -0.75f * cl; r[C_UAL][2] += (-0.1f - 0.25f * beat) * cl; r[C_UAR][2] -= (-0.1f - 0.25f * beat) * cl;
-    r[C_LAL][0] += -1.3f * cl; r[C_LAR][0] += -1.3f * cl; fl -= 0.6f * cl; fr -= 0.6f * cl;
+    r[C_LAL][0] += -1.3f * cl; r[C_LAR][0] += -1.3f * cl; fl *= 1-cl; fr *= 1-cl;
     /* cheering, their way: both fists up and pumping, one fist pumping, or an arm out pointing at the fight */
     float ch = m->cheer, pump = (float)cw_sin(t * m->rate + ph * 5);
     if (m->kind == 2) { /* pointing: the arm straight out toward the fighters, the other hand on the hip */
       float side = cx > m->x ? -1.0f : 1.0f;
-      r[C_UAR][0] += (-1.45f + 0.08f * pump) * ch; r[C_UAR][2] += 0.35f * side * ch; r[C_LAR][0] += -0.05f * ch; fr += 0.2f * ch;
+      r[C_UAR][0] += (-1.45f + 0.08f * pump) * ch; r[C_UAR][2] += 0.35f * side * ch; r[C_LAR][0] += -0.05f * ch; fr *= 1-ch;
       r[C_UAL][2] += 0.5f * ch; r[C_LAL][0] += -1.6f * ch;
       r[C_CHEST][1] = 0.15f * side * ch;
     } else {
@@ -155,16 +235,20 @@ void crowd_frame(crowd *c, const ft_game *g, float dt) {
     float fn = m->flinch;
     r[C_SPINE][0] += 0.18f * fn; r[C_HEAD][0] += 0.12f * fn;
     r[C_UAL][0] += -0.9f * fn; r[C_UAR][0] += -0.9f * fn; r[C_LAL][0] += -1.5f * fn; r[C_LAR][0] += -1.5f * fn;
-    fl += 0.3f * ch; fr += 0.3f * ch;
-    for (int b = 1; b < C_FL; b++) { t3_quat q; euler(r[b], &q); m->b[b]->quaternion = q; }
-    { t3_quat q; float a[3] = { 0, 0, -1.4f * fl }; euler(a, &q); m->b[C_FL]->quaternion = q; for (int k = 0; k < 3; k++) if (m->fing[0][k]) m->fing[0][k]->quaternion = q;
-      float b2[3] = { 0, 0, 1.4f * fr }; euler(b2, &q); m->b[C_FR]->quaternion = q; for (int k = 0; k < 3; k++) if (m->fing[1][k]) m->fing[1][k]->quaternion = q; }
-    float bounce = 0.05f * ch * (0.5f + 0.5f * (float)cw_sin(t * m->rate + ph * 5));
-    m->b[C_HIPS]->position = (t3_vec3){ m->hips.x + 0.02f * sway, m->hips.y + bounce, m->hips.z - 0.05f * fn };
-    /* turn toward the fight (the model faces +z) */
-    float yaw = (float)atan2((double)(cx - m->x), (double)(0.0f - m->z)), sy, cy;
-    cw_sincos(yaw * 0.5f, &sy, &cy);
-    cw_node3d_set_quaternion(m->node, (t3_quat){ 0, sy, 0, cy });
+    fl += (1-fl)*ch;
+    if (m->kind != 2) fr += (1-fr)*ch;
+    /* Follow the exchange with the head and upper body. Stagger the
+     * tracking response so the audience does not snap round in unison. */
+    float aim = cw_atan2(cx-m->x,-m->z) - m->facing;
+    m->gaze += (cw_clampf(aim,-1.25f,1.25f)-m->gaze)*(1-cw_exp(-dt*(5+i%5)));
+    r[C_SPINE][1] += .23f*m->gaze;
+    r[C_CHEST][1] += .31f*m->gaze;
+    r[C_HEAD][1] += .46f*m->gaze;
+    r[C_SPINE][2] += rest*.064f*((i & 1) ? 1 : -1);
+    for (int b = 1; b < CB; b++) { t3_quat q; euler(r[b], &q); m->b[b]->quaternion = q; }
+    hand_pose(m->fing[0],0,fl,0);
+    hand_pose(m->fing[1],1,fr,0);
+    stance(m,i,sway,pump);
   }
   /* the check: how many spectators throw their arms up (cheer passing half) on one and the same frame */
   int same = 0;
