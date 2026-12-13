@@ -7,6 +7,7 @@ models/bolt.glb
 models/grit.glb
 models/vex.glb
 models/mara.glb
+models/tempo.glb
 models/stage1.glb
 models/stage2.glb
 models/stage3.glb
@@ -41,6 +42,8 @@ audio/hit_m.wav
 audio/ko.wav
 audio/land.wav
 audio/round.wav
+audio/tempo_hee.wav
+audio/tempo_sham.wav
 audio/super.wav
 audio/whoosh_h.wav
 audio/whoosh_l.wav

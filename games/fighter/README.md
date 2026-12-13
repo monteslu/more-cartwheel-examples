@@ -1,7 +1,7 @@
 # Fighter
 
 A one-on-one fighting game: 2D rules, 3D look. Two players on one screen, or one player against the computer.
-Four fighters, three stages, a training mode that shows hitboxes and frame data.
+Five fighters, three stages, a training mode that shows hitboxes and frame data.
 
 ## Playing
 
@@ -65,11 +65,24 @@ Moving, jumping and crouching:
 
 Special moves are a stick motion plus their button, shown on the select screen and in the training move list.
 Motions are written as numpad directions with 6 forward: `236` is down, down-forward, forward; `236 P` is that motion
-then punch. `[4]6` means hold back for half a second, then forward. The super is `236236` with punch or kick and
+then punch. `[4]6` means hold back for half a second, then forward. The super is `236236` with punch or kick (punch only for Grit) and
 needs a full meter. Every fighter's moves are listed by `node tools/framedata.mjs`.
 
 A chain works on hit or block: a punch cancels into a kick (or the lunge), any normal into a special, a special into
 the super. Hits scale their damage in a combo, and a long combo runs out of hitstun. A fighter knocked into the air takes three more hits at most, then falls through the rest (the HUD says JUGGLE OVER).
+
+## Tempo
+
+Move left once from Bolt to choose Tempo. His guard rocks to a beat. Use Toe Snap over a low guard, or drop under a high strike with Split Drop. In Arcade, fight the other four fighters before your mirror match.
+
+| Move | Facing right | Effect |
+|---|---|---|
+| Toe Snap | ↓ ↘ → + kick | Rise onto one toe and snap a high kick. |
+| Split Drop | ↓ ↙ ← + punch | Drop into the splits and land a low punch. |
+| Floor Spin | ↓ ↙ ← + kick | Sweep twice and knock down on the second beat. |
+| Windmill | ↓ ↘ → ↓ ↘ → + punch or kick | Spend a full meter on a six-hit spinning finish. |
+
+Reverse left and right when facing left. The wide select screen shows the two starting orientations side by side. Hold a charge direction for half a second before switching direction.
 
 ## Training mode
 
@@ -82,7 +95,7 @@ Press punch on the select screen to switch Versus to Training. It shows the last
 - `tests/run-rulescheck.sh`: plain-C checks of the rules against the fun rubric, the simulation only, no window or GPU: no degenerate move over the whole move table, an exhaustive combo search for infinites per fighter in the middle and both corners, every move at every timing around wakeup against every answer, bots restricted to one move class against the field, the computer against every one of those bots and against a varied player, comeback rates, cross-ups. Each check has a control that breaks the table or a copy of the rules and must fail. `controls` or `checks` runs one half.
 - `tools/frame-trace.mjs`: frame times from a profiler trace (the select-screen stutter check).
 - `tools/make-textures.mjs`, then `tools/make-characters.mjs` (the fighters; `crowd` for the spectators) and `tools/make-world.mjs` (the stage backgrounds): regenerate the models in assets/models.
-- `tools/make-stages.mjs`, `tools/make-grade.mjs`, `tools/make-audio.mjs`, `tools/make-gate-script.mjs`: regenerate the stage lighting, colour grades, sound and the gate scripts.
+- `tools/make-stages.mjs`, `tools/make-grade.mjs`, `tools/make-audio.mjs`, `tools/make-calls.mjs`, `tools/make-gate-script.mjs`: regenerate the stage lighting, colour grades, sound and the gate scripts.
 - `tools/blender/pose.py`, `tools/blender/lineup.py`: check renders of the fighters in Blender (CPU).
 
 ## How it is built

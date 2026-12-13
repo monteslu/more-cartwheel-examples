@@ -519,6 +519,6 @@
   {
     "name": "fighter-quality",
     "script": "tests/fighter-quality.mjs",
-    "note": "a program for everything drawn at every quality on both backends, through a spread warm-up as a player gets it: every stage, all four fighters, the select and result screens, training, from the title by real input. A scene not reached fails. Control: a state the scene draws out of the table must be reported and skip draws"
+    "note": "a program for everything drawn at every quality on both backends, through a spread warm-up as a player gets it: every stage, all five fighters, the select and result screens, training, from the title by real input. A scene not reached fails. Control: a state the scene draws out of the table must be reported and skip draws"
   }
 ]

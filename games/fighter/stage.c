@@ -234,7 +234,7 @@ void stage_frame(const ft_game *g, float dt) {
       cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * back, 2.3f + (float)f->y / 1000.0f, depth });
       /* a super winding up: the attacker's rim swells to three times and takes their colour, then settles back */
       float w = super_cine_who == i ? super_cine_w : 0;
-      const float *c = FIGHTER_COL[f->def & 3];
+      const float *c = FIGHTER_COL[f->def];
       cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * (1 + 2.0f * w)));
       cw_node_set(S.rim[i], "color", cw_val_color(red + (c[0] - red) * w, green + (c[1] - green) * w, sky + (c[2] - sky) * w, 1));
       /* Soft light from the rooftop sign reaches the face and hands.
