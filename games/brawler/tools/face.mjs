@@ -268,7 +268,7 @@ export function buildHead(m, M, BI, o = {}) {
   for (const sd of ['L', 'R']) {
     const e = E[sd];
     m.ellipsoid(o.glowEyes ? 'glow' : 'eye', e.c, re, re, re, { axis: e.Fe, U: e.Xe, V: e.Ye, steps: 10, n: 18, bone: BI.Head,
-      uvFn: (p) => { const q = sub(p, e.c); return [0.5 + dot(q, e.Xe) / (2.1 * re), 0.5 - dot(q, e.Ye) / (2.1 * re)]; } });
+      uvFn: (p) => { const q = sub(p, e.c); return [0.5 + dot(q, e.Xe) / (2.1 * re), 0.5 + (o.gazeLift ?? 0) - dot(q, e.Ye) / (2.1 * re)]; } });
     const lid = (e0, dir, list, bone, tg) => { // rings at elevation e0 + dir*de (radius in re), as arcs over the eye's front
       const ring = ([de, r]) => { const el = e0 + dir * de; return { c: e.c, U: e.Xe, V: add(mul(e.Fe, Math.cos(el)), mul(e.Ye, Math.sin(el))), ru: r * re, rv: r * re }; };
       const uv = (p) => projUV(p);
@@ -289,9 +289,12 @@ export function buildHead(m, M, BI, o = {}) {
       m.ellipsoid('teeth', [x, Sm[1] + dy * (h * 0.5 - 0.012 * R), z], wdt * 0.5, h * 0.5, 0.032 * R, { bone, steps: 3, n: 8, e: 3.2 });
     }
   }
-  const mc = [0, Sm[1] - 0.02 * R, Sm[2] - 0.2 * R];
+  // Tuck the tongue and inner lining behind the teeth. Otherwise they
+  // can break through the groove between lower lip and chin.
+  const inset = o.mouthInset ?? 0;
+  const mc = [0, Sm[1] - 0.02 * R, Sm[2] - (0.2 + inset) * R];
   m.ellipsoid('mouth', mc, 0.3 * R, 0.24 * R, 0.2 * R, { steps: 6, n: 14, flip: true, weights: (k, P) => { const t = ss(Sm[1] + 0.03 * R, Sm[1] - 0.05 * R, P[1]); return [[BI.Head, 1 - t], [BI.Jaw, t]]; } });
-  m.ellipsoid('mouth', [0, Sm[1] - 0.085 * R, Sm[2] - 0.15 * R], 0.17 * R, 0.05 * R, 0.15 * R, { steps: 5, n: 12, bone: BI.Jaw });
+  m.ellipsoid('mouth', [0, Sm[1] - 0.085 * R, Sm[2] - (0.15 + inset) * R], 0.17 * R, 0.05 * R, 0.15 * R, { steps: 5, n: 12, bone: BI.Jaw });
 
   // ears: a cupped plate with a rim (helix) and a lobe, tilted back and standing off the head
   for (const sx of [1, -1]) {

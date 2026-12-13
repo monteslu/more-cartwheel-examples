@@ -3,7 +3,9 @@
 // other leg reads as "gum" between the legs on wide poses), and vertices weighted to limbs on both sides of the body.
 //   node tools/check-skin.mjs [--max 8] [--clips kick,jumpkick,...] [name ...]
 // CHECK_SKIN_DIR=<dir> audits another models folder (the control: the models before the leg fix must fail).
-// Exit 1 when any character has a stretched triangle over --max or a vertex weighted to both legs (or both arms).
+// Also check the playable guards, each planted phase of the gait and both punches. The
+// attack clips used to slide the feet by nearly half a metre and sink the soles below the street.
+// Exit 1 on stretched triangles, weights crossing limbs, missing contacts or excessive foot drift.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +60,10 @@ function sample(times, vals, n, t) {
   return Array.from(vals.subarray(vals.length - n));
 }
 
+// Check the exported animation, including interpolation between the keys.
+// Account for the model's full-stick speed during each stance phase.
+const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
+const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, walk: .44, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -80,13 +86,19 @@ for (const name of names.length ? names : ALL) {
   }
   // stretch over every clip
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
+  const contacts = new Set();
+  let drift = 0, gap = 0;
   let worst = { r: 0 }; const hot = new Map();
   for (const an of json.animations) {
     if (CLIPS && !CLIPS.includes(an.name)) continue;
     const chans = an.channels.map((c) => ({ node: c.target.node, path: c.target.path, T: acc(an.samplers[c.sampler].input), V: acc(an.samplers[c.sampler].output) }));
     const len = Math.max(...chans.map((c) => c.T[c.T.length - 1]));
-    for (let f = 0; f <= 12; f++) {
-      const t = (f / 12) * len;
+    const check = speed[name] && plant[an.name];
+    const points = [[], []];
+    // Keep the original 12 stretch samples. Add 84 poses for foot placement.
+    const steps = check ? 96 : 12;
+    for (let f = 0; f <= steps; f++) {
+      const t = (f / steps) * len;
       const loc = rest.map((r) => ({ t: r.t, r: r.r, s: r.s }));
       for (const c of chans) {
         const v = sample(c.T, c.V, c.path === 'rotation' ? 4 : 3, t);
@@ -94,6 +106,18 @@ for (const name of names.length ? names : ALL) {
       }
       const world = new Map();
       const W = (i) => { if (world.has(i)) return world.get(i); const l = trs(loc[i].t, loc[i].r, loc[i].s); const m = parent.has(i) ? mm(W(parent.get(i)), l) : l; world.set(i, m); return m; };
+      if (check) {
+        contacts.add(an.name);
+        for (let k = 0; k < 2; k++) {
+          const phase = check === 1 ? 0 : (f / steps + k * .5) % 1;
+          if (phase > check) continue;
+          const m = W(joints[jname.indexOf(k ? 'FootR' : 'FootL')]);
+          const sole = Math.min(m[13] - .044*m[5] - .086*m[9], m[13] - .044*m[5] + .195*m[9]);
+          gap = Math.max(gap, Math.abs(sole));
+          points[k].push([m[12], m[14] + phase * len * speed[name]]);
+        }
+        if (f % 8) continue;
+      }
       const skinM = joints.map((j, k) => mm(W(j), Array.from(ibm.subarray(k * 16, k * 16 + 16))));
       for (const p of prims) {
         const nv = p.P.length / 3, Q = new Float32Array(nv * 3);
@@ -120,8 +144,15 @@ for (const name of names.length ? names : ALL) {
         }
       }
     }
+    if (check) for (const foot of points) {
+      for (const [x,z] of foot) for (const [x0,z0] of foot)
+        drift = Math.max(drift, Math.hypot(x-x0, z-z0));
+    }
   }
-  const fail = hot.size > 0 || cross > 0;
+  const missing = speed[name] ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
+  const fail = hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
+  if (contacts.size) console.log(name, 'ankle drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
+  if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;
   console.log(`${fail ? 'FAIL' : 'ok  '} ${name.padEnd(10)} worst stretch ${worst.r.toFixed(2)} (${worst.mat} ${worst.clip} t=${worst.t} at x=${worst.x} y=${worst.y}); cross-side vertices ${cross}${crossMats.size ? ' ' + JSON.stringify(Object.fromEntries(crossMats)) : ''}`);
   if (VERBOSE || fail) for (const [k, r] of [...hot].sort((a, b) => b[1] - a[1]).slice(0, 8)) console.log(`       ${k}: ${r.toFixed(2)}`);

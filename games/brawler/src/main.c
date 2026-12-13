@@ -132,7 +132,7 @@ static void pick_open(void) {
   memset(&g_pick, 0, sizeof g_pick);
   g_pick.on = true;
   g_freeze = true; /* the fighters stand and turn to the camera (sim.c ent_yaw) */
-  { extern float g_freeze_yaw; g_freeze_yaw = 0.3f; }
+  { extern float g_freeze_yaw; g_freeze_yaw = ui_pick_portrait() ? 0.73f : 0.3f; }
   for (int i = 0; i < W.players; i++) /* each seat starts on a hero nobody else holds */
     if (hero_taken(i, g_heroes[i]))
       for (int k = 0; k < NHEROES; k++) if (!hero_taken(i, HEROES[k])) { sim_set_hero(i, HEROES[k]); break; }
@@ -176,9 +176,15 @@ static void pick_update(void) {
     for (int i = 0; i < W.players; i++) if (W.p[i].used) cx += W.p[i].x, cz += W.p[i].z, k++;
     if (k) cx /= (float)k, cz /= (float)k;
     cw_node cam = cw_node_get(cw_node_get(cw_tree_root(cw_scene_app_tree()), "Level"), "Camera");
-    /* the fighters in the upper part of the picture (the cards are below them): 5.3 m off along a 0.21 rad look down */
-    cw_node3d_set_position(cam, (t3_vec3){ cx, 1.6f, cz + 5.15f });
-    cw_node3d_set_rotation(cam, (t3_vec3){ -0.21f, 0, 0 });
+    if (ui_pick_portrait()) {
+      /* Frame the guard to the left of the solo roster. Leave space above Jet's crest. */
+      float scale = char_scale(g_heroes[0]);
+      cw_node3d_set_position(cam, (t3_vec3){ cx + 0.57f * scale, 1.45f * scale, cz + 2.12f * scale });
+      cw_node3d_set_rotation(cam, (t3_vec3){ -0.108f, 0, 0 });
+    } else {
+      cw_node3d_set_position(cam, (t3_vec3){ cx, 1.6f, cz + 5.15f });
+      cw_node3d_set_rotation(cam, (t3_vec3){ -0.21f, 0, 0 });
+    }
   }
 }
 static void cmd_sw(int argc, const char **argv, cw_reply *r) {

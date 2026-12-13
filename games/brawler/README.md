@@ -41,7 +41,24 @@ combo, she kicks with a headbutt, and her special is a running clothesline.
 The playable rigs have individual guard poses and strides. The character generator sets each walk and run cycle
 to cover the distance the fighter travels at full stick. At runtime, the feet speed up on a double tap and slow
 down with the stick. The fighter turns into lane changes and settles back into guard when you stop. Attacks keep
-their own timing.
+their own timing. The generator solves the knees and ankles against the ground as the pelvis turns. The shoulder
+pivot advances ahead of a punch, while the trailing heel lifts and the toes stay on the street. Two small contact
+shadows follow each player’s soles.
+
+### Rebuilding and checking the playable cast
+
+After making the base textures, run these commands from the repository root.
+
+```sh
+node games/brawler/tools/make-characters.mjs rook mika jet dolly
+node games/brawler/tools/check-skin.mjs
+node tests/brawler-heads.mjs
+```
+
+The generator bakes the panels, seams and folds from `tools/workwear.mjs` into the four models. The skin check
+reads the exported clips back, measures ankle drift after accounting for travel, and checks heel and toe clearance
+during planted phases of the guards, first two punches, walk and run. Each measurement must stay within 6 mm in
+the rig’s coordinate system. The head and garment tests check the full cast and deliberately malformed controls.
 
 ## Who you fight
 

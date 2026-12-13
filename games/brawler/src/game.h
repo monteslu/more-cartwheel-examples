@@ -233,6 +233,7 @@ void sfx(int id);
 enum { SFX_HIT1, SFX_HIT2, SFX_HIT3, SFX_WHIFF, SFX_BREAK, SFX_PICK, SFX_KO, SFX_THROW, SFX_SLAM, SFX_GO, SFX_HEAL, SFX_THUMP, SFX_SWAGGER, SFX_THUD, SFX_SNAP, SFX_COUNT };
 /* ui.c */
 void ui_draw(void);
+bool ui_pick_portrait(void);
 void ui_pick(void);
 int stage_grade(int *pts); /* the stage's grade (0 S, 1 A, 2 B, 3 C, 4 D) from its time, damage taken, best combo and deaths */ /* the character select over the street */
 /* characters (sim.c) */

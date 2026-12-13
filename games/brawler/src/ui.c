@@ -234,16 +234,45 @@ static const char *const ROLE[NHEROES][2] = {
   { "the grappler", "grabs far, throws hardest" },
 };
 static int hero_slot(int def) { for (int k = 0; k < NHEROES; k++) if (HEROES[k] == def) return k; return 0; }
+/* Leave room for four seats, narrow canvases and large accessibility text
+   by keeping the wide group shot for those layouts. */
+bool ui_pick_portrait(void) {
+  cw_vec2 sz = cw_r2d_canvas_size();
+  return W.players == 1 && sz.y > 0 && sz.x >= 1.45f * sz.y && grow(sz.y / 36.0f) <= 1.22f;
+}
+
+static void pick_portrait(cw_vec2 sz, float u, cw_font f) {
+  int h = hero_slot(g_heroes[0]);
+  cw_color gold = cw_rgba(1, 0.78f, 0.31f, 1), white = cw_rgba(1, 0.96f, 0.92f, 1);
+  float w = u * 24, x = sz.x * 0.71f - w * 0.5f;
+  cw_r2d_round_rect(cw_rect_make(x, 6*u, w, 24*u), 0, 4, cw_rgba(0.018f, 0.022f, 0.045f, 0.91f));
+  for (int j = 0; j < NHEROES; ++j) {
+    float dx = w / NHEROES;
+    cw_r2d_round_rect(cw_rect_make(x + j*dx, 6*u, dx - 0.10f*u, 0.32f*u), 0, 4,
+                      j == h ? gold : cw_rgba(0.37f, 0.39f, 0.47f, 1));
+  }
+  x += 2*u;
+  text("CHOOSE YOUR FIGHTER", x, 8*u, 1.12f*u, gold, false);
+  cw_text_style name = { .size = 4.35f*u, .color = white };
+  cw_r2d_text(f, DEFS[HEROES[h]].name, cw_v2(x, 10*u), &name);
+  text(ROLE[h][0], x, 16.7f*u, 1.45f*u, white, false);
+  text(ROLE[h][1], x, 19*u, 1.14f*u, cw_rgba(0.78f, 0.81f, 0.88f, 1), false);
+  cw_r2d_round_rect(cw_rect_make(x, 21.9f*u, 20*u, 0.055f*u), 0, 4, cw_rgba(1, 1, 1, 0.2f));
+  cw_prompt_text(f, "{left|right}  choose", 0, cw_v2(x, 23.1f*u), 1.14f*u, white, CW_ALIGN_LEFT);
+  cw_prompt_text(f, "{attack}  ready", 0, cw_v2(x, 25.95f*u), 1.14f*u, gold, CW_ALIGN_LEFT);
+}
+
 void ui_pick(void) {
   cw_vec2 sz = cw_r2d_canvas_size();
   float u = sz.y / 36.0f, bs = u * 0.9f;
   static const cw_color PC[4] = { { 0.95f, 0.35f, 0.3f, 1 }, { 1.0f, 0.75f, 0.2f, 1 }, { 0.3f, 0.85f, 0.55f, 1 }, { 0.4f, 0.6f, 1.0f, 1 } };
   cw_font f = cw_ui_font_sans();
   cw_r2d_begin(NULL);
+  if (ui_pick_portrait()) { pick_portrait(sz, u, f); cw_r2d_end(); return; }
   float y = u * 1.4f;
   text("CHOOSE YOUR FIGHTER", sz.x * 0.5f, y, u * 2.0f, cw_rgba(1, 0.88f, 0.5f, 1), true);
   y += u * 2.4f * grow(u * 2.0f);
-  if (g_pick.left > 0) {
+  if (g_pick.wait > 0 && g_pick.left > 0) {
     char b[96] = "";
     for (int i = 0; i < W.players; i++) if (!g_pick.ready[i]) { char p[8]; snprintf(p, sizeof p, "%sP%d", b[0] ? ", " : "", i + 1); strncat(b, p, sizeof b - strlen(b) - 1); }
     char line[160];

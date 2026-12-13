@@ -88,7 +88,7 @@ const atk_data ATK[] = {
 static bool heavy_atk(int k) { return k == A_SLAM || k == A_SWING || k == A_BSPIN || k == A_RUSH || k == A_FLICK || k == A_HAYMAKER || k == A_BARGE || k == A_FLASH; }
 
 /* ── character rigs: a pool per model, so a spawn never parses a glb twice ── */
-typedef struct rig { int def; bool busy; cw_node root, model, anim, wnode, wmodel, blob, shield; const t3_gltf *gltf; spring_rig sr; int wkind; cw_node gore[3];
+typedef struct rig { int def; bool busy; cw_node root, model, anim, wnode, wmodel, blob, shield; const t3_gltf *gltf; spring_rig sr; int wkind; cw_node gore[3], contact[2];
   /* the held prop rides the right hand: Skeleton3D under the model, a BoneAttachment3D on HandR and under it the grip (a
      Node3D at the prop's fixed place in the fist), which holds the prop's model. grip_kind: the prop the grip is set for */
   cw_node skel, hand, grip; int hand_bone, grip_kind; t3_vec3 grip_s;
@@ -236,6 +236,17 @@ static rig *rig_get(int def) {
   r->blob = cw_node_new("Node3D", "Blob");
   cw_node_add_child(world_node(), r->blob);
   { t3_object *bi = cw_gltf_instantiate(BLOB); if (bi) { cw_node3d_set_object(r->blob, bi); t3_release(bi); } }
+  /* Keep both small contact shadows on the player's rig. Hidden and
+     pooled rigs take their contacts with them. The crowd shares the
+     broader body shadow only. */
+  if (def <= D_JET || def == D_DOLLY) {
+    for (int k = 0; k < 2; k++) {
+      cw_node n = r->contact[k] = cw_node_new("Node3D", k ? "SoleR" : "SoleL");
+      cw_node_add_child(r->root, n);
+      t3_object *b = cw_gltf_instantiate(BLOB);
+      if (b) { cw_node3d_set_object(n, b); t3_release(b); }
+    }
+  }
   cw_node_add_child(world_node(), r->root);
   cw_node_add_child(r->root, r->model);
   cw_node_add_child(r->root, r->anim);
@@ -2334,7 +2345,23 @@ void char_sync(ent *e) {
     rig *r = &RIGS[rig_of[ent_index(e)]];
     float bs = 0.75f * BODY_SCALE[e->def] * (1.0f - 0.25f * cw_clampf(e->y, 0, 2) / 2.0f);
     cw_node3d_set_position(r->blob, (t3_vec3){ e->x, 0.03f, e->z });
-    /* A wide stance or a long step needs contact under both shoes. */
+    /* Separate sole shadows follow the foot roll from heel to toe.
+       The ankle's bind height is 4 cm. Shrink away on the upswing. */
+    if (r->contact[0].id) for (int k = 0; k < 2; k++) {
+      cw_node n = r->contact[k];
+      const char *bone = k ? "FootR" : "FootL";
+      t3_vec3 heel = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -0.04f, -0.056f });
+      t3_vec3 toe = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -0.04f, 0.168f });
+      float a = cw_clampf(0.5f + (heel.y - toe.y) * 3, 0, 1);
+      float f = cw_clampf(1 - (e->y + fminf(heel.y, toe.y)) * 5, 0, 1);
+      bool show = f > 0.05f && e->st != S_GRABBED && e->st != S_DEAD;
+      cw_node_set(n, "visible", cw_val_bool(show));
+      if (!show) continue;
+      float sz = BODY_SCALE[e->def] * f;
+      cw_node3d_set_position(n, (t3_vec3){ heel.x + a * (toe.x - heel.x), 0.023f - e->y, heel.z + a * (toe.z - heel.z) });
+      cw_node3d_set_rotation(n, (t3_vec3){ 0, atan2f(toe.x - heel.x, toe.z - heel.z), 0 });
+      cw_node3d_set_scale(n, (t3_vec3){ 0.21f * sz, 1, 0.38f * sz });
+    }
     cw_node3d_set_scale(r->blob, (t3_vec3){ bs * 1.35f, 1, bs * 0.86f });
   }
   {
