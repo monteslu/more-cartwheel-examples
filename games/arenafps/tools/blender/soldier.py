@@ -10,7 +10,7 @@
 # pads, bracers, gloves, thigh plates, a holster, knee pads, shin guards, boots with soles and toe caps, and the
 # rifle, which rides the right hand where anims.py's hold puts it (its muzzle and stock are two extra bones,
 # `rifle` and `muzzle`, that the game reads for the muzzle flash and the aim). Every piece takes its colour from one
-# small palette texture (base colour, roughness and metal, glow), so a soldier draws as one primitive. The model
+# shared palette atlas (base colour, roughness and metal, glow maps), so a soldier draws as one primitive. The model
 # faces -Y here (+Z in glTF) like the rig; the game turns it to face its yaw.
 import bpy, bmesh, math, sys, os, json
 from mathutils import Vector, Matrix, Quaternion
