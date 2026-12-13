@@ -68,7 +68,7 @@ static float tune(const char *name, float def);
 #define LAMP_REACH_LOW (tune("reach_low", 0.55f))
 /* the glow behind each arena's windows (linear) and the colour of its practical lamps (sRGB) */
 static const float WINDOW_GLOW[ARENAS][3] = { { .55f, 1.15f, 1.62f }, { 1.6f, 1.0f, 0.45f }, { 1.8f, 1.2f, 0.65f }, { 1.6f, 1.0f, 0.45f } };
-static const float LAMP_RGB[ARENAS][3] = { { 1.0f, 0.62f, 0.25f }, { 1.0f, 0.7f, 0.35f }, { 1.0f, 0.75f, 0.45f }, { 1.0f, 0.7f, 0.35f } };
+static const float LAMP_RGB[ARENAS][3] = { { 1.0f, 0.66f, 0.34f }, { 1.0f, 0.7f, 0.35f }, { 1.0f, 0.75f, 0.45f }, { 1.0f, 0.7f, 0.35f } };
 static mesh_build MB[K_KINDS];
 static float TINT[K_KINDS][3];
 
@@ -93,8 +93,8 @@ static const kmat KMAT[ARENAS][K_KINDS] = {
     [K_LAMP] = { TEX_GLASS, 1, 1, 0, 0.3f, { 1, 1, 1 } },
   },
   { /* COURTYARD: sandstone tiles, ashlar shell, plaster houses, timber trims, slate roofs */
-    [K_FLOOR] = { TEX_TILES_SAND, 4, 1, 0, 1, { 1, 1, 1 } },
-    [K_WALL] = { TEX_BLOCKS, 4, 1, 0, 1, { 1, 1, 1 } },
+    [K_FLOOR] = { TEX_TILES_SAND, 4.35f, 1, 0, .74f, { 1, 1, 1 } },
+    [K_WALL] = { TEX_BLOCKS, 3.2f, 1, 0, .78f, { 1, 1, 1 } },
     [K_ACCENT] = { TEX_TILES_SLATE, 4, 1, 0, 1, { 0.9f, 0.85f, 0.8f } },
     [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.8f, 1, { 0.55f, 0.52f, 0.5f } },
     [K_CRATE] = { TEX_WOOD, 4, 1, 0, 1, { 1, 0.9f, 0.75f } },
@@ -522,12 +522,21 @@ static int item_named(const char *s) {
 #define BG_SP 1.25f
 static float BG_H[BG_N * BG_N];
 static bool bg_have;
+enum { FIELD_GRASS = 1, FIELD_DIRT = 2, FIELD_GRAVEL = 4 };
+static uint8_t field_surface[BG_N * BG_N];
+static int field_cell(float x, float z) {
+  int i = CW_CLAMP((int)lroundf((x-BG_ORG)/BG_SP), 0, BG_N-1);
+  int j = CW_CLAMP((int)lroundf((z-BG_ORG)/BG_SP), 0, BG_N-1);
+  return j*BG_N+i;
+}
 static void bg_grid(const char *file, const cw_csg_mesh *m) {
   if (A.id != ARENA_BATTLE || strncmp(file, "battle_", 7) || !(strstr(file, "grass") || strstr(file, "dirt") || strstr(file, "gravel"))) return;
+  int surface = strstr(file,"grass") ? FIELD_GRASS : strstr(file,"dirt") ? FIELD_DIRT : FIELD_GRAVEL;
   for (uint32_t v = 0; v < m->vertex_count; v++) {
     float gx = (m->positions[v * 3] - BG_ORG) / BG_SP, gz = (m->positions[v * 3 + 2] - BG_ORG) / BG_SP;
     int i = (int)lroundf(gx), j = (int)lroundf(gz);
     if (i < 0 || j < 0 || i >= BG_N || j >= BG_N || fabsf(gx - (float)i) > 0.01f || fabsf(gz - (float)j) > 0.01f) continue;
+    field_surface[j * BG_N + i] |= surface;
     BG_H[j * BG_N + i] = m->positions[v * 3 + 1];
   }
   bg_have = true;
@@ -538,6 +547,110 @@ static float bg_height(float x, float z) {
   float u = gx - (float)i, v = gz - (float)j;
   float h00 = BG_H[j * BG_N + i], h10 = BG_H[j * BG_N + i + 1], h01 = BG_H[(j + 1) * BG_N + i], h11 = BG_H[(j + 1) * BG_N + i + 1];
   return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+}
+
+/* The three surfaces meet along the same grid. Use the height gradient
+ * across their boundaries for lighting. A flat normal per triangle here
+ * produced visible diagonal bands under low sun. The actual ground stays
+ * on the baked triangles for movement, placement and contact shadows. */
+static int field_verts[K_KINDS];
+static void field_normals(void) {
+  for (int kind = 0; kind < K_KINDS; kind++) {
+    mesh_build *b = &MB[kind];
+    for (int i = 0; i < field_verts[kind]; i++) {
+      float x = b->pos[3*i], z = b->pos[3*i+2];
+      float dx = bg_height(x-BG_SP,z)-bg_height(x+BG_SP,z);
+      float dz = bg_height(x,z-BG_SP)-bg_height(x,z+BG_SP);
+      t3_vec3 n = v3norm(v3(dx,2*BG_SP,dz));
+      b->nor[3*i] = n.x;
+      b->nor[3*i+1] = n.y;
+      b->nor[3*i+2] = n.z;
+      /* Worn, sandy verge. Fade the vegetation towards ochre and
+       * carry a strip of cooler, darker soil into the track. */
+      int layers = field_surface[field_cell(x,z)];
+      if ((layers & FIELD_GRASS) && layers != FIELD_GRASS) {
+        float *c = &b->col[3*i];
+        if (kind == K_LEAF) { c[0] *= 1.48f; c[1] *= .80f; c[2] *= 1.18f; }
+        else { c[0] *= .77f; c[1] *= 1.04f; c[2] *= .84f; }
+      }
+    }
+  }
+}
+
+static float sk_rnd(uint32_t *s);
+
+/* Half-buried clusters of weathered stones. Share the gravel batch.
+ * Sink each corner into its own triangle even on a convex ridge. */
+static void field_stone(float x, float z, float size, uint32_t *seed) {
+  mesh_build *b = &MB[K_CLAD];
+  float h = size * (.31f + .29f*sk_rnd(seed));
+  float tint = .54f + .46f*sk_rnd(seed);
+  int top = mb_vert(b, v3(x,bg_height(x,z)+h,z), v3(0,1,0), .5f,.5f);
+  mb_color(b, top, tint, tint*.95f, tint*.86f);
+  for (int i=0; i<5; i++) {
+    float sn, cs;
+    cw_sincos(1.256637f*i, &sn, &cs);
+    float r = size*(.76f+sk_rnd(seed)*.44f);
+    float u = x+sn*r, v = z+cs*r*.73f;
+    t3_vec3 n = v3(.8f*sn,.6f,.8f*cs);
+    int a = mb_vert(b, v3(u,bg_height(u,v)-.05f,v), n, .5f+sn*r,.5f+cs*r);
+    int d = mb_vert(b, v3(x+sn*r*.68f,bg_height(x,z)+h*(.52f+.4f*sk_rnd(seed)),z+cs*r*.51f), n, .5f+sn*r*.7f,.5f+cs*r*.7f);
+    mb_color(b, a, .24f,.22f,.19f);
+    mb_color(b, d, tint*.82f,tint*.75f,tint*.68f);
+  }
+  for (int i=0; i<5; i++) {
+    int a = top+1+i*2, d = top+1+((i+1)%5)*2;
+    mb_quad(b,a,d,d+1,a+1);
+    mb_tri(b,a+1,d+1,top);
+  }
+}
+
+/* Curved banks of grass and low seed heads, pushed in one wind
+ * direction. Use upward normals so the blades pick up the same sun
+ * as the turf. Within a bank, vary pitch, colour and maturity. */
+static void field_tuft(float x, float z, float height, uint32_t *seed) {
+  mesh_build *b = &MB[K_LEAF];
+  t3_vec3 root = v3(x,bg_height(x,z)-.024f,z);
+  float dry = sk_rnd(seed), yaw = sk_rnd(seed)*6.2831853f;
+  for (int j = 0; j < 5; j++) {
+    float sn, cs;
+    cw_sincos(1.256637f*j+yaw,&sn,&cs);
+    t3_vec3 n = v3(.28f*cs, .96f, .28f*sn);
+    float reach = height*(j%2 ? .82f : .32f);
+    t3_vec3 tip = v3add(root, v3(.048f+cs*reach, height*(.57f+sk_rnd(seed)*.58f), sn*reach));
+    t3_vec3 spread = v3(-sn*.033f,0,cs*.033f);
+    int a = mb_vert(b, v3add(root,spread), n, .4f,.43f);
+    int c = mb_vert(b, v3sub(root,spread), n, .45f,.43f);
+    int d = mb_vert(b, tip, n, .42f,.56f);
+    mb_color(b, a, .58f,.49f,.38f);
+    mb_color(b, c, .58f,.49f,.38f);
+    mb_color(b, d, 1.45f+dry*1.8f,1.55f+dry*.44f,.94f+dry*.57f);
+    mb_tri(b,c,a,d);
+  }
+}
+
+static void field_grass(void) {
+  uint32_t seed = 1951;
+  for (int j=1; j<BG_N-1; j++) for (int i=1; i<BG_N-1; i++) {
+    int layers = field_surface[j*BG_N+i];
+    if (!(layers & FIELD_GRASS)) continue;
+    float x = BG_ORG+i*BG_SP, z = BG_ORG+j*BG_SP;
+    if (fabsf(x)>106 || fabsf(z)>106) continue;
+    float patch = cw_sin(.31f*x+.23f*z) + cw_sin(.54f*z-.43f*x) + cw_sin(.73f*z+.92f*x)*.4f;
+    bool verge = layers != FIELD_GRASS;
+    if (sk_rnd(&seed)<(verge ? .09f : .009f)) {
+      float size = .13f + sk_rnd(&seed)*(verge ? .15f : .32f);
+      field_stone(x,z,size,&seed);
+      field_stone(x+1.35f*size,z+size*.7f,size*.47f,&seed);
+    }
+    if (sk_rnd(&seed) > (verge ? .92f : .21f+.24f*patch)) continue;
+    float h = (verge ? .1f : .17f) + sk_rnd(&seed)*.13f;
+    int count = verge || patch>1.2f ? 4 : 2;
+    for (int k=0; k<count; k++) {
+      float u = x+(sk_rnd(&seed)-.5f)*1.35f, v = z+(sk_rnd(&seed)-.5f)*1.05f;
+      field_tuft(u,v,h*(.63f+sk_rnd(&seed)*.51f),&seed);
+    }
+  }
 }
 
 static void csg_piece(const char *file, int kind) {
@@ -553,6 +666,9 @@ static void csg_piece(const char *file, int kind) {
   }
   mb_csg(&MB[kind], &m, KM[kind].uvm, TINT[kind]);
   bg_grid(file, &m);
+  if (A.id == ARENA_BATTLE && (kind == K_LEAF || kind == K_FLOOR || kind == K_CLAD)) {
+    field_verts[kind] = MB[kind].nv;
+  }
   if (A.nmeshes < (int)(sizeof A.meshes / sizeof *A.meshes) && m.index_count >= 3) {
     t3_vec3 *v = malloc(sizeof(t3_vec3) * m.vertex_count);
     for (uint32_t i = 0; i < m.vertex_count; i++) v[i] = v3(m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]);
@@ -574,7 +690,7 @@ static void ceiling_lamp(float x, float y, float z, bool spawn) {
   const float *c = LAMP_RGB[A.id];
   trim(x, y - 0.12f, z, 1.3f, 0.12f, 0.5f, K_METAL, 0);
   trim(x, y - 0.15f, z, 1.1f, 0.03f, 0.34f, K_LAMP, 0);
-  cw_node l = tune("ceil", 1) > 0.5f ? accent_light(x, y - 0.6f, z, c[0], c[1], c[2], spawn ? 14 : 20, spawn ? 8 : 10) : (cw_node){ 0 };
+  cw_node l = tune("ceil", 1) > 0.5f ? accent_light(x, y - 0.6f, z, c[0], c[1], c[2], spawn ? 13 : 17, spawn ? 8 : 10) : (cw_node){ 0 };
   if (cw_node_valid(l) && A.nlamps < MAX_LAMPS) A.lamps[A.nlamps] = l, A.lamp_range[A.nlamps++] = spawn ? 8 : 10;
 }
 
@@ -587,6 +703,19 @@ static void door_frame(float x, float z, float w, float h, char axis) {
     for (int side = -1; side <= 1; side += 2) {
       float off = side*(w/2+.235f);
       trim(x+(axis=='x'?0:off), 0, z+(axis=='x'?off:0), .174f, h+.14f, .76f, K_GIRDER, yaw);
+    }
+  }
+  if (A.id == 1) {
+    /* Projecting heads and paired corbels cast shadows onto both sides
+     * of the doorway. Keep the original clearance below the lintel. */
+    float yaw = axis == 'x' ? 1.5707963f : 0;
+    trim(x, h+.14f, z, w+.71f, .19f, 1.09f, K_CLAD, yaw);
+    trim(x, h+.33f, z, w+.85f, .10f, 1.25f, K_GIRDER, yaw);
+    for (int sign = -1; sign <= 1; sign += 2) {
+      float off = sign*(w*.5f+.19f);
+      float px = x+(axis=='x'?0:off), pz = z+(axis=='x'?off:0);
+      trim(px, h-.15f, pz, .32f, .29f, .99f, K_PILLAR, yaw);
+      trim(px, 0, pz, .33f, .41f, .94f, K_ACCENT, yaw);
     }
   }
   const float T = 0.14f, D = 0.86f; /* trim width, depth across the wall (a 0.6 m wall plus a lip each side) */
@@ -773,8 +902,64 @@ static void pickup_model(cw_node into, int kind) {
 
 /* ── each arena's shell (the outer walls and what hangs on them, above the playing space) ── */
 
+/* A service bay lies flush against a solid run of wall between door jambs.
+ * Its steel kick plate wraps the base, with a separate raised rail and
+ * upper cable tray. All of it batches into the shell's existing meshes. */
+static void service_bay(wall_frame f, float a, float b, bool vent) {
+  float s = (a+b)*.5f, len = b-a;
+  on_wall(&f, s, -.012f, .008f, len, .84f, .054f, K_CLAD);
+  on_wall(&f, s, .038f, .11f, len, .105f, .041f, K_METAL);
+  on_wall(&f, s, .031f, .79f, len, .081f, .072f, K_GIRDER);
+  on_wall(&f, s, -.011f, 3.10f, len, .20f, .16f, K_METAL);
+  on_wall(&f, s, .14f, 3.16f, len, .086f, .058f, K_GIRDER);
+  for (int j = -1; j <= 1; j += 2)
+    on_wall(&f, s+j*(len*.5f-.16f), -.01f, .01f, .13f, 3.58f, .12f, K_METAL);
+  if (vent) {
+    on_wall(&f, s, -.008f, 1.76f, 1.88f, .96f, .064f, K_CLAD);
+    on_wall(&f, s, .05f, 1.84f, 1.72f, .80f, .036f, K_GRATE);
+    for (int j = 0; j < 5; j++)
+      on_wall(&f, s, .079f, 1.93f+j*.145f, 1.70f, .045f, .066f, K_METAL);
+    on_wall(&f, s, .049f, 2.69f, .68f, .048f, .033f, K_LAMP);
+  }
+}
+
+static void foundry_halls(void) {
+  for (int i = 0; i < 4; i++) {
+    wall_frame inner = wall_of(i, 23);
+    for (int s = -1; s <= 1; s += 2) {
+      float mid = s*17.8f;
+      service_bay(inner, mid-5.10f, mid-1.54f, s > 0);
+      service_bay(inner, mid+1.54f, mid+5.10f, s < 0);
+      wall_frame opposite = wall_of(i^1, -12.6f);
+      service_bay(opposite, mid-5.10f, mid-1.95f, false);
+      service_bay(opposite, mid+1.95f, mid+5.10f, false);
+    }
+    service_bay(inner, -4.44f, 4.44f, true);
+    wall_frame ring = wall_of(i^1, -23.6f);
+    service_bay(ring, -4.44f, 4.44f, false);
+    service_bay(ring, -16.20f, -7.58f, true);
+    service_bay(ring, 7.58f, 16.20f, true);
+    if (i >= 2) continue;
+    /* The north and south halls have two square columns each. */
+    service_bay(wall_of(i^1, -12.6f), -7.65f, 7.65f, true);
+    for (int sign = -1; sign <= 1; sign += 2) {
+      float x = sign*4, z = i ? 17.8f : -17.8f;
+      trim(x, .006f, z, 1.00f, .36f, 1.00f, K_METAL, 0);
+      trim(x, .36f, z, .98f, .10f, .98f, K_GIRDER, 0);
+      trim(x, 3.18f, z, 1.12f, .39f, 1.12f, K_METAL, 0);
+      trim(x, 3.26f, z, .23f, .34f, 10.4f, K_GIRDER, 0);
+      for (int k = -1; k <= 1; k += 2) {
+        trim(x+k*.42f, .46f, z, .095f, 2.72f, .966f, K_CLAD, 0);
+        trim(x, 2.13f, z+k*.452f, .22f, .76f, .036f, K_METAL, 0);
+        trim(x, 2.21f, z+k*.477f, .089f, .60f, .032f, K_LAMP, 0);
+      }
+    }
+  }
+}
+
 static void dress_foundry(const palette *p) {
   const float H = 28;
+  foundry_halls();
   shell_walls(H, 9, K_WALL, K_FLOOR, p->trim);
   wall_style st = { .y0 = 0, .skirt = K_TRIM, .clad_hi = 3.4f, .pilaster_every = 7, .win_lo = 5.0f, .win_hi = 6.9f, .cornice = K_METAL };
   wall_dress(H, 9, &st);
@@ -829,17 +1014,90 @@ static void dress_foundry(const palette *p) {
   floor_frame(0, 0, 11.6f, 11.6f, 0, 0.35f);
 }
 
+/* Painted shutters and deep reveals give the sun something to catch.
+ * Ivy spills over the sill in connected stems. All the diamonds share
+ * the diffuse plaster batch and the lighting of the house. */
+static void house_window(wall_frame f, float s, int seed) {
+  on_wall(&f, s, -.015f, 1.18f, 1.24f, 1.37f, .088f, K_WINDOW);
+  on_wall(&f, s, -.01f, 2.54f, 1.64f, .13f, .25f, K_TRIM);
+  on_wall(&f, s, -.01f, 1.02f, 1.61f, .17f, .22f, K_PILLAR);
+  on_wall(&f, s, .066f, 1.19f, .051f, 1.35f, .04f, K_GIRDER);
+  for (int side = -1; side <= 1; side += 2) {
+    on_wall(&f, s+side*.63f, -.01f, 1.18f, .11f, 1.36f, .15f, K_TRIM);
+    on_wall(&f, s+side*.88f, -.01f, 1.22f, .40f, 1.28f, .086f, K_GIRDER);
+    for (int j = 0; j < 3; j++)
+      on_wall(&f, s+side*.88f, .072f, 1.32f+j*.51f, .43f, .07f, .05f, K_TRIM);
+    on_wall(&f, s+side*.52f, -.01f, .82f, .16f, .21f, .15f, K_PILLAR);
+  }
+  mesh_build *b = &MB[K_CLAD];
+  for (int j = 0; j < 13; j++) {
+    int phase = (j*23+seed*7)%17;
+    float x = s-.68f+j*.114f, y = 1.19f;
+    int count = 3+phase%7;
+    float depth = .17f;
+    for (int k = 0; k < count; k++) {
+      float drift = .045f*cw_sin(phase+k*1.6f), width = .086f-.003f*k;
+      /* The root sits inside the sill, then the tip of each leaf is the
+       * base of the next. Curve gradually back toward the facade. */
+      float next = .185f+.077f*cw_sin(phase*.87f+k*.37f);
+      float reach = .082f+.014f*(phase%3);
+      float tone = .48f + .045f*((j*5+seed+k*3)%13);
+      t3_vec3 n = v3norm(v3(f.nx, .36f+drift*6, f.nz));
+      int v[4];
+      for (int t = 0; t < 4; t++) {
+        float along = x+(t == 1 ? width : t == 3 ? -width : t == 2 ? drift : 0);
+        float out = t == 0 ? depth : t == 2 ? next : (depth+next)*.5f+.055f;
+        float h = y-(t == 2 ? reach : t == 0 ? 0 : reach*.39f);
+        t3_vec3 p = v3(f.cx+along*f.tx+out*f.nx, h, f.cz+along*f.tz+out*f.nz);
+        v[t] = mb_vert(b, p, n, along, h);
+        float c = tone*(t == 0 ? .44f : 1);
+        if ((phase+k*7)%11 == 0) mb_color(b, v[t], 1.14f*c, .085f*c, .20f*c);
+        else mb_color(b, v[t], .13f*c, .43f*c, .12f*c);
+      }
+      mb_quad(b, v[0], v[1], v[2], v[3]);
+      x += drift;
+      y -= reach;
+      depth = next;
+    }
+  }
+}
+
 static void dress_courtyard(const palette *p) {
   const float H = 30;
   shell_walls(H, 8, K_WALL, K_FLOOR, p->trim);
   wall_style st = { .y0 = 0, .skirt = K_PILLAR, .clad_hi = 0, .pilaster_every = 6, .win_lo = 0, .win_hi = 0, .cornice = K_PILLAR };
   wall_dress(H, 8, &st);
+  /* Treat the rim as another floor of the hill town. Its limestone
+   * piers and timber rails continue the street below the roofline. */
+  for (int w=0; w<4; w++) {
+    wall_frame f = wall_of(w,H);
+    for (int k=-4; k<=4; k++) {
+      if (!k) continue;
+      float s = 6.f*k;
+      on_wall(&f,s,-.01f,4.37f,5.17f,2.84f,.074f,K_CLAD);
+      on_wall(&f,s,-.01f,4.23f,5.19f,.16f,.24f,K_PILLAR);
+      for (int side=-1; side<=1; side+=2) {
+        float x = s+side*1.21f;
+        on_wall(&f,x,.055f,4.88f,1.15f,1.79f,.095f,K_GIRDER);
+        on_wall(&f,x,.055f,6.62f,1.54f,.14f,.26f,K_TRIM);
+        on_wall(&f,x,.055f,4.73f,1.52f,.16f,.24f,K_PILLAR);
+        for (int j=0; j<2; j++)
+          on_wall(&f,x+side*(.25f+.61f*j),.134f,4.89f,.54f,1.72f,.087f,K_TRIM);
+      }
+      if ((w+k)%2 == 0) {
+        on_wall(&f,s,.056f,4.52f,4.74f,.19f,.82f,K_TRIM);
+        on_wall(&f,s,.71f,5.48f,4.75f,.08f,.12f,K_GIRDER);
+        for (int post=-6; post<=6; post++)
+          on_wall(&f,s+post*.38f,.73f,4.68f,.055f,.83f,.065f,K_METAL);
+      }
+    }
+  }
   vents(H, 3.2f, 12);
   wall_lamps(H, 3.4f, 12, 9, 24, 9, 0xF);
-  floodlight(0, 6.4f, -H + 0.2f, 3.14159265f, p->accent, 90);
-  floodlight(0, 6.4f, H - 0.2f, 0, p->accent, 90);
-  floodlight(-H + 0.2f, 6.4f, 0, -1.5708f, p->accent, 90);
-  floodlight(H - 0.2f, 6.4f, 0, 1.5708f, p->accent, 90);
+  floodlight(0, 6.4f, -H + 0.2f, 3.14159265f, p->accent, 32);
+  floodlight(0, 6.4f, H - 0.2f, 0, p->accent, 32);
+  floodlight(-H + 0.2f, 6.4f, 0, -1.5708f, p->accent, 32);
+  floodlight(H - 0.2f, 6.4f, 0, 1.5708f, p->accent, 32);
   if (tune("centre", 1) > 0.5f) accent_light(0, 3.5f, 0, 1.0f, 0.7f, 0.35f, 55, 16);
   /* the houses: a cornice and a timber band round each roof, lit windows on the street faces between the doors */
   for (int i = 0; i < 4; i++) {
@@ -848,12 +1106,19 @@ static void dress_courtyard(const palette *p) {
     trim(cx, 3.42f, cz, 18.2f, 0.18f, 18.2f, K_TRIM, 0);
     static const float WX[2] = { 14.85f, 22.4f }, WZ[2] = { 13.4f, 20.6f };
     for (int k = 0; k < 2; k++) { /* between the doors: the outer faces and the faces on the cross streets */
-      trim(sx * 24.04f, 1.2f, sz * WX[k], 0.06f, 1.3f, 1.2f, K_WINDOW, 0);
-      trim(sx * WZ[k], 1.2f, sz * 24.04f, 1.2f, 1.3f, 0.06f, K_WINDOW, 0);
-      trim(sx * 5.96f, 1.2f, sz * WX[k], 0.06f, 1.3f, 1.2f, K_WINDOW, 0);
-      trim(sx * WX[k], 1.2f, sz * 5.96f, 1.2f, 1.3f, 0.06f, K_WINDOW, 0);
+      int wx = sx > 0 ? 3 : 2, wz = sz > 0 ? 1 : 0;
+      house_window(wall_of(wx^1, -24), sx*sz*WX[k], i*8+k);
+      house_window(wall_of(wz^1, -24), -sx*sz*WZ[k], i*8+k+2);
+      house_window(wall_of(wx, 6), -sx*sz*WX[k], i*8+k+4);
+      house_window(wall_of(wz, 6), sx*sz*WX[k], i*8+k+6);
     }
-    (void)cx, (void)cz;
+    /* The square piers support the lintels at the street mouths. */
+    float px = sx*4.9f, pz = sz*4.9f;
+    trim(px, .008f, pz, 1.18f, .32f, 1.18f, K_ACCENT, 0);
+    trim(px, .32f, pz, 1.13f, .13f, 1.13f, K_CLAD, 0);
+    trim(px, 3.42f, pz, 1.16f, .24f, 1.16f, K_TRIM, 0);
+    trim(px, 3.66f, pz, 1.34f, .40f, 1.34f, K_CLAD, 0);
+    trim(px, 4.06f, pz, 1.43f, .115f, 1.43f, K_ACCENT, 0);
   }
 }
 
@@ -869,6 +1134,39 @@ static void dress_terraces(const palette *p) {
   floodlight(-H + 0.2f, 8.4f, 0, -1.5708f, p->accent, 130);
   floodlight(H - 0.2f, 8.4f, 0, 1.5708f, p->accent, 130);
   accent_light(0, 2.4f, 0, 0.2f, 0.85f, 0.8f, 60, 18);
+  /* A dark splash guard, inset glazing and overhead ducts break up the
+   * lengths of bare concrete in the enclosed galleries below the deck. */
+  for (int i = 0; i < 4; i++) {
+    wall_frame f = wall_of(i, H);
+    on_wall(&f, 0, -.012f, .01f, 51.7f, .76f, .087f, K_GIRDER);
+    on_wall(&f, 0, .071f, .69f, 51.7f, .08f, .062f, K_METAL);
+    on_wall(&f, 0, -.01f, 3.09f, 51.2f, .46f, .46f, K_CLAD);
+    for (int k = -3; k <= 3; k++) {
+      float s = k*7.3f;
+      on_wall(&f, s, -.01f, 1.44f, 3.54f, 1.29f, .075f, K_METAL);
+      on_wall(&f, s, .06f, 1.57f, 3.24f, 1.03f, .04f, K_WINDOW);
+      for (int j = -1; j <= 1; j++)
+        on_wall(&f, s+j*.81f, .09f, 1.53f, .072f, 1.14f, .067f, K_METAL);
+      on_wall(&f, s+2.67f, -.01f, .01f, .28f, 3.58f, .23f, K_METAL);
+      on_wall(&f, s+2.67f, .21f, 1.72f, .091f, 1.28f, .034f, K_LAMP);
+    }
+  }
+  /* Dock collars at the waterline with recessed orange locator strips
+   * at the island corners. Keep the middle clear for the bridge ramps. */
+  for (int i = 0; i < 4; i++) {
+    wall_frame island = wall_of(i^1, -3.5f);
+    float sx = (i&1) ? 1 : -1, sz = (i&2) ? 1 : -1;
+    float x = sx*6.75f, z = sz*6.75f;
+    trim(x, .38f, z, 2.59f, .23f, 2.59f, K_CLAD, 0);
+    trim(x, 1.86f, z, 2.57f, .14f, 2.57f, K_METAL, 0);
+    for (int side = -1; side <= 1; side += 2) {
+      float s = side*2.56f;
+      on_wall(&island, s, -.01f, .42f, 1.80f, .62f, .05f, K_CLAD);
+      on_wall(&island, s, .038f, .74f, 1.79f, .22f, .07f, K_METAL);
+      on_wall(&island, s, .10f, .81f, 1.29f, .069f, .024f, K_LAMP);
+      trim(x+side*1.19f, .61f, z, .15f, 1.25f, 2.54f, K_GIRDER, 0);
+    }
+  }
   /* hazard lips along the pit's rim and the ledges */
   for (int s = -1; s <= 1; s += 2) {
     trim(0, A.top, s * 12.15f, 24.6f, 0.014f, 0.3f, K_TRIM, 0);
@@ -901,6 +1199,43 @@ static void sk_cyl(mesh_build *b, float x, float y0, float z, float r0, float r1
     mb_quad(b, v0, v1, v2, v3i);
   }
 }
+/* Irregular belts of firs on the crest behind the field. Only the last
+ * four metres of terrain are used, beyond the background crowd lanes. */
+static void field_edge(void) {
+  sk_rng = 4109;
+  const float bark[3] = { .22f,.22f,.19f };
+  for (int i = 0; i < 4; i++) {
+    wall_frame f = wall_of(i, 137);
+    for (int k = 0; k < 65; k++) {
+      float along = -130+4*k+sk_rand()*3.4f;
+      float group = cw_sin(.12f*along+i) + cw_sin(.049f*along-i);
+      if (group < -.55f) continue;
+      float shift = sk_rand()*2.5f;
+      float x = f.cx + f.tx*along - shift*f.nx, z = f.cz + f.tz*along - shift*f.nz;
+      float y = bg_height(x,z)-.48f, h = 5+group+sk_rand()*8;
+      sk_cyl(&MB[K_CRATE],x,y,z,.35f,.17f,h*.58f,5,bark);
+      if (group>.54f || sk_rand()<.29f) {
+        /* Multi-stemmed oaks and taller, narrower poplars. */
+        float w = h*(.16f+.19f*sk_rand());
+        for (int j=0; j<4; j++) {
+          float sn, cs;
+          cw_sincos((float)j*2.1f,&sn,&cs);
+          float dx = j ? sn*w*.67f : 0, dz = j ? cs*w*.67f : 0;
+          float r = (.44f+.36f*sk_rand())*w, t = y+h*(j ? .32f : .47f);
+          float tint[3] = { .29f+sk_rand()*.34f,.43f+sk_rand()*.14f,.25f };
+          sk_cyl(&MB[K_LEAF],x+dx,t,z+dz,.17f,r,h*.23f,7,tint);
+          sk_cyl(&MB[K_LEAF],x+dx,t+h*.23f,z+dz,r,r*.68f,h*.21f,7,tint);
+          sk_cyl(&MB[K_LEAF],x+dx,t+h*.44f,z+dz,r*.68f,.01f,h*.12f,7,tint);
+        }
+      } else for (int j = 0; j < 4; j++) {
+        float r = (1.5f+sk_rand()*1.35f)*(1-j*.17f);
+        float tint[3] = { .14f+.07f*j,.24f+.075f*j,.29f+.045f*j };
+        sk_cyl(&MB[K_LEAF],x,y+h*(.13f+.17f*j),z,r,.012f,h*.39f,7,tint);
+      }
+    }
+  }
+}
+
 static void skyline_foundry(void) {
   const int id = 0;
   mesh_build hull = { 0 }, lit = { 0 };
@@ -1000,6 +1335,8 @@ static void ab_head(int id, cw_node world_root) {
   CW_PROFILE_SCOPE("arena.head");
   nstand = 0;
   bg_have = false;
+  memset(field_surface,0,sizeof field_surface);
+  memset(field_verts, 0, sizeof field_verts);
   memset(&A, 0, sizeof A);
   A.id = id;
   A.root = world_root;
@@ -1023,7 +1360,13 @@ static void ab_head(int id, cw_node world_root) {
     case 0: dress_foundry(p); break;
     case 1: dress_courtyard(p); break;
     case 2: dress_terraces(p); break;
-    default: break; /* the Battle map: no shell, its ground, field wall and berm are level pieces */
+    case ARENA_BATTLE:
+      if (bg_have) {
+        field_normals();
+        field_grass();
+        if (tune("skyline", 1) > .5f) field_edge();
+      }
+      break;
   }
   if (tune("skyline", 1) > 0.5f && id < ARENA_BATTLE) { if (id == 0) skyline_foundry(); else skyline(id); } /* ARENA_T_skyline=0 (autopilot): the void, for before and after */
   AB.sep_on = tune("separate", 1) > 0.5f;
@@ -1132,7 +1475,7 @@ static void ab_extras(void) {
   /* clouds: a sky plane high over the arena, added over the procedural sky and faded out well before the far plane */
   if (tune("clouds", 1) > 0.01f) {
     static const float CL[ARENAS][5] = { /* coverage, tint r g b (linear), height */
-      { 0.42f, 1.9f, 1.7f, 1.45f, 70 }, { 0.32f, 2.0f, 2.0f, 2.05f, 80 }, { 0.55f, 1.5f, 0.7f, 0.55f, 60 }, { 0.38f, 2.0f, 2.0f, 2.05f, 110 } };
+      { 0.49f, 1.9f, 1.7f, 1.45f, 54 }, { 0.51f, 1.63f, 1.67f, 1.75f, 54 }, { 0.55f, 1.5f, 0.7f, 0.55f, 60 }, { 0.56f, 1.68f, 1.77f, 1.92f, 42 } };
     const float *cl = CL[id];
     mesh_build g = { 0 };
     const int cells = 24;
@@ -1398,13 +1741,13 @@ typedef struct mood {
 
 static const mood MOODS[ARENAS] = {
   /* FOUNDRY: late afternoon sun raking through the roof trusses, warm key, cool steel shadows, sodium lamps */
-  { 16.0f, 14, 20, 4.4f, 1.0f, 0.8f, 1.0f, 0.39f, 0.0065f, 0.12f, 0.35f, { 0.12f, 0.25f, 0.42f, 1 }, -0.18f, 0.16f, 1.85f, 1, "luts/foundry.cube", 0.12f, 1 },
+  { 16.0f, 14, 20, 4.4f, 1.0f, 0.8f, 1.0f, 0.57f, 0.008f, 0.12f, 0.35f, { 0.12f, 0.25f, 0.42f, 1 }, -0.05f, 0.16f, 1.85f, 1, "luts/foundry.cube", 0.18f, 1 },
   /* COURTYARD: clear morning, crisp shadows, warm stone against a deep blue sky */
-  { 9.6f, 20, 130, 4.6f, 1.1f, 0.6f, 1.0f, 0.1f, 0.0015f, 0.1f, 0.35f, { 0.45f, 0.5f, 0.58f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
+  { 9.6f, 20, 130, 3.75f, 1.18f, 0.6f, 1.0f, 0.17f, 0.0038f, 0.1f, 0.35f, { 0.45f, 0.5f, 0.58f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
   /* TERRACES: dusk, a low red sun, violet haze, the lamps coming on over wet slate */
-  { 17.5f, 10, 250, 3.6f, 1.0f, 1.2f, 1.1f, 0.3f, 0.004f, 0.1f, 0.6f, { 0.2f, 0.16f, 0.24f, 1 }, 0.1f, 0.4f, 1.4f, 1, "luts/terraces.cube", 0.15f, 1 },
+  { 17.5f, 10, 250, 3.6f, 1.0f, 1.2f, 1.1f, 0.34f, 0.0055f, 0.1f, 0.6f, { 0.2f, 0.16f, 0.24f, 1 }, 0.04f, 0.29f, 1.6f, 1, "luts/terraces.cube", 0.15f, 1 },
   /* FARMLANDS: late morning over open country, a light haze that pales the far hills */
-  { 10.5f, 18, 60, 4.5f, 1.05f, 0.7f, 1.0f, 0.32f, 0.0022f, 0.05f, 0.4f, { 0.55f, 0.6f, 0.66f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
+  { 8.4f, 18, 60, 4.3f, 1.12f, 0.7f, 1.0f, 0.32f, 0.0031f, 0.05f, 0.4f, { 0.55f, 0.6f, 0.66f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
 };
 
 void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_node post) {
@@ -1414,9 +1757,9 @@ void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_n
   cw_node_set(env, "sky_color", cw_val_color(p->sky_top.r, p->sky_top.g, p->sky_top.b, 1));
   cw_node_set(env, "ground_color", cw_val_color(p->floor.r * 0.5f, p->floor.g * 0.5f, p->floor.b * 0.5f, 1));
   cw_node_set(env, "ambient_energy", cw_val_float(tune("ambient", m->ambient)));
-  /* Cool skylight in the foundry balances the pools under the sodium lamps. */
-  cw_node_set(env, "ambient_color", id == 0 ? cw_val_color(.46f,.73f,1,1) : cw_val_color(1,1,1,1));
-  cw_node_set(env, "hemi_energy", cw_val_float(id == 0 ? .42f : 0));
+  /* Blue skylight keeps the shaded stone and steel distinct from the warm pools of light. */
+  cw_node_set(env, "ambient_color", id == 0 ? cw_val_color(.46f,.73f,1,1) : id == 1 ? cw_val_color(.54f,.76f,1,1) : cw_val_color(1,1,1,1));
+  cw_node_set(env, "hemi_energy", cw_val_float(id == 0 ? .72f : id == 1 ? .47f : 0));
   cw_node_set(sky, "time_of_day", cw_val_float(tune("tod", m->tod)));
   cw_node_set(sky, "declination", cw_val_float(m->decl));
   cw_node_set(sky, "north", cw_val_float(m->north));
@@ -1435,6 +1778,7 @@ void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_n
   cw_node_set(post, "bloom_threshold", cw_val_float(m->bloom_thresh));
   cw_node_set(post, "ssr", cw_val_bool(m->ssr != 0 && tune("ssr", 1) > 0.5f));
   cw_node_set(post, "grade", cw_val_bool(tune("grade", 1) > 0.5f));
+  cw_node_set(post, "grade_intensity", cw_val_float(id == 1 ? .66f : 1));
   cw_node_set(post, "lut", cw_val_string(m->lut));
   {
     static const char *TM[] = { "NONE", "LINEAR", "REINHARD", "CINEON", "ACES_FILMIC", "AGX", "NEUTRAL" };
@@ -1624,7 +1968,16 @@ static float sk_hill(float x, float z) {
   float t = (r - 44) / 30;
   float ease = t < 1 ? t * t * (3 - 2 * t) : 1;                         /* the valley floor curves up into the slopes */
   float h = (r - 44) * slope * ease;
-  h += (r > 140 ? (r - 140) * (0.45f + 0.25f * sinf(4 * a + 1.3f)) : 0); /* the far ridges */
+  /* A broken limestone rim, with a second shoulder above the village.
+   * Keep the valley floor smooth under the farms. */
+  if (r > 140) {
+    /* A ridged profile with narrow ravines. Drift across the slope
+     * so the light picks out layered, diagonal ribs of rock. */
+    float u = a + (r-144)*.0016f;
+    float teeth = fabsf(sinf(17*u+.4f))*.19f + fabsf(sinf(27*u+1.6f))*.14f
+                + fabsf(sinf(59*u+1.1f))*.12f + fabsf(sinf(83*u-.9f))*.063f;
+    h += (r-140)*(1.02f + .34f*sinf(4*a+1.3f) + .28f*sinf(7*a) + .24f*sinf(11*a+2) - teeth);
+  }
   h += ease * (2.2f * sinf(x * 0.071f + 0.4f) * sinf(z * 0.063f + 1.1f) + 1.1f * sinf(x * 0.17f + z * 0.13f));
   return h - 0.3f;
 }
@@ -1633,7 +1986,7 @@ static float sk_city(float x, float z) { (void)x, (void)z; return -0.3f; }
 /* the ground: a ring from just past the walls to the edge, its colour from fields and groves (courtyard) or the city's
  * roofs and streets (terraces) */
 static void sk_ground(float (*hf)(float, float), bool town) {
-  const int NA = 128, NR = 34;
+  const int NA = town ? 384 : 128, NR = 34;
   float rad[NR + 1];
   for (int j = 0; j <= NR; j++) { float t = (float)j / NR; rad[j] = 33 + 142 * t * (0.55f + 0.45f * t); }
   int base = SK.b.nv;
@@ -1647,7 +2000,14 @@ static void sk_ground(float (*hf)(float, float), bool town) {
         float m = 0.5f + 0.5f * sinf(x * 0.05f + 0.3f) * sinf(z * 0.043f + 1.7f), q = 0.5f + 0.5f * sinf(x * 0.11f - z * 0.09f + 0.8f);
         float g[3], dry[3], field[3];
         sk_srgb(0.27f, 0.32f, 0.15f, g), sk_srgb(0.48f, 0.43f, 0.27f, dry), sk_srgb(0.40f, 0.30f, 0.19f, field);
-        for (int k = 0; k < 3; k++) c[k] = g[k] * m + dry[k] * (1 - m) * (1 - q * 0.6f) + field[k] * (1 - m) * q * 0.6f;
+        float stone = CW_CLAMP((r-137)/23, 0, 1);
+        float ridge = .54f+.36f*q+.1f*sinf(.64f*p.y+.13f*x-.23f*z);
+        float snow = CW_CLAMP((p.y-57+5*m)/12,0,1)*CW_CLAMP((n.y-.39f)*2.4f,0,1);
+        for (int k = 0; k < 3; k++) {
+          float grass = g[k]*m + dry[k]*(1-m)*(1-q*.6f) + field[k]*(1-m)*q*.6f;
+          float rock = (.059f+.036f*k)*ridge;
+          c[k] = grass*(1-stone) + (rock*(1-snow)+.68f*snow)*stone;
+        }
       } else sk_srgb(0.07f, 0.07f, 0.08f, c);
       sk_vert(p, n, c);
     }
@@ -1703,13 +2063,18 @@ static void sk_house(uint32_t *rs, float x, float z, float w, float d, float sto
   int nf = sk_faces_toward(&f, w, d, fc);
   bool shutters = sk_rnd(rs) < 0.35f;
   for (int k = 0; k < nf; k++) {
+    sk_rect(&fc[k],0,floor0+h-.28f,fc[k].w,.28f,.055f,tile,-1);
     int cols = (int)(fc[k].w / 2.6f);
     if (cols < 1) continue;
     for (int s = 0; s < (int)storeys; s++)
       for (int c = 0; c < cols; c++) {
         if (sk_rnd(rs) < 0.15f) continue;
         float cx = -fc[k].w / 2 + fc[k].w * ((float)c + 0.5f) / (float)cols, y = floor0 + 0.9f + (float)s * 3.0f;
-        sk_rect(&fc[k], cx, y, 0.85f, 1.3f, 0.06f, shutters ? shut : dark, -1);
+        sk_rect(&fc[k],cx,y,.85f,1.3f,.06f,dark,-1);
+        if (shutters) {
+          sk_rect(&fc[k],cx-.63f,y,.39f,1.3f,.07f,shut,-1);
+          sk_rect(&fc[k],cx+.63f,y,.39f,1.3f,.07f,shut,-1);
+        }
       }
   }
   if (nspot < 400) SPOT[nspot++] = (sk_spot){ x, z, 0.5f * sqrtf(w * w + d * d) + 1.0f };
@@ -1736,8 +2101,9 @@ static void sk_tree(uint32_t *rs, float x, float z, bool cypress) {
   if (cypress) {
     sk_srgb(0.10f + sk_rnd(rs) * 0.03f, 0.17f + sk_rnd(rs) * 0.04f, 0.09f, g);
     float h = 9 + sk_rnd(rs) * 6, r = 0.9f + sk_rnd(rs) * 0.4f;
-    sk_cyl_v(x, y, z, r * 0.7f, r, h * 0.35f, 7, g);
-    sk_cyl_v(x, y + h * 0.35f, z, r, 0.05f, h * 0.65f, 7, g);
+    sk_cyl_v(x, y, z, r*.44f, r, h*.28f, 6, g);
+    sk_cyl_v(x, y+h*.28f, z, r, r*.72f, h*.45f, 6, g);
+    sk_cyl_v(x, y+h*.73f, z, r*.72f, .04f, h*.27f, 6, g);
   } else { /* an olive or a stone pine: a short trunk and a round, flattened crown */
     sk_srgb(0.22f + sk_rnd(rs) * 0.06f, 0.27f + sk_rnd(rs) * 0.05f, 0.14f, g);
     float r = 2.0f + sk_rnd(rs) * 1.6f, t = 1.4f + sk_rnd(rs);
@@ -1821,6 +2187,16 @@ static void sk_town(void) {
         if (sk_free(x, z, 2.5f)) sk_tree(&rs, x, z, false);
       }
   }
+  /* Cypress breaks on the near slopes put a dark layer in front of the
+   * much paler plaster houses. Keep their bases below the terrain. */
+  for (int grove = 0; grove < 17; grove++) {
+    float bearing = (grove+.5f)*6.2831853f/17, distance = 48+sk_rnd(&rs)*14;
+    for (int k = 0; k < 6; k++) {
+      float a = bearing + k*.051f, r = distance+sk_rnd(&rs)*9;
+      float x = sinf(a)*r, z = cosf(a)*r;
+      if (sk_free(x, z, 2.5f)) sk_tree(&rs, x, z, k != 2 && k != 4);
+    }
+  }
   for (int i = 0; i < 90; i++) { /* trees over the hills */
     float a = sk_rnd(&rs) * 6.2831853f, r = 60 + sk_rnd(&rs) * 110, x = sinf(a) * r, z = cosf(a) * r;
     if (sk_free(x, z, 3)) sk_tree(&rs, x, z, sk_rnd(&rs) < 0.35f);
@@ -1874,7 +2250,19 @@ static void sk_building(uint32_t *rs, float x, float z, float w, float d, float 
     if (p == parts - 1) {
       if (sk_rnd(rs) < 0.5f) sk_box(&f, pw * 0.15f, -pd * 0.1f, pw * 0.35f, pd * 0.35f, y1 - 0.1f, y1 + 3, dark, true); /* plant room */
       if (h > *tallest) *tallest = h, *top_at = sk_v3(x, y1, z);
-      if (h > 36) sk_glow_box(x + pw * 0.4f, y1, z + pd * 0.4f, 0.35f, GLOW_RED);
+      if (h > 23) {
+        /* Rooftop plant and a vent stack interrupt the rectangular silhouettes.
+         * Pick their side by block so the skyline's random stream is unchanged. */
+        float side = x*z < 0 ? -.29f : .29f;
+        sk_box(&f, 0, 0, pw+.38f, pd+.38f, y1-.45f, y1+.13f, dark, true);
+        sk_box(&f, -pw*.21f, pd*side, pw*.34f, pd*.24f, y1, y1+1.72f, alb, true);
+        sk_box(&f, -pw*.21f, pd*side, .32f, .32f, y1+1.60f, y1+4.21f, pane, true);
+        if (office) {
+          for (int k = 0; k < nf; k++)
+            sk_rect(&fc[k], fc[k].w*.38f, y1-(y1-y0)*.36f, .31f, (y1-y0)*.33f, .14f, NULL, GLOW_COOL);
+        }
+      }
+      if (h > 36) sk_glow_box(x - pw * .21f, y1+4.21f, z + pd * (x*z < 0 ? -.29f : .29f), .22f, GLOW_RED);
     }
     y0 = y1 - 0.1f;
   }
@@ -1976,7 +2364,7 @@ static void skyline(int id) {
   memset(&SK, 0, sizeof SK);
   SK.id = id;
   SK.sun_az = atan2f(sun.x, sun.z);
-  if (id == 1) SK.k = tune("hzk", 1 / 160.0f), SK.hscale = 140, SK.fmax = tune("hzmax", 0.85f); /* morning: the far ridges pale toward the sky */
+  if (id == 1) SK.k = tune("hzk", 1 / 194.0f), SK.hscale = 168, SK.fmax = tune("hzmax", 0.85f); /* morning: the far ridges pale toward the sky */
   else SK.k = tune("hzk", 1 / 200.0f), SK.hscale = 110, SK.fmax = tune("hzmax", 0.6f); /* dusk: the towers toward the sunset stay dark against it */
   sk_ground(id == 1 ? sk_hill : sk_city, id == 1);
   if (id == 1) sk_town();
