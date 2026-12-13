@@ -121,6 +121,8 @@ static void clip_face(const char *c, float u, float *o, int temper) {
   else if (IS("jump")) o[T_EFFORT] = 0.6f * bump(u);
   else if (IS("punch1")) o[T_SNARL] = strike(0.35f, u);
   else if (IS("punch2")) o[T_SNARL] = strike(0.38f, u);
+  else if (IS("stomp")) o[T_EFFORT] = strike(.36f, u);
+  else if (IS("dashkick")) o[T_SNARL] = strike(.22f, u);
   else if (IS("kick")) o[T_SNARL] = strike(0.38f, u);
   else if (IS("stab")) o[T_SNARL] = strike(0.4f, u);
   else if (IS("knee")) o[T_SNARL] = strike(0.32f, u);

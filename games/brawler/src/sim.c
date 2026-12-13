@@ -79,10 +79,10 @@ const atk_data ATK[] = {
   [A_BARGE] = { "shoulder", 50, 6, 34, 11, 1.3f, 0.85f, 2, 0.0f }, /* the heckler lowers a shoulder and runs along the lane */
   [A_FLASH] = { "flash", 40, 2, 12, 8, 1.35f, 0.9f, 1, 0.5f }, /* the creep throws his coat open wide and lunges: a stagger (his own clip; the tell is its first 0.43 s) */
   /* the fighters' combo toolbox */
-  [A_DASH] = { "kick", 34, 5, 18, 13, 1.4f, 0.75f, 2, 0.9f },    /* attack while running: a running kick that carries on through */
+  [A_DASH] = { "dashkick", 34, 5, 18, 13, 1.4f, 0.75f, 2, 0.9f },    /* attack while running: a running kick that carries on through */
   [A_BACK] = { "punch2", 24, 5, 12, 11, 1.25f, 0.75f, 1, 0.3f }, /* attack with the stick away and an enemy behind: a turning backfist */
   [A_LAUNCH] = { "finisher", 38, 12, 20, 10, 1.35f, 0.8f, 3, 0.2f }, /* kick after two punches: knock 3 pops the body up for a juggle */
-  [A_STOMP] = { "kick", 30, 10, 16, 7, 1.05f, 0.7f, 0, 0.0f },   /* attack over a body on the ground with nobody standing in reach: a stomp */
+  [A_STOMP] = { "stomp", 30, 10, 16, 7, 1.05f, 0.7f, 0, 0.0f },   /* attack over a body on the ground with nobody standing in reach: a stomp */
 };
 /* attacks that need the long (heavy) telegraph and a danger ring on the street */
 static bool heavy_atk(int k) { return k == A_SLAM || k == A_SWING || k == A_BSPIN || k == A_RUSH || k == A_FLICK || k == A_HAYMAKER || k == A_BARGE || k == A_FLASH; }

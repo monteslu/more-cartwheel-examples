@@ -350,6 +350,9 @@ clip('kick', 0.55, false, keyed([
   [0.37, KICK_EXT, 'io'],
   [0.45, G({ UpperLegR: { r: [-1.2, 0, -0.1] }, LowerLegR: { r: [1.7, 0, 0] } }), 'io'],
   [0.55, GUARD, 'io']]));
+// Hero leg paths are solved in fighterPose. NPC kicks keep the original keys.
+for (const [name,ticks] of [['dashkick',34],['stomp',30]])
+  clip(name, ticks/60, false, () => GUARD, ['rook','mika','jet','dolly']);
 const FLY = G({ Hips: { p: [0, 0, 0], r: [-0.2, 0, 0] }, Spine: { r: [-0.35, 0, 0] }, Chest: { r: [-0.2, 0, 0] }, Head: { r: [0.3, 0, 0] },
   UpperLegR: { r: [-1.6, 0, -0.1] }, LowerLegR: { r: [0.05, 0, 0] }, FootR: { r: [0.5, 0, 0] }, UpperLegL: { r: [-0.3, 0, 0.1] }, LowerLegL: { r: [1.9, 0, 0] },
   UpperArmL: { r: [-0.6, 0, 1.0] }, UpperArmR: { r: [0.3, 0, -1.0] }, LowerArmL: { r: [-0.8, 0, 0] }, LowerArmR: { r: [-0.8, 0, 0] } });
@@ -743,8 +746,8 @@ function build(sp) {
     // Let the outer thigh draw the fabric down from the hip. Keep the
     // centre seam on the pelvis so a lifted knee cannot pull it across.
     const outer = ss(.025,.165,Math.abs(P[0]));
-    const thigh = ss(0,.064,Math.abs(P[0])+Math.max(0,yHip-.051-y)*1.064);
-    const a = hero ? ss(yHip+.064, yHip-.119-.112*outer, y)*thigh : ss(yHip+.07, yHip-.08, y);
+    const thigh = ss(0,.086,Math.abs(P[0])+Math.max(0,yHip-.033-y)*.98);
+    const a = hero ? ss(yHip+.064, yHip-.104-.127*outer, y)*thigh : ss(yHip+.07, yHip-.08, y);
     const b = ss(yKn + d, yKn - d, y), c = ss(yAn + .06, yAn, y);
     return [[BI.Hips, 1 - a], [BI['UpperLeg' + sd], a * (1 - b)], [BI['LowerLeg' + sd], a * b * (1 - c)], [BI['Foot' + sd], a * b * c]];
   };
@@ -1646,7 +1649,7 @@ function build(sp) {
           p[0] -= sx * .011 * gauss(y-yHip+.153,.11) * Math.max(0,sx*ca);
           p[0] += sx * .012 * gauss(y-yHip+.032,.077) * Math.max(0,sx*ca);
           p[0] = lerp(p[0], sx*hip.ru*signed(Math.max(0,sx*ca))*mod,t);
-          p[1] -= .117*inside*t;
+          p[1] -= .088*inside*t;
           p[2] = lerp(p[2], hip.c[2]+hip.rv*signed(sa)*mod,t);
           p[2] -= .014*gauss(y-yHip+.112,.074)*Math.max(0,sa);
         };
@@ -1828,6 +1831,7 @@ const strike = (peak) => (u) => ss(0, peak, u) * (1 - 0.55 * ss(0.72, 1, u)); //
 const hitEnv = (u) => ss(0, 0.12, u) * (1 - 0.6 * ss(0.45, 1, u));
 const CLIP_FACE = {
   run: () => [['effort', 0.4]], jump: (u) => [['effort', 0.6 * Math.sin(u * PI)]],
+  dashkick: (u) => [['snarl', strike(.22)(u)]], stomp: (u) => [['effort', strike(.36)(u)]],
   punch1: (u) => [['snarl', strike(0.35)(u)]], punch2: (u) => [['snarl', strike(0.38)(u)]], kick: (u) => [['snarl', strike(0.38)(u)]],
   stab: (u) => [['snarl', strike(0.4)(u)]], knee: (u) => [['snarl', strike(0.32)(u)]],
   finisher: (u) => [['shout', strike(0.45)(u)]], haymaker: (u) => [['effort', ss(0, 0.3, u) * (1 - ss(0.38, 0.44, u))], ['shout', ss(0.38, 0.46, u) * (1 - 0.7 * ss(0.6, 1, u))]], jumpkick: (u) => [['shout', strike(0.25)(u)]], swing: (u) => [['shout', strike(0.45)(u)]],
@@ -1890,7 +1894,7 @@ const travelSpeed = { rook:3.5, mika:3.9, jet:3.6, dolly:3 };
 // Place the sole in character space, then solve in the rotating pelvis
 // frame. In particular, hip yaw in a cross must not drag the rear shoe
 // across the street. The toe and heel roll about the bottom of the sole.
-function legTo(sp, p, side, s, z, lift, toe, spread, yaw) {
+function legTo(sp, p, side, s, z, lift, toe, spread, yaw, highKick = false) {
   const pelvis = quat(p.Hips.r);
   const hw = sp.hw ?? .10;
   const height = .044*C(toe) + (toe > 0 ? .195 : -.086)*S(toe) + lift;
@@ -1899,7 +1903,20 @@ function legTo(sp, p, side, s, z, lift, toe, spread, yaw) {
   const [dx,dy,dz] = sub(local,[s*hw,-.06,0]);
   const d = Math.min(.8695,Math.hypot(dx,dy,dz));
   const knee = Math.acos((d*d-.44*.44-.43*.43)/(2*.44*.43));
-  const thigh = -Math.atan2(dz,Math.hypot(dx,dy))-Math.atan2(.43*S(knee),.44+.43*C(knee));
+  const bend = Math.atan2(.43*S(knee),.44+.43*C(knee));
+  if (highKick) {
+    // Pitch towards the target before opening the hip. Solving roll from
+    // the vertical drop would flip the knee sideways at hip height.
+    const pitch = -Math.atan2(dz,-dy);
+    const roll = Math.atan2(dx,Math.hypot(dy,dz));
+    const upper = qmul(quat([pitch,0,0]),quat([-bend,0,roll]));
+    const shin = qmul(qmul(pelvis,upper),quat([knee,0,0]));
+    p['UpperLeg'+side] = {q:upper};
+    p['LowerLeg'+side] = {r:[knee,0,0]};
+    p['Foot'+side] = {q:qmul(qconj(shin),quat([toe,yaw,0]))};
+    return;
+  }
+  const thigh = -Math.atan2(dz,Math.hypot(dx,dy))-bend;
   const roll = Math.atan2(dx,-dy);
   p['UpperLeg'+side] = {r:[thigh,0,roll]};
   p['LowerLeg'+side] = {r:[knee,0,0]};
@@ -1940,6 +1957,47 @@ const styles = {
   jet:   [.133, .315, .295, .27, .29, .54],
   dolly: [.127, .235, .26, -.06, .225, .28],
 };
+// The three attacks have different active windows in sim.c. Measure the
+// arcs in ticks to keep a key on each contact even in the short dash.
+function kickPose(sp, p, name, f) {
+  const dash = name === 'dashkick', stomp = name === 'stomp';
+  const [drop, lead, trail] = styles[sp.name];
+  const chamber = dash ? 3 : stomp ? 6 : 9;
+  const first = dash ? 5 : stomp ? 10 : 14;
+  const last = dash ? 18 : stomp ? 16 : 23;
+  const end = dash ? 34 : stomp ? 30 : 33;
+  const retract = end - 6;
+  const up = ss(0,chamber,f) * ss(end,retract,f);
+  const drive = ss(chamber,first,f) * ss(retract,last,f);
+  const pivot = ss(0,first,f) * ss(end,last,f);
+  const arc = dash ? ss(3,10,f)*ss(19,10,f) : 0;
+  const sink = dash ? gauss(f-21,3) : stomp ? gauss(f-12,4) : gauss(f-5,3);
+  const thrust = stomp ? .15 : dash ? .17 : .24;
+  const tilt = stomp ? .26 : sp.name === 'jet' ? -.48 : -.35;
+  const yaw = .31*pivot;
+  p.Hips = {p:[.09*up, -drop + .048*up + .14*arc - .086*sink, thrust*pivot],
+    r:[0,yaw,-.048*up]};
+  // The dash travels 75 mm per tick until tick 17. Push off the street,
+  // fold the support leg in flight, then absorb the landing on that leg.
+  const support = dash ? lead + (.375*ss(6,18,f) - .075*Math.min(f,5))/sp.scale : lead;
+  legTo(sp,p,'L',1,support,.28*arc,.39*arc,.061,.09+.37*pivot);
+  const high = sp.name === 'jet' ? 1.12 : sp.name === 'mika' ? 1.02 : .92;
+  const z = lerp(-trail,.27,up) + (stomp ? .39 : .84)*drive;
+  const lift = .49*up + ((stomp ? .18 : dash ? .87 : high) - .49)*drive;
+  const toe = lerp(.32,stomp ? .05 : -1.23,drive)*up;
+  legTo(sp,p,'R',-1,z,lift,toe,.061,-.39*(1-up),true);
+  // Oppose the pelvis with the rib cage. Keep the eyes on the target.
+  const lean = .16 - .24*up + tilt*drive + .23*sink;
+  p.Spine = {r:[.64*lean,-.51*yaw,.09*up]};
+  p.Chest = {r:[.36*lean,-.84*yaw,.07*up]};
+  p.Neck = {r:[.09,.14*yaw,0]};
+  p.Head = {r:[-.87*lean+.44*(stomp ? up : 0),.21*yaw,-.1*up]};
+  p.UpperArmL = {r:[-.55-.39*up,-.15,.32+.14*up]};
+  p.LowerArmL = {r:[-2.15+.47*up,0,.16*up]};
+  p.UpperArmR = {r:[-.75+1.26*pivot,.15,-.25-.6*up]};
+  p.LowerArmR = {r:[-2.25+1.54*pivot,0,0]};
+}
+
 function fighterPose(sp, clip, t, pose) {
   if (!sp.hero) return pose;
   // Wrap the thumb across the index and middle fingers in a closed
@@ -1991,6 +2049,7 @@ function fighterPose(sp, clip, t, pose) {
       }
     }
   }
+  if (name === 'kick' || name === 'dashkick' || name === 'stomp') kickPose(sp,p,name,t*60);
   if (name === 'punch1' || name === 'punch2') {
     // The shoulder leads the wrist. Protect the opposite cheek through
     // extension, then draw the punching elbow down on the return.
@@ -2059,7 +2118,7 @@ function emit(sp) {
   glb.sceneNodes.push(...meshNodes, jointNodes[0]);
   for (const c of CLIPS) {
     if (c.only && !c.only.includes(sp.name)) continue;
-    const samples = sp.hero && c.name.startsWith('punch') ? 60 : 30;
+    const samples = sp.hero && (c.name.startsWith('punch') || ['kick','dashkick','stomp'].includes(c.name)) ? 60 : 30;
     // Fifty intervals put exact keys on both heel contacts and both toe-offs.
     const n = sp.hero && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
     const times = Array.from({ length: n }, (_, i) => (i / (n - 1)) * c.len);

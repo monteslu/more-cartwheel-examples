@@ -3,7 +3,7 @@
 // other leg reads as "gum" between the legs on wide poses), and vertices weighted to limbs on both sides of the body.
 //   node tools/check-skin.mjs [--max 8] [--clips kick,jumpkick,...] [name ...]
 // CHECK_SKIN_DIR=<dir> audits another models folder (the control: the models before the leg fix must fail).
-// Also check the playable guards, each planted phase of the gait and both punches. The
+// Also check the playable guards, each planted phase of the gait and the punches and kicks. The
 // attack clips used to slide the feet by nearly half a metre and sink the soles below the street.
 // Exit 1 on stretched triangles, weights crossing limbs, missing contacts or excessive foot drift.
 import { readFileSync } from 'node:fs';
@@ -63,7 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, walk: .44, run: .36 };
+const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, walk: .44, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -88,6 +88,7 @@ for (const name of names.length ? names : ALL) {
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
   const contacts = new Set();
   let drift = 0, gap = 0;
+  const badStrikes = new Set();
   let worst = { r: 0 }; const hot = new Map();
   for (const an of json.animations) {
     if (CLIPS && !CLIPS.includes(an.name)) continue;
@@ -113,6 +114,25 @@ for (const name of names.length ? names : ALL) {
           if (phase > check) continue;
           const m = W(joints[jname.indexOf(k ? 'FootR' : 'FootL')]);
           const sole = Math.min(m[13] - .044*m[5] - .086*m[9], m[13] - .044*m[5] + .195*m[9]);
+          // Check strike height through the active frames from sim.c.
+          // Only the support leg plants, and a dash has a flight phase.
+          const tick = t*60;
+          if (an.name === 'stomp' || an.name === 'kick' || an.name === 'dashkick') {
+            const dash = an.name === 'dashkick', stomp = an.name === 'stomp';
+            if (k) {
+              const active = stomp ? tick >= 10 && tick <= 16 : dash ? tick >= 5 && tick <= 18 : tick >= 14 && tick <= 23;
+              if (active && (stomp ? sole < .10 || sole > .29 || m[14] < .50 : sole < .65 || m[14] < .80))
+                badStrikes.add(an.name);
+              continue;
+            }
+            if (dash) {
+              if (tick > 3 && tick < 19) continue;
+              // Compare the landing separately from the moving takeoff.
+              points[tick > 3 ? 1 : 0].push([m[12], m[14] + (tick > 3 ? 0 : .075*tick)]);
+              gap = Math.max(gap, Math.abs(sole));
+              continue;
+            }
+          }
           gap = Math.max(gap, Math.abs(sole));
           points[k].push([m[12], m[14] + phase * len * speed[name]]);
         }
@@ -150,7 +170,8 @@ for (const name of names.length ? names : ALL) {
     }
   }
   const missing = speed[name] ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
-  const fail = hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
+  if (badStrikes.size) console.log(name, "missed strike height or reach", [...badStrikes]);
+  const fail = badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
   if (contacts.size) console.log(name, 'ankle drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
   if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;
