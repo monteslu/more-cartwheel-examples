@@ -1134,17 +1134,33 @@ function build(sp) {
   const faceJoints = hero ? Object.fromEntries(bonesOf(sp).map((name,i) => [name,i])) : BI;
   buildHead(m, M, faceJoints, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
   if (sp.shades && hero) {
-    // Close-fitting wraparounds with small brass hinges. Carry the
-    // temples back to the ears, leaving daylight below the frame.
-    const p = M.surf(0,.052);
-    p[2] += .006;
-    m.capsule('shades',add(p,[-.02,0,.003]),add(p,[.02,0,.003]),.006,.006,{bone:BI.Head,caps:1,n:6});
+    // Follow the swept lens with the rim. The bottom edge narrows
+    // towards the cheek and the outside corners turn back to the ears.
+    const p = add(M.surf(0,.052),[0,0,.009]);
+    const rod = (mat,a,b,r,t=r) => m.capsule(mat,add(p,a),add(p,b),r,t,{bone:BI.Head,n:7,caps:1});
+    rod('buckle',[-.014,.009,.001],[.014,.009,.001],.0026);
+    rod('pad',[-.014,.001,0],[.014,.001,0],.0035);
     for (const s of [-1,1]) {
-      const lens = add(p,[s*.041,-.001,-.004]);
-      m.ellipsoid('shades',lens,.043,.020,.010,{bone:BI.Head,e:3.4,steps:8,n:18,
-        U:norm([1,0,-s*.25]),V:norm([s*.25,0,1])});
-      m.ellipsoid('buckle',add(lens,[s*.036,.006,-.001]),.005,.004,.004,{bone:BI.Head,n:7,steps:4});
-      m.capsule('shades',add(lens,[s*.037,.004,-.006]),add(hc,[s*R,.018,-.016]),.006,.004,{bone:BI.Head,n:7,caps:1});
+      const section = (radius,depth) => ({
+        c:add(p,[s*.042,0,depth-.006]), U:X, V:[0,1,0], e:4,
+        ru:.037*radius, rv:.020*radius,
+        shape(q) {
+          const v=(q[1]-p[1])/.020;
+          const u=((q[0]-p[0])*s-.042)/.037;
+          q[0]+=s*.004*u*v;
+          q[1]+=.003*u;
+          q[2]-=.010*u+.006*u*u+.002*v*v;
+        }
+      });
+      m.loft('pad',[section(.89,-.004),section(1,-.002),section(1,.002),
+        section(.96,.004),section(.85,.004),section(.84,-.004)],{bone:BI.Head,n:20});
+      m.loft('shades',[section(.90,0),section(.88,.002),section(.68,.003),
+        section(.36,.004),section(.001,.0043)],{bone:BI.Head,n:20});
+      const hinge=[s*.079,.012,-.020];
+      const ear=sub(add(hc,[s*R*1.045,.015,-.027]),p);
+      rod('pad',hinge,ear,.005,.003);
+      rod('pad',ear,add(ear,[-s*.003,-.015,-.016]),.003,.0025);
+      rod('buckle',[s*.071,.012,-.011],[s*.081,.012,-.020],.0025);
     }
   } else if (sp.shades) { // pushed up on the forehead
     const P = M.surf(0, 0.4);
@@ -1276,14 +1292,20 @@ function build(sp) {
     }
   }
   if (hairCut === 'mohawk') { // shaved sides; a crest of tall stiff tufts along the midline over thin cores, tips raked back
-    const mid = (ang, k) => { const t = Math.max(-0.5, Math.cos(ang)) * k, r = headRing(t); return [0, r.c[1], r.c[2] + Math.sign(Math.sin(ang)) * r.rv * k]; };
+    const mid = (ang, k) => {
+      // Sample the surface first. Shrinking the latitude before looking up
+      // the radius leaves a gap where the crest crosses the crown.
+      const t = Math.max(-.5, Math.cos(ang)), r = headRing(hero ? t : t*k);
+      const y = hero ? lerp(hc[1],r.c[1],k) : r.c[1];
+      return [0,y,r.c[2]+Math.sign(Math.sin(ang))*r.rv*k];
+    };
     if (hero) {
       // An opaque comb under the fine tips holds up from the front and
       // at a distance where a ribbon can become thinner than a pixel.
       for (let i=0;i<15;i++) {
         const u=i/14, a=.57-2.24*u, p=mid(a,.95), d=norm(sub(p,hcC));
-        const h=.092+.055*S(PI*u);
-        m.cone('hair',p,add(p,mul(d,h)),.036,{n:10,ratio:.92,pow:.59,
+        const h=.076+.054*S(PI*u)+.012*S(i*2.35);
+        m.cone('hair',p,add(p,mul(d,h)),.029,{n:8,rings:4,ratio:.86,pow:.59,
           bend:[.009*S(i*1.37),.008,-.036], bone:BI.Head});
       }
     }
@@ -1296,7 +1318,7 @@ function build(sp) {
     for (let i = 0; i < 80; i++) {
       const u = i / 79, ang = lerp(0.62, -1.7, u), base = add(mid(ang, 0.985), [(rnd() - 0.5) * 0.022 * HS, 0, 0]);
       const h = (0.11 + 0.07 * Math.sin(u * PI) + 0.03 * rnd()) * HS * 1.15 * (sp.mohawk ?? 1), nn = norm(sub(base, hcC));
-      const dir = add(nn, [(rnd() - 0.5) * 0.25, 0.25, -0.15]);
+      const dir = add(nn, [(rnd() - 0.5) * (hero ? .43 : .25), 0.25, -0.15]);
       const pts = grow(base, dir, h, 5, (k, q, d) => add(d, [0, -0.02 * k, -0.07 * k]));
       const w = u > 0.55 ? [[BI.Head, 0.6], [BI.HairA, 0.4]] : [[BI.Head, 1]], tw = rnd() * PI;
       card(pts, 0.03 * HS, 0.004 * HS, PI / 2 + (rnd() - 0.5) * 0.4, () => w); card(pts, 0.022 * HS, 0.004 * HS, tw, () => w);
@@ -1836,7 +1858,7 @@ function writeFace(sp) {
     stubble: p.stubble ?? (sp.stubble ? 1 : 0), shadow: p.shadow ?? (sp.stubble ? 0.6 : 0), goatee: sp.goatee, chinstrap: p.chinstrap,
     frown: sp.frown, age: p.age ?? 0, freckles: p.freckles, ruddy: p.ruddy, lipstick: col(sp.lip), shadowCol: col(p.eyeShadow), shadowAmt: p.eyeShadowAmt,
     liner: p.liner, rouge: col(p.rouge), war: col(sp.war), scars: p.scars ?? (sp.scar ? [[0.3, 0.32, 0.5, -0.12, 0.012, true]] : []), tattoos: p.tattoos,
-    mole: p.mole, scalp: p.scalp, browSparse: p.browSparse, browSlit: p.browSlit,
+    mole: p.mole, scalp: p.scalp, crestFade: p.crestFade, browSparse: p.browSparse, browSlit: p.browSlit,
     hairEdge: sp.hair === 'pompadour' ? pompEdge : ['crop', 'long', 'ponytail', 'bun', 'cap', 'capback', 'foamcap', 'hardhat', 'tophat', 'spiky'].includes(sp.hair) ? (a) => hairlineEdge(a, sp.hairlineH ?? 0.56, sp.recede ?? 0.08) : undefined, hairFade: sp.hair === 'pompadour' ? 0.14 : 0.09,
   }, 512);
   writeSet(TEX, 'face_' + sp.name, t, 2.2);
@@ -1903,7 +1925,7 @@ function materials(glb, sp) {
     ...(sp.hair === 'foamcap' ? [P('capLogo', 'cloth', 'cap_logo', { tint: [1, 1, 1], rough: 1, normal: 0.8 })] : []),
     P('mask', 'cloth', 'fab_cloth', { tint: c.mask ?? c.accent, rough: 1 }), P('pad', 'leather', 'fab_leather', { tint: c.pad ?? c.accent, rough: 0.7 }),
     P('helmet', sp.hair === 'hardhat' ? 'gloss' : 'metal', 'paint_metal', { tint: c.helmet ?? c.hair, rough: sp.hair === 'hardhat' ? 0.35 : 0.5, metal: sp.hair === 'hardhat' ? 0 : 1 }), P('metal', 'metal', 'paint_metal', { tint: c.metal ?? [0.5, 0.52, 0.55], rough: 0.4 }),
-    P('shades', 'gloss', 'fab_leather', { tint: [0.015, 0.015, 0.02], rough: 0.15, metal: 0 }),
+    P('shades', 'gloss', 'fab_leather', { tint: sp.name === 'jet' ? [.018,.061,.085] : [0.015, 0.015, 0.02], rough: 0.15, metal: 0 }),
     P('reflect', 'gloss', 'fab_cloth', { tint: [0.7, 0.72, 0.68], rough: 0.4, emissive: [0.22, 0.24, 0.2] }),
     P('glow', 'gloss', null, { tint: [0.1, 0.4, 0.5], rough: 0.2, emissive: c.glow ?? [0.2, 1.4, 1.8] }),
   ]);
@@ -2599,7 +2621,7 @@ export const SPECS = [
     scale: 0.97, width: .98, chest: .99, sw: 0.185, hw: .093, armLen:1.055, arm: 1.17, leg: 1.227, head: 1.14, hand: 1.10, jaw: 0.75, nose: 0.8, hair: 'ponytail', hairRoot: [0, 0.203, -0.1], hairB: [0, -0.13, -0.06], headband: true, wristband: true,
     top: 'tank', bottom: 'tight', pantsFab: 'cloth', lip: 0x9d3741,
     colors: { skin: 0xeab089, shirt: 0xf5a925, pants: 0x262836, shoes: 0xe8e8e8, hair: 0x8a2d1a, accent: 0xd03040, band: 0xd03040 } },
-  { name: 'jet', hero: true, neckShort: 0.028, mohawk: 0.83, fig: { hip: 0.93, waist: 0.87 }, shoulders: 2.24, heads: 7.5, skull: { w: 0.98, d: 1.0, occ: 1.04, chinZ: 1.02 }, recede: 0.02, face: { noseW: 1.35, noseLen: 0.95, noseProj: 0.95, hollow:.76, ear:.89, lipU: 1.35, lipL: 1.4, mw: 0.27, lidUp: 0.17, lidLow: -0.29, browTilt: -0.095, browThick: 0.084, cheek: 1.26, jawAng: 1.1 }, paint: { chinstrap: true, browColor: 0x231411, browSlit: 1, beardColor: [0.07, 0.05, 0.04], iris: [0.16, 0.09, 0.05], scalp: 0.7 },
+  { name: 'jet', hero: true, neckShort: 0.028, mohawk: 0.83, fig: { hip: 0.93, waist: 0.87 }, shoulders: 2.24, heads: 7.5, skull: { w: 0.98, d: 1.0, occ: 1.04, chinZ: 1.02 }, recede: 0.02, face: { noseW: 1.35, noseLen: 0.95, noseProj: 0.95, hollow:.76, ear:.89, lipU: 1.35, lipL: 1.4, mw: 0.27, lidUp: 0.17, lidLow: -0.29, browTilt: -0.095, browThick: 0.084, cheek: 1.26, jawAng: 1.1 }, paint: { chinstrap: true, browColor: 0x231411, browSlit: 1, beardColor: [0.07, 0.05, 0.04], iris: [0.16, 0.09, 0.05], crestFade: true },
     scale: 1.0, width: 1.1, chest: 1.14, sw: 0.205, arm: 1.19, armLen:1.06, leg: 1.025, head: 1.13, hand: 1.17, hair: 'mohawk', shades: true, wristband: true,
     top: 'cutoff', bottom: 'cargo', pantsFab: 'cloth', shirtFab: 'knit', kneepads: true,
     colors: { skin: 0x8a5838, shirt: 0x2f9a72, pants: 0x55583a, shoes: 0xf0d030, hair: 0xe0e0e8, accent: 0xf0d030, band: 0xf0d030, pad: 0x202020 } },

@@ -527,6 +527,17 @@ export function paintFace(M, P, N = 512) {
         }
       }
       if (P.hairline) { const hy = 0.44 + 0.07 * G1(ax - 0.42, 0.16), hd = fm * ss(hy - 0.06, hy + 0.01, yn); const hz = hash2(Math.floor(mu * 1500), Math.floor(mv * 1500), seed + 19); if (hz < hd * 1.1) { mix(c, P.hair, 0.8); h += 0.2; } mix(c, [skin[0] * 0.7, skin[1] * 0.68, skin[2] * 0.7], hd * 0.4); }
+      if (P.crestFade) {
+        // Dark regrowth under the bleached crest, feathered into shaved
+        // temples. Cut two tapered lines into the stubble behind the brow.
+        const grain = hash2(Math.floor(mu*1500), Math.floor(mv*1500), seed+17);
+        const edge = .12+.53*ss(-.45,.92,front)+.04*grain;
+        const fade = ss(edge-.08,edge+.26,yn);
+        const root = ss(.53,.22,ax)*ss(.61,.82,yn+.45*ss(.4,-.7,front));
+        const slash = yn-.48+.35*front;
+        const cuts = ss(.5,.22,front)*ss(-.36,-.06,front)*(G1(slash,.024)+G1(slash-.087,.016));
+        mix(c,[.095,.065,.076],clamp(fade*(.36+.42*grain)+root*.52)*(1-cuts));
+      }
       if (P.scalp) { const sc = ss(0.38, 0.5, yn - 0.06 * Math.cos(aRel)) * (1 - fm * ss(0.5, 0.4, yn)) + ss(-0.3, 0.1, -front) * ss(-0.35, -0.2, yn) * ss(-1, 0.4, front); const sz = hash2(Math.floor(mu * 1500), Math.floor(mv * 1500), seed + 17); mix(c, [skin[0] * 0.6, skin[1] * 0.6, skin[2] * 0.66], clamp(sc) * P.scalp * 0.5); if (sz > 1 - 0.4 * clamp(sc) * P.scalp) mix(c, P.hair, 0.5); }
       if (P.hero) {
         // Model a soft turn below the cheekbone and occlusion along the jaw.
