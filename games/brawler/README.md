@@ -38,10 +38,13 @@ Rook (strong all-rounder), Mika (the quickest), Jet (reach and pace) and Dolly, 
 slowest and hardest to stop. She grabs from further off, holds on through a jab, throws hardest; a double-fist hammer ends her
 combo, she kicks with a headbutt, and her special is a running clothesline.
 
-The playable rigs have individual guard poses and strides. The character generator sets each walk and run cycle
-to cover the distance the fighter travels at full stick. At runtime, the feet speed up on a double tap and slow
-down with the stick. The fighter turns into lane changes and settles back into guard when you stop. Attacks keep
-their own timing. The generator solves the knees and ankles against the ground as the pelvis turns. The shoulder
+The four playable characters shuffle in guard at low speed, walk with a brief overlap between steps and run
+with both feet leaving the ground. Stick pressure, lane direction and dashing determine travel speed. When the
+gait changes, the new clip starts at the same point in the step cycle. A light backward nudge reverses the
+shuffle without turning the fighter around. Attack timing stays the same.
+
+The generator solves the knees and ankles against the ground as the pelvis turns. The shoe rolls onto the
+heel and off the toe, with the ankle moving around each contact point. The shoulder
 pivot advances ahead of a punch, while the trailing heel lifts and the toes stay on the street. Two small contact
 shadows follow each player’s soles.
 
@@ -57,8 +60,9 @@ node tests/brawler-heads.mjs
 ```
 
 The generator bakes the panels, seams and folds from `tools/workwear.mjs` into the four models. The skin check
-reads the exported clips back, measures ankle drift after accounting for travel, and checks heel and toe clearance
-during planted phases of the guards, first two punches, walk and run. Each measurement must stay within 6 mm in
+reads the exported clips back and measures how far each planted foot moves after accounting for travel. During
+a shuffle, walk or run it tracks the heel and toe as the shoe rolls. On standing guards, punches, kicks and
+landings it checks the support ankle and sole clearance. Each measurement must stay within 6 mm in
 the rig’s coordinate system. The head and garment tests check the full cast and deliberately malformed controls.
 
 ## Who you fight

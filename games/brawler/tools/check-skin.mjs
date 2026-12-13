@@ -63,7 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, walk: .44, run: .36 };
+const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -140,7 +140,18 @@ for (const name of names.length ? names : ALL) {
             }
           }
           gap = Math.max(gap, Math.abs(sole));
-          points[k].push([m[12], m[14] + phase * len * speed[name]]);
+          if (check === 1) {
+            points[k].push([m[12], m[14]]);
+          } else {
+            // Track the material point touching the street. Refer both
+            // pivots to the flat shoe origin so heel and toe agree even
+            // though they are 281 mm apart. m carries the rig scale.
+            const pivot = m[9] < 0 ? .195 : -.086;
+            const yaw = k ? -.072 : .072;
+            const scale = Math.hypot(m[0],m[1],m[2]);
+            points[k].push([m[12] - .044*m[4] + pivot*(m[8] - scale*Math.sin(yaw)),
+              m[14] - .044*m[6] + pivot*(m[10] - scale*Math.cos(yaw)) + phase*len*speed[name]]);
+          }
         }
         if (f % 8) continue;
       }
@@ -178,7 +189,7 @@ for (const name of names.length ? names : ALL) {
   const missing = speed[name] ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
   if (badStrikes.size) console.log(name, "missed strike height or reach", [...badStrikes]);
   const fail = badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
-  if (contacts.size) console.log(name, 'ankle drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
+  if (contacts.size) console.log(name, 'plant drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
   if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;
   console.log(`${fail ? 'FAIL' : 'ok  '} ${name.padEnd(10)} worst stretch ${worst.r.toFixed(2)} (${worst.mat} ${worst.clip} t=${worst.t} at x=${worst.x} y=${worst.y}); cross-side vertices ${cross}${crossMats.size ? ' ' + JSON.stringify(Object.fromEntries(crossMats)) : ''}`);

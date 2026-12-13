@@ -300,6 +300,7 @@ const walkPose = (t, period, run) => {
     UpperArmR: { r: [-S(ph) * (run ? 0.85 : 0.5) + (run ? -0.3 : 0), 0, run ? -0.2 : -0.14] }, LowerArmR: { r: [-(run ? 1.7 : 0.35) - Math.max(0, S(ph)) * 0.4, 0, 0] },
   });
 };
+clip('shuffle', 1, true, t => walkPose(t, 1, false), ['rook','mika','jet','dolly']);
 clip('walk', 1, true, (t) => {
   const p = walkPose(t, 1, false);
   // a little swagger: shoulders roll with the step, fists stay loose
@@ -1887,7 +1888,8 @@ function faceHands(name, u, hero) {
 // The travel distance of a planted foot fixes the duration of one
 // stride at full stick. Other clips keep the gameplay event timings.
 const stride = {
-  walk: { step: .358, contact: .44, lift: .086 },
+  shuffle: { step: .144, contact: .62, lift: .048 },
+  walk: { step: .358, contact: .54, lift: .077 },
   run: { step: .406, contact: .36, lift: .215 },
 };
 const travelSpeed = { rook:3.5, mika:3.9, jet:3.6, dolly:3 };
@@ -1927,9 +1929,12 @@ function legTo(sp, p, side, s, z, lift, toe, spread, yaw, highKick = false) {
 
 function travelPose(sp, p, u, gait) {
   const { step, contact, lift } = stride[gait];
-  const run = gait === 'run';
-  const dy = run ? -.117-.024*C(4*PI*(u-.14)) : -.086-.015*C(4*PI*u);
-  p.Hips = {p:[.019*S(2*PI*u),dy,0],r:[0,-.094*C(2*PI*u),.03*S(2*PI*u)]};
+  const run = gait === 'run', shuffle = gait === 'shuffle';
+  // Settle onto the loaded foot, then extend through push-off.
+  // The walk has a brief double support, the run a flight phase.
+  const dy = shuffle ? -styles[sp.name][0]-.009*C(4*PI*u) : run ? -.118-.035*C(4*PI*(u-.115)) : -.084-.021*C(4*PI*(u-.025));
+  const load = S(2*PI*(u + (run ? .078 : 0)));
+  p.Hips = {p:[(run ? .022 : .034)*load,dy,0],r:[0,shuffle ? -.046 : -.115*C(2*PI*u),.037*load]};
   for (const [side,s] of [['L',1],['R',-1]]) {
     const f = (u+(s < 0 ? .5 : 0))%1;
     let z, toe, height;
@@ -1940,11 +1945,23 @@ function travelPose(sp, p, u, gait) {
       height = 0;
     } else {
       const q = (f-contact)/(1-contact);
-      z = step*(2*EASE.io(q)-1)-.045*S(2*PI*q);
+      // Match the ground velocity at both ends. Tuck the shoe behind
+      // the hip before the knee leads it forward into the next step.
+      z = step*(2*ss(0,1,q)-1) - 2*step*(1-contact)/contact*q*(1-q)*(1-2*q);
       toe = .39 + (run ? .49 : .11)*S(PI*q) - .545*ss(.28,.88,q);
       height = lift*S(PI*q)*(1+.24*C(PI*q))*(run ? .72 : .84);
     }
-    legTo(sp,p,side,s,z,height,toe,.027,s*.072);
+    // Rotating the sole around the ankle would drag its contact patch.
+    // Offset the ankle along the turned-out shoe about heel, then toe.
+    if (shuffle) {
+      // Keep the lead foot ahead and the knees apart while advancing
+      // in guard. Neither foot crosses the other on the short step.
+      z += s*.16;
+      toe *= .40;
+    }
+    const yaw = s*.072;
+    const roll = .044*S(toe) + (toe > 0 ? .195 : -.086)*(1-C(toe));
+    legTo(sp,p,side,s,z+roll*C(yaw),height,toe,(shuffle ? .061 : .027)+s*roll*S(yaw),yaw);
   }
 }
 
@@ -2043,9 +2060,13 @@ function fighterPose(sp, clip, t, pose) {
     if (Math.abs(pose['Fing'+sd+'1'].r[2]) === FIST[0])
       pose['Thumb'+sd] = foldedThumb(s);
   }
-  const name = clip.name, idle = name.startsWith('idle'), walk = name === 'walk', run = name === 'run';
+  const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle';
+  const walk = shuffle || name === 'walk', run = name === 'run';
   const [drop,lead,trail,reach,lean,turn] = styles[sp.name];
-  const u = t/clip.len, w = 2*PI*u, rock = S(w), spring = S(2*w-.4);
+  const u = t/clip.len, w = 2*PI*u;
+  // On left heel strike the right arm is forward. The hands trail the
+  // rib cage slightly while the chest turns against the pelvis.
+  const rock = shuffle ? .32*C(w-.17) : walk || run ? C(w-.17) : S(w), spring = S(2*w-.4);
   const p = merge(pose);
   if (idle || walk || run) {
     const roll = S(w+.62);
@@ -2057,19 +2078,19 @@ function fighterPose(sp, clip, t, pose) {
         legTo(sp,p,side,s,s > 0 ? lead : -trail,0,0,.061,s > 0 ? .09 : -.39);
       }
     } else travelPose(sp,p,u,name);
-    const curl = idle ? lean : walk ? lean*.58 : lean+.15;
+    const curl = idle || shuffle ? lean : walk ? lean*.58 : lean+.15;
     p.Spine = {r:[curl*.68+.024*spring,-turn*.46,-roll*.035]};
     p.Chest = {r:[curl*.32+.024*roll,-turn*.41-(idle ? .044 : .21)*rock,.042*roll]};
     const toss = name === 'idle2' ? pose.Head.r[2]*.55 : 0;
     p.Neck = {r:[.19,turn*.42,-.018*roll]};
-    p.Head = {r:[-curl-.123-.022*spring,turn*.52+.052*rock,toss]};
+    p.Head = {r:[-curl-.123-.022*spring,turn*.52+(idle ? .052 : .29)*rock,toss]};
     for (const [side,s] of [['L',1],['R',-1]]) {
       const high = s < 0 ? .065 : -.009;
       const jab = s > 0 ? reach : -.08;
-      const swing = idle ? .065 : walk ? .265 : .66;
+      const swing = idle ? .065 : shuffle ? .105 : walk ? .265 : .66;
       const open = sp.name === 'dolly' && !run;
       const point = sp.name === 'jet' && s > 0 && idle;
-      p['UpperArm'+side] = {r:[-.588-high-jab+s*swing*rock,-s*.095,s*((open ? .378 : .277)+.042*spring)]};
+      p['UpperArm'+side] = {r:[-.588-high-jab+s*swing*(idle ? rock : C(w-.32)),-s*.095,s*((open ? .378 : .277)+.042*spring)]};
       p['LowerArm'+side] = {r:[-2.27+jab*1.40+(run ? .49 : open ? .29 : point ? .23 : 0)-s*.073*roll,0,s*.212]};
       p['Hand'+side] = {r:[.04,-s*.27,-s*.1]};
       if (open || point) {

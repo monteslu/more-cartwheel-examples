@@ -1133,7 +1133,7 @@ static void player_start_attack_ground(ent *e, const inputs *in) {
 }
 
 static void player_update(int pi, const inputs *in) {
-  static const char land[] = "land";
+  static const char land[] = "land", shuffle[] = "shuffle", walk[] = "walk", run[] = "run";
   ent *e = &W.p[pi];
   if (!e->used) return;
   apply_invuln(e);
@@ -1185,22 +1185,37 @@ static void player_update(int pi, const inputs *in) {
     if (mx < -0.2f) e->face = -1;
     bool mv = mx * mx + mz * mz > 0.04f;
     e->st = mv ? S_WALK : S_IDLE;
-    /* Only an idle player finishes absorbing the landing. Any input can
-     * interrupt it on the first grounded tick. */
-    if (mv || e->clipname != land || cw_anim_player_position(e->anim) >= 16.0f / TPS)
-      char_play(e, mv ? (spd > 3.5f || e->dash ? "run" : "walk") : idle_clip(e), 0.12f);
-    if (!mv) {
-      e->stride_yaw *= 0.68f;
-      if (fabsf(e->stride_yaw) < 0.001f) e->stride_yaw = 0;
-    } else if (e->anim.id && e != g_pose_e) {
-      /* Walk and run are both baked at full horizontal stick without a dash.
-       * Match the feet to the diagonal distance, including the slower depth axis.
-       * Ease into a three-quarter turn so the guard still reads along the lane. */
-      float depth = mz * 0.8f, distance = sqrtf(mx * mx + depth * depth);
-      float rate = distance * spd / DEFS[e->def].speed;
-      cw_node_set(e->anim, "speed_scale", cw_val_float(rate));
-      float turn = -e->face * 1.15f * depth / distance;
-      e->stride_yaw += (turn - e->stride_yaw) * 0.32f;
+    float depth = mz * .8f, distance = sqrtf(mx * mx + depth * depth);
+    /* Tiny inputs already move the root below the gameplay walk
+     * threshold. Animate those steps without changing attack rules. */
+    float speed = spd * distance;
+    if (speed > .025f) {
+      /* Pick the gait from travel speed, including the slower depth axis.
+       * Keep the current gait near the crossover to prevent stick jitter
+       * from continually restarting the blend. All cycles start on the
+       * left heel, so carry the foot phase across a change in cadence. */
+      const char *gait = speed > (e->clipname == run ? 2.10f : 2.45f) ? run :
+                         speed > (e->clipname == shuffle ? 1.15f : .95f) ? walk : shuffle;
+      if (e->anim.id && e != g_pose_e && gait != e->clipname && (e->clipname == walk || e->clipname == run || e->clipname == shuffle)) {
+        float from = cw_anim_length(cw_anim_player_get(e->anim, e->clipname));
+        float to = cw_anim_length(cw_anim_player_get(e->anim, gait));
+        float phase = from > 0 ? (float)cw_anim_player_position(e->anim) / from : 0;
+        char_play(e, gait, .09f);
+        cw_anim_player_seek(e->anim, phase * to, false);
+      } else char_play(e, gait, .12f);
+      if (e->anim.id && e != g_pose_e) {
+        /* A small backward nudge preserves facing. Reverse the shuffle
+         * as well, so the contact foot still moves against the street. */
+        float direction = e->face * mx < -fabsf(depth) ? -1 : 1;
+        cw_node_set(e->anim, "speed_scale", cw_val_float(direction * speed / DEFS[e->def].speed));
+        float turn = -direction * e->face * 1.15f * depth / distance;
+        e->stride_yaw += (turn - e->stride_yaw) * 0.32f;
+      }
+    } else {
+      if (e->clipname != land || cw_anim_player_position(e->anim) >= 16.0f / TPS)
+        char_play(e, idle_clip(e), .12f);
+      e->stride_yaw *= .68f;
+      if (fabsf(e->stride_yaw) < .001f) e->stride_yaw = 0;
     }
     if (in->jump) { e->st = S_JUMP, e->vy = 6.8f, e->vx = mx * spd, e->t = 0; char_restart(e, "jump", 0.05f); break; }
     if (in->grab) { /* grab a body in front, or a weapon underfoot */
