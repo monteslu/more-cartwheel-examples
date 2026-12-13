@@ -1,0 +1,235 @@
+/* Parked vehicles share the arena's paint and steel batches. Local +X
+ * points forward, +Z runs along the axles. Dimensions are in metres. */
+typedef struct { float x,y,z,c,s; t3_quat q; } vehicle;
+static const float
+  tyre[] = {.028f,.031f,.037f}, glass[] = {.139f,.32f,.418f},
+  alloy[] = {.64f,.67f,.62f}, ivory[] = {.96f,.86f,.63f},
+  vermilion[] = {.82f,.076f,.027f}, lagoon[] = {.032f,.42f,.46f},
+  ochre[] = {.98f,.43f,.035f}, navy[] = {.053f,.14f,.28f};
+
+static vehicle vehicle_at(float x,float y,float z,float yaw) {
+  return (vehicle){x,y,z,cosf(yaw),sinf(yaw),t3_quat_from_axis_angle(v3(0,1,0),yaw)};
+}
+static t3_vec3 vp(vehicle a,float x,float y,float z) {
+  return v3(a.x+x*a.c+z*a.s,a.y+y,a.z-x*a.s+z*a.c);
+}
+static void panel_box(vehicle a,float x,float y,float z,float w,float h,float d,const float *rgb) {
+  int k = rgb==alloy || rgb==glass ? K_METAL : K_PAINT;
+  mb_box(&MB[k],vp(a,x,y,z),a.q,v3(w,h,d),2,rgb);
+}
+static void vehicle_face(t3_vec3 p,t3_vec3 q,t3_vec3 r,t3_vec3 s,const float *rgb) {
+  mesh_build *b = &MB[rgb==alloy ? K_METAL : K_PAINT];
+  t3_vec3 n = v3norm(v3cross(v3sub(q,p),v3sub(s,p)));
+  t3_vec3 pt[] = {p,q,r,s};
+  int v[4];
+  for(int i=0;i<4;i++){
+    t3_vec3 t=pt[i];
+    float u=fabsf(n.x)>.7f ? t.z : t.x, w=fabsf(n.y)>.7f ? t.z : t.y;
+    v[i]=mb_vert(b,t,n,u*.5f,w*.5f);
+    /* Carry a cool sky reflection above the darker belt line. */
+    float light = rgb==glass ? (i<2 ? .22f : 1.38f) : 1;
+    mb_color(b,v[i],rgb[0]*light,rgb[1]*light,rgb[2]*light);
+  }
+  mb_quad(b,v[0],v[1],v[2],v[3]);
+}
+
+/* Join two chamfered sections. Shared edges keep the windshield flush
+ * with the cowl and let the roof taper in both axes. */
+typedef struct { float y,back,nose,half,cut; } section;
+static void coachwork(vehicle a,section lo,section hi,const float *rgb,bool cap) {
+  t3_vec3 ring[2][8];
+  for(int i=0;i<2;i++){
+    section f=i ? hi : lo;
+    float l=f.back,r=f.nose,w=f.half,c=f.cut;
+    float x[]={l+c,r-c,r,r,r-c,l+c,l,l}, z[]={w,w,w-c,-w+c,-w,-w,-w+c,w-c};
+    for(int j=0;j<8;j++) ring[i][j]=vp(a,x[j],f.y,z[j]);
+  }
+  for(int i=0;i<8;i++){
+    int j=(i+1)%8;
+    vehicle_face(ring[0][i],ring[0][j],ring[1][j],ring[1][i],rgb);
+  }
+  if(cap) for(int i=1;i<7;i+=2) vehicle_face(ring[1][0],ring[1][i],ring[1][i+1],ring[1][i+2],rgb);
+}
+
+/* Revolve a tyre shoulder, sidewall, rim lip and recessed hub. */
+static void wheel(vehicle a,float x,float y,int side) {
+  const float radius[]={.354f,.39f,.39f,.352f,.236f,.214f,.16f,.083f,.083f};
+  const float depth[]={.674f,.71f,.946f,.99f,.99f,1,.945f,.96f,1.012f};
+  t3_vec3 prev[9]={0};
+  for(int j=0;j<=16;j++){
+    float theta=side*j*.39269908f,c=cosf(theta),s=sinf(theta);
+    t3_vec3 last={0},old={0};
+    for(int i=0;i<9;i++){
+      t3_vec3 p=vp(a,x+c*radius[i],y+s*radius[i],side*depth[i]);
+      if(i && j) vehicle_face(old,last,p,prev[i],i<5 ? tyre : i==7 ? navy : alloy);
+      old=prev[i]; prev[i]=last=p;
+    }
+  }
+  panel_box(a,x,y,side*.97f,.15f,.15f,.098f,alloy);
+}
+static void truck(float x,float z,float yaw,const float *paint,bool van) {
+  vehicle a=vehicle_at(x,0,z,yaw);
+  float ground[4]={0};
+  if(A.id==ARENA_BATTLE){
+    for(int i=0;i<4;i++){
+      t3_vec3 p=vp(a,i&1 ? 1.47f : -1.47f,0,i&2 ? .83f : -.83f);
+      ground[i]=bg_height(p.x,p.z);
+      a.y+=ground[i]*.25f;
+    }
+  }
+  panel_box(a,0,.46f,0,4.48f,.32f,1.36f,tyre);
+  for(int i=0;i<4;i++){
+    int side=i&2 ? 1 : -1;
+    float axle=i&1 ? 1.47f : -1.47f;
+    wheel(a,axle,ground[i]-a.y+.382f,side);
+    /* Rolled mudguard, with a dark return inside the wheel arch. */
+    for(int j=0;j<10;j++){
+      float angle=(j+.5f)*.31415927f;
+      t3_quat q=t3_quat_multiply(a.q,t3_quat_from_axis_angle(v3(0,0,1),angle));
+      float cx=cosf(angle),cy=sinf(angle);
+      mb_box(&MB[K_PAINT],vp(a,axle+.433f*cx,.408f+.433f*cy,side*.922f),
+             q,v3(.066f,.145f,.206f),1,paint);
+      mb_box(&MB[K_PAINT],vp(a,axle+.399f*cx,.408f+.399f*cy,side*.966f),
+             q,v3(.026f,.128f,.124f),1,tyre);
+    }
+  }
+  section belt={1.114f,-2.27f,2.27f,.914f,.122f};
+  coachwork(a,(section){.542f,-2.24f,2.25f,.827f,.134f},belt,paint,true);
+  section sill={1.184f,-.65f,1.12f,.89f,.094f}, roof={1.789f,-.57f,.704f,.752f,.086f};
+  coachwork(a,(section){1.106f,-.67f,1.16f,.906f,.092f},sill,ivory,false);
+  coachwork(a,sill,roof,glass,false);
+  coachwork(a,(section){1.786f,-.618f,.754f,.795f,.093f},
+            (section){1.884f,-.535f,.665f,.71f,.13f},ivory,true);
+  for(int side=-1;side<=1;side+=2){
+    panel_box(a,0,.965f,side*.904f,4.32f,.052f,.034f,ivory);
+    panel_box(a,.1f,.452f,side*.895f,1.58f,.075f,.22f,alloy);
+    panel_box(a,-.616f,.837f,side*.878f,.023f,.548f,.08f,tyre);
+    panel_box(a,-.479f,1.036f,side*.918f,.215f,.044f,.042f,alloy);
+    panel_box(a,.83f,1.299f,side*.938f,.07f,.049f,.303f,tyre);
+    panel_box(a,.84f,1.353f,side*1.074f,.089f,.163f,.16f,paint);
+    for(int i=0;i<2;i++){
+      float bx=i ? 1.033f : -.561f, tx=i ? .619f : -.486f;
+      t3_vec3 b=vp(a,bx,1.18f,side*.9f),t=vp(a,tx,1.79f,side*.764f);
+      t3_vec3 d=v3sub(t,b);
+      t3_quat tilt=t3_quat_from_axis_angle(v3(1,0,0),-side*.219f);
+      t3_quat roll=t3_quat_from_axis_angle(v3(0,0,1),i ? .586f : -.121f);
+      mb_box(&MB[K_PAINT],v3add(b,v3scale(d,.5f)),t3_quat_multiply(a.q,t3_quat_multiply(tilt,roll)),
+             v3(.084f,i ? .753f : .635f,.064f),1,ivory);
+    }
+    panel_box(a,2.272f,.9f,side*.63f,.078f,.208f,.324f,ivory);
+    panel_box(a,2.27f,.73f,side*.63f,.061f,.068f,.31f,ochre);
+    panel_box(a,-2.282f,.891f,side*.702f,.055f,.292f,.146f,vermilion);
+    panel_box(a,side*2.268f,.548f,0,.16f,.171f,1.89f,alloy);
+    panel_box(a,side*2.361f,.559f,0,.038f,.136f,.43f,navy);
+    if(!van) panel_box(a,-1.48f,1.18f,side*.844f,1.57f,.213f,.104f,paint);
+  }
+  panel_box(a,2.28f,.848f,0,.084f,.394f,.884f,tyre);
+  for(int i=0;i<4;i++) panel_box(a,2.33f,.71f+i*.085f,0,.028f,.026f,.85f,alloy);
+  if(van){
+    coachwork(a,(section){1.08f,-2.29f,-.59f,.91f,.08f},
+              (section){2.04f,-2.29f,-.59f,.91f,.08f},paint,false);
+    coachwork(a,(section){2.04f,-2.29f,-.59f,.91f,.08f},
+              (section){2.17f,-2.17f,-.67f,.801f,.13f},ivory,true);
+    panel_box(a,-2.3f,1.57f,0,.026f,.94f,.035f,tyre);
+    for(int side=-1;side<=1;side+=2){
+      panel_box(a,-2.302f,1.71f,side*.416f,.035f,.438f,.63f,glass);
+      panel_box(a,-1.44f,1.52f,side*.918f,1.55f,.21f,.031f,ivory);
+      panel_box(a,-1.44f,1.32f,side*.918f,1.55f,.053f,.031f,ochre);
+    }
+  }else{
+    panel_box(a,-1.47f,1.12f,0,1.5f,.035f,1.57f,tyre);
+    if(A.id==0){
+      /* Packed service gear on the mill trucks. */
+      panel_box(a,-1.39f,1.404f,0,1.161f,.526f,1.349f,navy);
+      panel_box(a,-1.39f,1.671f,0,1.202f,.052f,1.391f,alloy);
+      for(int i=-1;i<=1;i+=2) panel_box(a,-1.39f+i*.404f,1.438f,0,.082f,.55f,1.402f,ochre);
+    }
+    panel_box(a,-2.209f,1.183f,0,.09f,.21f,1.625f,paint);
+    for(int i=-3;i<=3;i++) panel_box(a,-1.47f,1.143f,i*.21f,1.44f,.023f,.047f,navy);
+  }
+  body_box(vp(a,0,.528f,0),v3(4.59f,1.2f,1.834f),a.q);
+  body_box(vp(a,.139f,1.495f,0),v3(1.47f,.76f,1.602f),a.q);
+  float cargo = van ? 1.03f : A.id==0 ? .57f : .15f;
+  body_box(vp(a,-1.46f,1.125f+cargo*.5f,0),v3(1.65f,cargo,1.78f),a.q);
+}
+
+/* Return over the gunwale into the hull so the seats span an open well. */
+static void skiff(float x,float z,float yaw,const float *paint) {
+  vehicle a=vehicle_at(x,.3f,z,yaw);
+  section water={-.16f,-1.32f,1.21f,.43f,.16f},rim={.314f,-1.52f,1.56f,.656f,.47f};
+  coachwork(a,water,rim,paint,false);
+  section lip={.373f,-1.54f,1.59f,.679f,.48f},inside={.373f,-1.438f,1.47f,.598f,.423f};
+  coachwork(a,rim,lip,ivory,false);
+  coachwork(a,lip,inside,ivory,false);
+  coachwork(a,inside,(section){.052f,-1.23f,1.24f,.445f,.29f},navy,true);
+  for(int i=-1;i<=1;i++){
+    panel_box(a,i*.828f,.31f,0,.258f,.065f,1.188f,ivory);
+    panel_box(a,i*.828f,.349f,0,.22f,.019f,1.102f,paint);
+    panel_box(a,0,.411f,i*.636f,.165f,.097f,.055f,alloy);
+  }
+  for(int i=-2;i<=2;i++) panel_box(a,0,.064f,i*.16f,2.05f,.021f,.06f,alloy);
+  panel_box(a,-1.574f,.274f,0,.201f,.71f,.188f,tyre);
+  coachwork(a,(section){.51f,-1.759f,-1.42f,.176f,.047f},
+            (section){.767f,-1.698f,-1.411f,.152f,.064f},paint,true);
+  body_box(vp(a,0,.056f,0),v3(2.98f,.754f,1.24f),a.q);
+}
+
+/* The two cars hang from separate lines over the unplayable gorge.
+ * Each cable ends in the crosshead of a pair of rock-mounted pylons. */
+static void cable_car(int side,const float *paint) {
+  float z=side*18, x=side*11;
+  vehicle a=vehicle_at(x,6,z,0);
+  for(int i=-1;i<=1;i+=2){
+    float tower=i*35-x;
+    panel_box(a,tower,-5,0,.57f,18,.57f,navy);
+    panel_box(a,tower,3.84f,0,1.18f,.41f,2.55f,alloy);
+    panel_box(a,tower,-3,-side*2.6f,.65f,.6f,5.35f,navy);
+    panel_box(a,-x,4.08f,.54f*i,70,.064f,.064f,tyre);
+    panel_box(a,0,3.39f,.54f*i,.165f,1.425f,.13f,alloy);
+    panel_box(a,0,4.103f,.54f*i,1.426f,.27f,.23f,navy);
+  }
+  section belt={1.125f,-1.99f,1.99f,1.164f,.33f},top={2.522f,-1.89f,1.89f,1.1f,.3f};
+  coachwork(a,(section){0,-1.66f,1.66f,.932f,.21f},belt,paint,false);
+  panel_box(a,0,.045f,0,3.34f,.11f,1.857f,navy);
+  for(int i=-3;i<=3;i++) panel_box(a,i*.386f,-.039f,0,.128f,.077f,1.75f,alloy);
+  coachwork(a,belt,top,glass,false);
+  coachwork(a,top,(section){2.745f,-1.793f,1.793f,1.02f,.326f},ivory,true);
+  for(int i=-1;i<=1;i+=2){
+    panel_box(a,i*1.985f,1.116f,0,.094f,.121f,1.68f,ivory);
+    panel_box(a,0,2.52f,i*1.1f,3.19f,.108f,.087f,ivory);
+    panel_box(a,0,1.116f,i*1.16f,3.36f,.123f,.09f,ivory);
+    for(int j=-1;j<=1;j++) panel_box(a,j*1.589f,1.82f,i*1.13f,.135f,1.505f,.113f,alloy);
+    panel_box(a,i*1.94f,1.82f,0,.138f,1.505f,.119f,alloy);
+  }
+}
+
+static void outdoor_vehicles(int id) {
+  switch(id){
+    case 0:
+      truck(-16,4.55f,-.08f,ochre,false);
+      truck(16,-4.55f,3.06159f,ochre,false);
+      break;
+    case 1:
+      truck(-15.12f,4.39f,.03f,lagoon,true);
+      truck(15.12f,-4.39f,3.17159f,vermilion,true);
+      truck(-4.39f,-15.12f,-1.54f,ochre,false);
+      truck(4.39f,15.12f,1.6f,navy,false);
+      break;
+    case 2:
+      skiff(5.88f,2.65f,.035f,ochre);
+      skiff(-5.88f,-2.65f,3.17659f,lagoon);
+      break;
+    case ARENA_BATTLE:
+      if(!bg_have) break;
+      truck(-85,14,.67f,vermilion,false);
+      truck(85,-14,3.81159f,lagoon,false);
+      truck(5.15f,-5.36f,-.74f,ochre,false);
+      truck(-35,-59,.43f,navy,true);
+      truck(35,59,3.57159f,vermilion,true);
+      break;
+    case ARENA_SKYVAULT:
+      cable_car(-1,vermilion);
+      cable_car(1,ochre);
+      break;
+  }
+}

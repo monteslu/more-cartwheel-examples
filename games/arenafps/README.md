@@ -58,6 +58,11 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
 
+Stationary vehicles in `src/vehicles.inc` share the arena’s static paint and metal batches.
+The pickups, delivery vans and skiffs have collision baked into bot navigation.
+Skyvault’s two cable cars hang outside the playable area. Use `ONLY='^v-'` with
+`tools/sky-shots.sh` to review all five locations.
+
 For the CSG arenas, tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
 tool into levels/*.cwcsg and checks their flow (loops, dead ends, how far spawns are from the power items).
 
