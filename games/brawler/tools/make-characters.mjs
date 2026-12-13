@@ -2234,6 +2234,38 @@ function finishPose(sp,p,f) {
   }
 }
 
+// Keep the same split stance through the collar hold, knee and hoist.
+// The hands follow the opponent at runtime. Drive the lift from the legs
+// before the grip releases on tick 15, then absorb the forward swing.
+function grapplePose(sp,p,name,f) {
+  const [drop,lead,trail] = styles[sp.name];
+  const depth = Math.max(drop,.12);
+  let x=0, y=-depth, z=0, yaw=0, lift=0, drive=0;
+  if (name === 'knee') {
+    lift = ss(0,6,f)*ss(26,15,f);
+    drive = ss(3,9,f)*ss(22,13,f);
+    x = .093*lift;
+    y += (.05+Math.max(0,1.03-sp.scale)*.44)*drive-.038*gauss(f-4,2)-.041*gauss(f-23,3);
+    z = .097*drive;
+    yaw = .16*drive;
+  } else if (name === 'throw') {
+    const squat = ss(0,5,f)*ss(14,5,f);
+    const press = ss(5,15,f)*ss(23,15,f);
+    const catchWeight = ss(15,23,f)*ss(42,27,f);
+    x = .04*catchWeight;
+    y += -.084*squat + .042*press - .098*catchWeight;
+    z = .036*squat - .031*press + .11*catchWeight;
+    yaw = -.14*catchWeight;
+    p.Head = {r:[-.13*press-.42*catchWeight,.14*catchWeight,0]};
+  }
+  p.Hips = {p:[x,y,z],r:[0,yaw,0]};
+  legTo(sp,p,'L',1,lead,0,0,.061,.09);
+  // Fold the heel under the raised knee. Keep the shin out of the
+  // other leg's plane and land at the original rear footprint.
+  legTo(sp,p,'R',-1,-trail+.12*lift+(.355+trail)*drive,
+    .18*lift+.39*drive,.29*lift+.33*drive,.061+.048*lift,-.39+.32*lift);
+}
+
 function fighterPose(sp, clip, t, pose) {
   if (!sp.hero) return pose;
   // Wrap the thumb across the index and middle fingers in a closed
@@ -2293,6 +2325,7 @@ function fighterPose(sp, clip, t, pose) {
   }
   if (name === 'backfist') backfistPose(sp,p,t*60);
   if (name === 'launcher') launcherPose(sp,p,t*60);
+  if (name === 'grab' || name === 'knee' || name === 'throw') grapplePose(sp,p,name,t*60);
   if (name === 'finisher' || name === 'hammer') finishPose(sp,p,t*60);
   if (name === 'spin' && sp.name !== 'dolly') spinPose(sp,p,t*60);
   if (name === 'jump' || name === 'jumpkick' || name === 'land') aerialPose(sp,p,name,t*60);
@@ -2383,7 +2416,7 @@ function emit(sp) {
     // playback times when the engine interpolates the hip translation.
     const pivot = sp.hero && c.name === 'spin' && sp.name !== 'dolly';
     const stepping = sp.hero && ['punch1','punch2','launcher','backfist'].includes(c.name);
-    const strike = ['kick','dashkick','stomp','land','jumpkick','finisher','hammer'].includes(c.name);
+    const strike = ['kick','dashkick','stomp','land','jumpkick','finisher','hammer','throw','knee'].includes(c.name);
     const samples = pivot || stepping ? 120 : sp.hero && strike ? 60 : 30;
     // Fifty intervals put exact keys on both heel contacts and both toe-offs.
     const n = sp.hero && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);

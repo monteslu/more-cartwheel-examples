@@ -1349,6 +1349,12 @@ static void player_update(int pi, const inputs *in) {
       v->st = S_IDLE, v->holder = -1, v->cd = 30, e->victim = -1, e->st = S_IDLE;
       break;
     }
+    /* The imported player loops the knee while the grab stays active.
+     * Return to the collar hold once the rear foot lands. Hit stop and
+     * the four-tick input hold make the action clock lag the clip. */
+    if (e->anim.id && e->clipname && !strcmp(e->clipname, "knee") &&
+        cw_anim_player_position(e->anim) >= 26.0f / TPS)
+      char_play(e, "grab", .045f);
     float back = -in->mx * (float)e->face;
     if ((in->grab || in->kick) && back > 0.5f) { /* throw behind: it flies over the shoulder */
       e->st = S_THROW, e->t = 0, e->throwfwd = 0;
@@ -2178,6 +2184,17 @@ void stats_log(const char *why) {
 /* ── node sync (render side) ────────────────────────────────────────── */
 static t3_quat qmul4(t3_quat a, t3_quat b);
 static t3_vec3 qrot4(t3_quat q, t3_vec3 v);
+/* Crowd separation uses a fixed .75 m collision spacing. Keep the
+ * visible pair and both wrist targets at their scaled grip distance
+ * even on frames when another body pushes the pair sideways. */
+static float render_x(const ent *e) {
+  if (e->st != S_GRABBED || e->holder < 0 || g_legacy_grab) return e->x;
+  const ent *h = body_at(e->holder);
+  if (!h->used || h->victim != ent_index(e)) return e->x;
+  float d = grab_dist(h,e);
+  float lift = h->st == S_THROW ? cw_clampf(e->pitch / 1.4f,0,1) : 0;
+  return h->x + h->face * (d + (.95f-d)*lift);
+}
 static t3_vec3 ent_bone_world(const ent *e, const char *bone) {
   t3_vec3 l = rig_bone_point(&RIGS[rig_of[ent_index(e)]].sr, bone, (t3_vec3){ 0, 0, 0 });
   /* Match the root's local pitch before its world yaw during a hoist. */
@@ -2187,7 +2204,7 @@ static t3_vec3 ent_bone_world(const ent *e, const char *bone) {
     l.z = s * y + c * l.z;
   }
   float yaw = ent_yaw(e), c = cw_cos(yaw), s = cw_sin(yaw);
-  return (t3_vec3){ e->x + c * l.x + s * l.z, e->y + l.y, e->z - s * l.x + c * l.z };
+  return (t3_vec3){ render_x(e) + c * l.x + s * l.z, e->y + l.y, e->z - s * l.x + c * l.z };
 }
 /* the grab (the 0.1.1 review: the held body sat inside the holder's arms): both hands take the collar, one on each of the
    held body's shoulders, the elbows out, by a two-bone solve over the clip. In the hoist they go under the body, either side
@@ -2427,7 +2444,8 @@ float g_soles[12];
 
 void char_sync(ent *e) {
   if (!e->root.id) return;
-  cw_node3d_set_position(e->root, (t3_vec3){ e->x, e->y, e->z });
+  float x = render_x(e);
+  cw_node3d_set_position(e->root, (t3_vec3){ x, e->y, e->z });
   { /* the squash of a blow: held through the hit-stop, then it springs back in a few frames */
     float s = e->squash > 0 ? e->squash : 0;
     cw_node3d_set_scale(e->root, (t3_vec3){ 1 + 0.07f * s, 1 - 0.09f * s, 1 + 0.07f * s });
@@ -2437,7 +2455,7 @@ void char_sync(ent *e) {
     /* the soft shadow on the ground: stays under the actor, smaller and fainter in the air */
     rig *r = &RIGS[rig_of[ent_index(e)]];
     float bs = 0.75f * BODY_SCALE[e->def] * (1.0f - 0.25f * cw_clampf(e->y, 0, 2) / 2.0f);
-    cw_node3d_set_position(r->blob, (t3_vec3){ e->x, 0.03f, e->z });
+    cw_node3d_set_position(r->blob, (t3_vec3){ x, 0.03f, e->z });
     /* Separate sole shadows follow the foot roll from heel to toe.
        Use the same contact points as the exported stride. */
     if (r->contact[0].id) for (int k = 0; k < 2; k++) {

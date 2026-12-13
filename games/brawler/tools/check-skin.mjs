@@ -63,7 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const sharedPlants = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
+const sharedPlants = { grab: 1, knee: 1, throw: 1, idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -131,6 +131,14 @@ for (const name of names.length ? names : ALL) {
           // Check strike height through the active frames from sim.c.
           // Only the support leg plants, and a dash has a flight phase.
           // Both soles settle on frame four and hold through compression.
+          if (an.name === 'knee' && k===1) {
+            if (tick>=9 && tick<=13) {
+              const knee = joint('LowerLegR');
+              if (knee[13]<.88 || knee[14]<.39) badStrikes.add(an.name);
+            }
+            gap = Math.max(gap,-sole);
+            if (tick>0 && tick<26) continue;
+          }
           if (an.name === 'land' && tick < 4) continue;
           if (an.name === 'punch1' || an.name === 'punch2' || an.name === 'backfist') {
             const last = an.name === 'punch1' ? 13 : an.name === 'backfist' ? 11 : 15;
