@@ -1126,6 +1126,108 @@ static void house_window(wall_frame f, float s, int seed) {
   }
 }
 
+/* A strip of glazed lozenges set into the plaster. The wall tangent
+ * crossed with down points into the room. Batch the inlay with the
+ * plaster and shade the lower points to recess them under the lip. */
+static void majolica(wall_frame f, float a, float b, float y, float depth) {
+  mesh_build *m = &MB[K_CLAD];
+  int count = (int)((b-a)/.265f+.5f);
+  if (count < 1) return;
+  float step = (b-a)/count;
+  for (int j=0; j<count; j++) {
+    float x = a+(j+.5f)*step;
+    float glaze = .87f+.11f*cw_sin(37*x+f.cx+f.cz);
+    for (int layer=j ? 1 : 0; layer<3; layer++) {
+      float r = layer == 0 ? .5f : layer == 1 ? .47f : .21f;
+      float d = depth+layer*.004f;
+      int v = m->nv;
+      for (int k=0; k<4; k++) {
+        float dx = layer ? (k==1 ? r : k==3 ? -r : 0) : (k==1 || k==2 ? r : -r);
+        float dy = layer ? (k==0 ? r : k==2 ? -r : 0) : (k<2 ? r : -r);
+        float s = layer ? x+step*dx : (dx>0 ? b : a), h = y+.24f*dy;
+        t3_vec3 pt = v3(f.cx+f.tx*s+f.nx*d,h,f.cz+f.tz*s+f.nz*d);
+        int id = mb_vert(m,pt,v3(f.nx,0,f.nz),s*.5f,h*.5f);
+        float c = glaze*(.92f+.28f*dy);
+        if (!layer) mb_color(m,id,.075f*c,.33f*c,.41f*c);
+        else if (layer == 1) mb_color(m,id,1.04f*c,1.02f*c,.91f*c);
+        else mb_color(m,id,.08f*c,.38f*c,.54f*c);
+      }
+      mb_quad(m,v,v+1,v+2,v+3);
+    }
+  }
+}
+
+/* Four rooms per house. The outer south/north door on the landing
+ * side is offset towards the stair. End the tile at the timber jamb. */
+static void courtyard_rooms(float sx, float sz) {
+  for (int i=0; i<4; i++) {
+    float x = sx*((i&1) ? 19.2f : 10.5f), z = sz*((i&2) ? 19.2f : 10.5f);
+    float hx = (i&1) ? 4.2f : 3.9f, hz = (i&2) ? 4.2f : 3.9f;
+    for (int w=0; w<4; w++) {
+      wall_frame f = wall_of(w,w<2 ? hz : hx);
+      f.cx += x;
+      f.cz += z;
+      float half = w<2 ? hx : hz;
+      float door = w<2 && i==3 && f.nz*sz<0 ? -2.9f*sx*f.tx : 0;
+      float jamb = !i && (f.nx*sx+f.nz*sz)>0 ? 1.63f : 1.33f;
+      for (int side=-1; side<=1; side+=2) {
+        float a = side<0 ? -half : door+jamb, b = side<0 ? door-jamb : half;
+        if (b-a < .12f) continue;
+        float mid = (a+b)*.5f;
+        on_wall(&f,mid,-.008f,.006f,b-a,.94f,.035f,K_ACCENT);
+        on_wall(&f,mid,-.008f,.95f,b-a,.059f,.077f,K_CLAD);
+        on_wall(&f,mid,-.008f,.008f,b-a,.121f,.083f,K_PILLAR);
+        majolica(f,a,b,.817f,.034f);
+      }
+    }
+  }
+}
+
+/* Bougainvillea spills from the parapet. Short overlapping shoots
+ * form a dark core, with leaves and coloured bracts at the sunlit tips. */
+static void courtyard_vine(wall_frame f, float centre, uint32_t seed) {
+  mesh_build *m = &MB[K_CLAD];
+  float phase = 6.28f*sk_rnd(&seed);
+  float coral = sk_rnd(&seed);
+  for (int j=0; j<28; j++) {
+    float u = (j-13.5f)/13.5f;
+    float x = centre+u*1.58f;
+    float y = 5.085f+.092f*sk_rnd(&seed)+.053f*cw_sin(7*u+phase);
+    float d = -.09f;
+    int count = 2+(int)((1-u*u)*(4+6*sk_rnd(&seed)+3*cw_sin(9*u+phase)));
+    float hue = sk_rnd(&seed);
+    for (int k=0; k<count; k++) {
+      float bend = .095f*cw_sin(4*u+k*.81f+phase)+.09f*(sk_rnd(&seed)-.5f);
+      float reach = .135f+.068f*sk_rnd(&seed);
+      float next = .145f+.16f*sk_rnd(&seed);
+      float width = .19f-.09f*k/count;
+      for (int leaf=0; leaf<3; leaf++) {
+        float side = leaf==0 ? 0 : leaf==1 ? -1 : 1;
+        bool bloom = leaf && k && sk_rnd(&seed)<.40f+.33f*cw_sin(8*u+.45f*k+hue+phase);
+        float light = (.54f+.55f*sk_rnd(&seed))*(leaf ? 1 : .42f);
+        float r = leaf ? width*.47f : width;
+        int v = m->nv;
+        t3_vec3 n = v3norm(v3(f.nx+side*f.tx*.58f,.22f+sk_rnd(&seed),f.nz+side*f.tz*.58f));
+        for (int t=0; t<4; t++) {
+          float a = t==0 ? 0 : t==2 ? 1 : .48f;
+          float s = x+(bend+side*width)*a+(t==1 ? r : t==3 ? -r : 0);
+          float h = y-reach*a+(leaf ? side*(t==1 ? .045f : t==3 ? -.045f : 0) : 0);
+          float out = d+(next-d)*a+(leaf ? .145f*a : 0)+(t%2 ? .061f : 0);
+          t3_vec3 pt = v3(f.cx+s*f.tx+out*f.nx,h,f.cz+s*f.tz+out*f.nz);
+          int id = mb_vert(m,pt,n,s,h);
+          float c = light*(.34f+.85f*a);
+          if (bloom) mb_color(m,id,1.96f*c,(.084f+.34f*coral)*c,(.31f+.74f*hue-.19f*coral)*c);
+          else mb_color(m,id,(.14f+.19f*hue)*c,.64f*c,.092f*c);
+        }
+        mb_quad(m,v,v+1,v+2,v+3);
+      }
+      x += bend;
+      y -= reach;
+      d = next;
+    }
+  }
+}
+
 static void dress_courtyard(const palette *p) {
   const float H = 30;
   shell_walls(H, 8, K_WALL, K_FLOOR, p->trim);
@@ -1176,10 +1278,20 @@ static void dress_courtyard(const palette *p) {
       house_window(wall_of(wx, 6), -sx*sz*WX[k], i*8+k+4);
       house_window(wall_of(wz, 6), sx*sz*WX[k], i*8+k+6);
     }
+    courtyard_rooms(sx,sz);
+    courtyard_vine(wall_of(sx>0 ? 3 : 2,6),-sx*sz*11.65f,307+i);
+    courtyard_vine(wall_of(sz>0 ? 1 : 0,6),sx*sz*11.65f,105+i);
     /* The square piers support the lintels at the street mouths. */
     float px = sx*4.9f, pz = sz*4.9f;
     trim(px, .008f, pz, 1.18f, .32f, 1.18f, K_ACCENT, 0);
     trim(px, .32f, pz, 1.13f, .13f, 1.13f, K_CLAD, 0);
+    for (int w=0; w<4; w++) {
+      wall_frame f = wall_of(w,-.5f);
+      f.cx += px;
+      f.cz += pz;
+      majolica(f,-.5f,.5f,.585f,.008f);
+      majolica(f,-.5f,.5f,3.286f,.008f);
+    }
     trim(px, 3.42f, pz, 1.16f, .24f, 1.16f, K_TRIM, 0);
     trim(px, 3.66f, pz, 1.34f, .40f, 1.34f, K_CLAD, 0);
     trim(px, 4.06f, pz, 1.43f, .115f, 1.43f, K_ACCENT, 0);
