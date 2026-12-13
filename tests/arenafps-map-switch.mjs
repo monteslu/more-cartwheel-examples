@@ -26,6 +26,7 @@ try {
     assert.equal(await rd.read('game.arena'), arena);
     assert.equal(await rd.read('game.mode'), mode);
     assert.equal(await rd.read('game.players'), players);
+    if (arena === 4) assert.equal(await rd.read('level.coplanar_left'), 0, 'Skyvault stair and bridge inlays');
     if (arena === 1 || arena === 2) {
       assert.equal(await rd.read('level.coplanar_left'), 0);
       assert.equal(await rd.read('nav.links'), arena === 1 ? 10 : 20);

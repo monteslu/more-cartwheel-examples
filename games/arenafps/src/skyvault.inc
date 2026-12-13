@@ -220,11 +220,67 @@ static void vault_facade(int side, mesh_build *lit, const float enamel[3]) {
   accent_light(36.1f*side,3.56f,0,enamel[0],enamel[1],enamel[2],13,5);
 }
 
+/* The long points of the compass fold up the front of each step.
+ * Work in a continuous strip, with the first fifth on the riser. */
+static void vault_fold(int side, int j, int kind, const float tint[3],
+                        float left, float right, float end_left, float end_right) {
+  mesh_build *b = &MB[kind];
+  float run = 15.f/17, rise = 4.2f/17;
+  float x = 21-j*run+.012f, y = (j+.5f)*rise+.012f;
+  float u[] = {0,.2f,1};
+  for (int face=0; face<2; face++) {
+    t3_vec3 n = face ? v3(0,1,0) : v3(side,0,0);
+    int first = b->nv;
+    for (int k=0; k<4; k++) {
+      int far = k==1 || k==2;
+      float t = u[face+far];
+      float z = k<2 ? left+(end_left-left)*t : right+(end_right-right)*t;
+      float px = x - (face && far ? run + (j==16 ? .012f : 0) : 0);
+      float py = y - (!face && !far ? (j ? rise : rise*.5f+.012f) : 0);
+      int v = mb_vert(b,v3(side*px,py,side*z),n,z*.42f,(j+t)*.42f);
+      mb_color(b,v,tint[0],tint[1],tint[2]);
+    }
+    mb_quad(b,first,first+1,first+2,first+3);
+  }
+}
+
+static void vault_runner(int side, int j) {
+  const float azure[] = {.105f,.42f,.54f}, wine[] = {.55f,.137f,.066f};
+  const float *stone = side>0 ? azure : wine;
+  /* Distance from the centre seam to each joint at the two ends.
+   * A narrow double border surrounds a two-tone compass needle. */
+  float edge[2][8];
+  for (int i=0; i<2; i++) {
+    float d = fabsf(j+i-8.5f);
+    float r = .87f-.097f*d;
+    float *e = edge[i];
+    e[0] = 0;
+    e[1] = r*.46f;
+    e[2] = r*.78f;
+    e[3] = r;
+    e[4] = 1.02f;
+    e[5] = 1.057f;
+    e[6] = 1.25f;
+    e[7] = 1.32f;
+  }
+  for (int k=0; k<2; k++) {
+    const int kind[] = { K_ACCENT,K_TRIM,K_METAL,K_ACCENT,K_TRIM,K_ACCENT,K_TRIM };
+    const float *tint[] = { VAULT_SLATE,k ? VAULT_STONE : VAULT_BRASS,VAULT_BRASS,
+                            stone,VAULT_BRASS,VAULT_SLATE,VAULT_BRASS };
+    for (int i=0; i<7; i++) {
+      int l = i+k, r = i+1-k;
+      float s = k ? -1 : 1;
+      vault_fold(side,j,kind[i],tint[i],s*edge[0][l],s*edge[0][r],s*edge[1][l],s*edge[1][r]);
+    }
+  }
+}
+
 /* Brass edging around each approach and ceramic markers let the player
  * read the rise of the steps at a grazing angle. */
 static void vault_steps(int side, mesh_build *lit, const float enamel[3]) {
-  for (int k=-1; k<=1; k+=2) {
-    for (int j=0; j<17; j++) {
+  for (int j=0; j<17; j++) {
+    vault_runner(side,j);
+    for (int k=-1; k<=1; k+=2) {
       float x = side*(21-(j+.5f)*(15.f/17)), y = (j+.5f)*(4.2f/17);
       mb_box(&MB[K_TRIM],v3(x,y-.007f,k*3.49f),QI,v3(.76f,.041f,.27f),2,VAULT_BRASS);
       if ((j%4)==0) mb_box(lit,v3(x+side*.398f,y-.017f,k*3.49f),QI,v3(.11f,.075f,.54f),1,enamel);
