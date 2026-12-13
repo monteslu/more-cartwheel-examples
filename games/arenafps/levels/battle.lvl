@@ -21,6 +21,14 @@ post 1 RELAY -30 0.395 -54 8 -1
 post 2 CROSSROADS 0 2.681 0 8 -1
 post 3 DEPOT 30 1.201 54 8 -1
 post 4 QUARRY 80 0.473 -20 8 1
+lane -80 20 -30 -54
+lane -80 20 0 0
+lane -30 -54 0 0
+lane 0 0 30 54
+lane 0 0 80 -20
+lane 30 54 80 -20
+lane -30 -54 80 -20
+lane -80 20 30 54
 block accent -80 -2.777 20 1.0 0.5 1.0
 block metal -80 -2.277 20 0.14 8.5 0.14
 block accent -30 0.145 -54 1.0 0.5 1.0

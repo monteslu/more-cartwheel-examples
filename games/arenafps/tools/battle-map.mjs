@@ -63,12 +63,29 @@ export function battle(OUT, write = true) {
       const x = gx + (R() - 0.5) * 16, z = gz + (R() - 0.5) * 16;
       const r = 13 + R() * 9, h = 3.5 + R() * 5.5;
       if (laneD(x, z) < r * 0.55 + 9 || postD(x, z) < 30) continue;
-      hills.push({ x, z, r, h });
+      // Derive the long axis from position, preserving all subsequent random draws.
+      const angle = 0.5 + 0.8 * Math.sin(x * 0.031 + z * 0.024);
+      hills.push({ x, z, r, h, cos: Math.cos(angle), sin: Math.sin(angle) });
     }
   const hillAt = (x, z) => {
+    const lane = laneD(x, z);
+    if (lane <= 5) return 0;
+    // Keep the old grade around cover pads and along the outer wall. Inland,
+    // stretch the summits into spurs with shallow gullies on their flanks.
+    const blend = smooth(6, 17, lane) * (1 - smooth(94, 107, Math.max(Math.abs(x), Math.abs(z))));
+    const kink = 1.45 * Math.sin(0.27*x + 0.18*z) + 0.46 * Math.sin(0.53*z - 0.41*x);
     let h = 0;
-    for (const k of hills) { const d = Math.hypot(x - k.x, z - k.z) / k.r; if (d < 1) h += k.h * (1 - smooth(0, 1, d)); }
-    return h * smooth(5, 13, laneD(x, z)); // a lane keeps 5 m either side of its line clear, rising to the hills by 13 m
+    for (const k of hills) {
+      const dx = x-k.x, dz = z-k.z;
+      const d = Math.hypot(dx, dz) / k.r;
+      if (d >= 1.65) continue;
+      const u = (dx*k.cos + dz*k.sin) / (1.36*k.r);
+      const v = (dz*k.cos - dx*k.sin + kink + 1.5*Math.sin(5*u)) / (1.02*k.r);
+      const spur = 1 - smooth(0, 1, Math.hypot(u, v));
+      const cut = 0.12 * smooth(-0.25, 0.95, Math.sin(9*u + 3*v + kink*0.24));
+      h += k.h * lerp(1 - smooth(0, 1, d), spur * (0.86-cut), blend);
+    }
+    return h * smooth(5, 13, lane);
   };
   const edgeAt = (x, z) => {
     const e = Math.max(Math.abs(x), Math.abs(z)) - 109;
@@ -291,6 +308,8 @@ export function battle(OUT, write = true) {
   // posts: index, name, centre on the ground, ring radius, home side (-1: neutral)
   // (the game reads them for the Battle mode; the arenas have none)
   P.forEach((p, i) => o.push(`post ${i} ${p.name} ${f(p.x)} ${f(ground(p.x, p.z))} ${f(p.z)} ${B.ring} ${p.home}`));
+  // The renderer follows the same lanes when it wears tracks into the dirt.
+  for (const [a, b] of B.lanes) o.push(`lane ${f(P[a].x)} ${f(P[a].z)} ${f(P[b].x)} ${f(P[b].z)}`);
   // each post's flag pole on a concrete footing, at the ring's middle
   for (const p of P) {
     const y = footing(p.x, p.z, 1.0, 1.0);

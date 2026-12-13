@@ -585,6 +585,83 @@ static float bg_height(float x, float z) {
   return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
 }
 
+/* Centre lines from the level generator. Distances are in metres, so the
+ * tyres leave the same gauge on the diagonal links as on the long flanks. */
+typedef struct { float x, z, dx, dz, length; } field_lane;
+static field_lane field_lanes[16];
+static int field_lane_count;
+static void field_add_lane(float x, float z, float x1, float z1) {
+  float dx = x1-x, dz = z1-z, len = sqrtf(dx*dx+dz*dz);
+  if (len < 1 || field_lane_count >= (int)CW_ARRAY_LEN(field_lanes)) return;
+  field_lanes[field_lane_count++] = (field_lane){x,z,dx/len,dz/len,len};
+}
+
+static float field_distance(float x, float z, float *along, float *end) {
+  float nearest = 1000;
+  for (int i=0; i<field_lane_count; i++) {
+    const field_lane *l = &field_lanes[i];
+    float u = x-l->x, v = z-l->z;
+    float d = v*l->dx-u*l->dz;
+    if (fabsf(d) >= nearest) continue;
+    float s = u*l->dx+v*l->dz, edge = fminf(s,l->length-s);
+    float distance = edge < 0 ? sqrtf(d*d+edge*edge) : fabsf(d);
+    if (distance >= nearest) continue;
+    nearest = distance;
+    if (along) *along = s;
+    if (end) *end = edge;
+  }
+  return nearest;
+}
+
+/* Bisect the hypotenuse of right triangles near the lanes. Each decision
+ * depends on the edge midpoint, shared with the other triangle. The bands
+ * shrink by more than the distance to the next midpoint so both neighbours
+ * reach every split. Interpolate the original plane, UVs and lighting. */
+enum { FIELD_SUB = 4, FIELD_ROW = (BG_N-1)*FIELD_SUB+1 };
+/* Reuse coincident midpoints. Only one strip of grid squares is live. */
+static int field_mid[FIELD_SUB+1][FIELD_ROW];
+static void field_triangle(mesh_build *b, int a, int c, int tip, int depth) {
+  static const float width[] = { 3.5f, 2.8f, 2.25f, 1.8f };
+  float x = .5f*(b->pos[3*a]+b->pos[3*c]), z = .5f*(b->pos[3*a+2]+b->pos[3*c+2]);
+  if (depth == (int)CW_ARRAY_LEN(width) || field_distance(x,z,NULL,NULL) > width[depth]) {
+    mb_tri(b,a,c,tip);
+    return;
+  }
+  int i = (int)lroundf((x-BG_ORG)*(FIELD_SUB/BG_SP));
+  int row = (int)lroundf((z-BG_ORG)*(FIELD_SUB/BG_SP)) % (FIELD_SUB+1);
+  int m = field_mid[row][i];
+  if (!m) {
+    float y = .5f*(b->pos[3*a+1]+b->pos[3*c+1]);
+    float u = .5f*(b->uv[2*a]+b->uv[2*c]), v = .5f*(b->uv[2*a+1]+b->uv[2*c+1]);
+    m = mb_vert(b,v3(x,y,z),v3(0,1,0),u,v);
+    for (int j=0; j<3; j++) {
+      b->nor[3*m+j] = .5f*(b->nor[3*a+j]+b->nor[3*c+j]);
+      b->col[3*m+j] = .5f*(b->col[3*a+j]+b->col[3*c+j]);
+    }
+    field_mid[row][i] = m;
+  }
+  field_triangle(b,tip,a,m,depth+1);
+  field_triangle(b,c,tip,m,depth+1);
+}
+
+static void field_wear(mesh_build *b, int k) {
+  float x = b->pos[3*k], z = b->pos[3*k+2], s = 0, end = 0;
+  float d = field_distance(x,z,&s,&end);
+  if (d > 1.75f || end < 8) return;
+  float patch = .5f+.28f*cw_sin(.81f*x+.38f*z)+.22f*cw_sin(2.4f*z-1.78f*x);
+  float track = fabsf(d-.88f-.065f*cw_sin(.72f*s)-.04f*cw_sin(1.35f*s));
+  float rut = cw_clampf(1-track/(.34f+.16f*patch),0,1);
+  float ridge = cw_clampf(1-fabsf(track-.44f)*5,0,1);
+  float grass = cw_clampf(1-d*1.75f,0,1)*patch;
+  float weight = cw_clampf((end-8)*.22f,0,1)*cw_clampf((1.75f-d)*3,0,1);
+  float *rgb = b->col+3*k;
+  /* Dark, compressed wheel paths, pale spoil and a broken grassy crown. */
+  float shade = 1+weight*(.52f*ridge-rut*(.7f+.19f*patch));
+  rgb[0] *= shade-.13f*grass*weight;
+  rgb[1] *= shade+1.54f*grass*weight;
+  rgb[2] *= shade+.12f*grass*weight;
+}
+
 /* A continuous surface for the field. The original three collision
  * meshes stay separate. Share render vertices, texture coordinates and
  * lighting across lanes, matching the diagonal used by bg_height. */
@@ -610,11 +687,18 @@ static void field_ground(void) {
     mb_color(b,a, shade*(turf*(.14f+.88f*dry)+.48f*dirt+.94f*gravel),
                   shade*(turf*(.53f+.32f*dry)+.26f*dirt+.82f*gravel),
                   shade*(turf*(.155f+.056f*dry)+.14f*dirt+.69f*gravel));
-    if (i && j) {
-      mb_tri(b,base+k-BG_N-1,base+k-1,base+k-BG_N);
-      mb_tri(b,base+k-BG_N,base+k-1,base+k);
+  }
+  memset(field_mid,0,sizeof field_mid);
+  for (int j=1; j<BG_N; j++) {
+    for (int r=1; r<=FIELD_SUB; r++)
+      memset(field_mid[((j-1)*FIELD_SUB+r)%(FIELD_SUB+1)],0,sizeof field_mid[0]);
+    for (int i=1; i<BG_N; i++) {
+      int k = base+j*BG_N+i;
+      field_triangle(b,k-1,k-BG_N,k-BG_N-1,0);
+      field_triangle(b,k-BG_N,k-1,k,0);
     }
   }
+  for (int k=base; k<b->nv; k++) field_wear(b,k);
 }
 
 static float sk_rnd(uint32_t *s);
@@ -999,6 +1083,8 @@ static bool load_layout(int id) {
     if (line[0] == '#') continue;
     if (sscanf(line, "top %f", &v[0]) == 1) A.top = v[0];
     else if (sscanf(line, "csg %47s %47s", a, b) == 2) csg_piece(a, kind_named(b));
+    else if (id == ARENA_BATTLE && sscanf(line, "lane %f %f %f %f", &v[0], &v[1], &v[2], &v[3]) == 4)
+      field_add_lane(v[0],v[1],v[2],v[3]);
     else if (id == ARENA_BATTLE && sscanf(line, "ruin %f %f %f %f %f %f %f %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &n) == 8)
       farm_ruin(v[0],v[1],v[2],v[3],v[4],v[5],v[6],n);
     else if (sscanf(line, "spawn %f %f %f", &v[0], &v[1], &v[2]) == 3) spawn_at(v[0], v[1], v[2]);
@@ -1864,6 +1950,7 @@ static void ab_head(int id, cw_node world_root) {
   CW_PROFILE_SCOPE("arena.head");
   nstand = 0;
   bg_have = false;
+  field_lane_count = 0;
   memset(field_surface,0,sizeof field_surface);
   memset(field_turf,0,sizeof field_turf);
   memset(field_shingle,0,sizeof field_shingle);
