@@ -1845,6 +1845,7 @@ static struct {
 } AB;
 
 #include "skyvault.inc"
+static cw_node ab_draw_mesh(mesh_build *b, t3_material *m);
 #include "vehicles.inc"
 
 static void ab_head(int id, cw_node world_root) {
@@ -1912,7 +1913,7 @@ static void ab_separate_log(void) {
   if (left) cw_warn("arena %s: %d faces still share a plane after separating", ARENA_INFO[id].name, left);
 }
 
-static void ab_draw_mesh(mesh_build *b, t3_material *m) {
+static cw_node ab_draw_mesh(mesh_build *b, t3_material *m) {
   t3_geometry *geo = mb_finish(b);
   t3_mesh *mesh = t3_mesh_new(geo, m);
   mesh->base.cast_shadow = true;
@@ -1922,6 +1923,7 @@ static void ab_draw_mesh(mesh_build *b, t3_material *m) {
   cw_mesh3d_set_procedural(n, mesh);
   t3_release(geo);
   arena_release_mesh(mesh);
+  return n;
 }
 
 /* Give dense scenery local bounds so each view can cull it. Also keep
@@ -2003,6 +2005,7 @@ static void ab_mesh(int k) {
 
 static void ab_extras(void) {
   CW_PROFILE_SCOPE("arena.extras");
+  if (A.id == ARENA_SKYVAULT) build_cabins();
   int id = A.id;
   /* a reflection probe over the whole arena: shiny surfaces reflect the walls instead of open sky, and (ambient) the fill light
    * comes from what the arena really looks like, darker under the walls, coloured by them, instead of a flat sky dome */

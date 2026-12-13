@@ -60,8 +60,16 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 
 Stationary vehicles in `src/vehicles.inc` share the arena’s static paint and metal batches.
 The pickups, delivery vans and skiffs have collision baked into bot navigation.
-Skyvault’s two cable cars hang outside the playable area. Use `ONLY='^v-'` with
-`tools/sky-shots.sh` to review all five locations.
+Skyvault’s two cable cars run in opposite directions outside the playable area.
+Each cabin uses one mesh pivoted at the cables. The cars cross in 20 seconds
+and stop for two seconds at either end. The match clock drives both cars.
+
+Use `ONLY='^v-'` with `tools/sky-shots.sh` to review all five locations. After
+building the autopilot cart, run the motion and reload test from the repository root.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs cabins node tests/arenafps-cabins.mjs
+```
 
 For the CSG arenas, tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
 tool into levels/*.cwcsg and checks their flow (loops, dead ends, how far spawns are from the power items).

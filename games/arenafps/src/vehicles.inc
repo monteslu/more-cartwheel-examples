@@ -1,6 +1,6 @@
 /* Parked vehicles share the arena's paint and steel batches. Local +X
  * points forward, +Z runs along the axles. Dimensions are in metres. */
-typedef struct { float x,y,z,c,s; t3_quat q; } vehicle;
+typedef struct { float x,y,z,c,s; t3_quat q; mesh_build *moving; } vehicle;
 static const float
   tyre[] = {.028f,.031f,.037f}, glass[] = {.139f,.32f,.418f},
   alloy[] = {.64f,.67f,.62f}, ivory[] = {.96f,.86f,.63f},
@@ -8,17 +8,17 @@ static const float
   ochre[] = {.98f,.43f,.035f}, navy[] = {.053f,.14f,.28f};
 
 static vehicle vehicle_at(float x,float y,float z,float yaw) {
-  return (vehicle){x,y,z,cosf(yaw),sinf(yaw),t3_quat_from_axis_angle(v3(0,1,0),yaw)};
+  return (vehicle){x,y,z,cosf(yaw),sinf(yaw),t3_quat_from_axis_angle(v3(0,1,0),yaw),NULL};
 }
 static t3_vec3 vp(vehicle a,float x,float y,float z) {
   return v3(a.x+x*a.c+z*a.s,a.y+y,a.z-x*a.s+z*a.c);
 }
 static void panel_box(vehicle a,float x,float y,float z,float w,float h,float d,const float *rgb) {
   int k = rgb==alloy || rgb==glass ? K_METAL : K_PAINT;
-  mb_box(&MB[k],vp(a,x,y,z),a.q,v3(w,h,d),2,rgb);
+  mb_box(a.moving ? a.moving : &MB[k],vp(a,x,y,z),a.q,v3(w,h,d),2,rgb);
 }
-static void vehicle_face(t3_vec3 p,t3_vec3 q,t3_vec3 r,t3_vec3 s,const float *rgb) {
-  mesh_build *b = &MB[rgb==alloy ? K_METAL : K_PAINT];
+static void vehicle_face(vehicle a,t3_vec3 p,t3_vec3 q,t3_vec3 r,t3_vec3 s,const float *rgb) {
+  mesh_build *b = a.moving ? a.moving : &MB[rgb==alloy ? K_METAL : K_PAINT];
   t3_vec3 n = v3norm(v3cross(v3sub(q,p),v3sub(s,p)));
   t3_vec3 pt[] = {p,q,r,s};
   int v[4];
@@ -46,9 +46,9 @@ static void coachwork(vehicle a,section lo,section hi,const float *rgb,bool cap)
   }
   for(int i=0;i<8;i++){
     int j=(i+1)%8;
-    vehicle_face(ring[0][i],ring[0][j],ring[1][j],ring[1][i],rgb);
+    vehicle_face(a,ring[0][i],ring[0][j],ring[1][j],ring[1][i],rgb);
   }
-  if(cap) for(int i=1;i<7;i+=2) vehicle_face(ring[1][0],ring[1][i],ring[1][i+1],ring[1][i+2],rgb);
+  if(cap) for(int i=1;i<7;i+=2) vehicle_face(a,ring[1][0],ring[1][i],ring[1][i+1],ring[1][i+2],rgb);
 }
 
 /* Revolve a tyre shoulder, sidewall, rim lip and recessed hub. */
@@ -61,7 +61,7 @@ static void wheel(vehicle a,float x,float y,int side) {
     t3_vec3 last={0},old={0};
     for(int i=0;i<9;i++){
       t3_vec3 p=vp(a,x+c*radius[i],y+s*radius[i],side*depth[i]);
-      if(i && j) vehicle_face(old,last,p,prev[i],i<5 ? tyre : i==7 ? navy : alloy);
+      if(i && j) vehicle_face(a,old,last,p,prev[i],i<5 ? tyre : i==7 ? navy : alloy);
       old=prev[i]; prev[i]=last=p;
     }
   }
@@ -176,15 +176,23 @@ static void skiff(float x,float z,float yaw,const float *paint) {
 
 /* The two cars hang from separate lines over the unplayable gorge.
  * Each cable ends in the crosshead of a pair of rock-mounted pylons. */
-static void cable_car(int side,const float *paint) {
-  float z=side*18, x=side*11;
-  vehicle a=vehicle_at(x,6,z,0);
+static void cable_line(int side) {
+  vehicle a=vehicle_at(0,6,side*18,0);
   for(int i=-1;i<=1;i+=2){
-    float tower=i*35-x;
+    float tower=i*35;
     panel_box(a,tower,-5,0,.57f,18,.57f,navy);
     panel_box(a,tower,3.84f,0,1.18f,.41f,2.55f,alloy);
     panel_box(a,tower,-3,-side*2.6f,.65f,.6f,5.35f,navy);
-    panel_box(a,-x,4.08f,.54f*i,70,.064f,.064f,tyre);
+    panel_box(a,0,4.08f,.54f*i,70,.064f,.064f,tyre);
+  }
+}
+
+/* Build one rigid mesh per cabin about the running gear. The pivot is
+ * at the height of the cables so a braking car stays on both lines. */
+static void cabin_mesh(mesh_build *b,const float *paint) {
+  vehicle a=vehicle_at(0,-4.08f,0,0);
+  a.moving=b;
+  for(int i=-1;i<=1;i+=2){
     panel_box(a,0,3.39f,.54f*i,.165f,1.425f,.13f,alloy);
     panel_box(a,0,4.103f,.54f*i,1.426f,.27f,.23f,navy);
   }
@@ -201,6 +209,42 @@ static void cable_car(int side,const float *paint) {
     for(int j=-1;j<=1;j++) panel_box(a,j*1.589f,1.82f,i*1.13f,.135f,1.505f,.113f,alloy);
     panel_box(a,i*1.94f,1.82f,0,.138f,1.505f,.119f,alloy);
   }
+}
+
+void arena_cable_motion(int ticks) {
+  /* Twenty seconds in transit and two seconds at each terminal.
+   * Quintic easing gives zero velocity and acceleration at both stops.
+   * The hanger leans against acceleration with a damped fraction of a/g. */
+  enum { RUN=20*60, LEG=RUN+2*60 };
+  int phase=(ticks+RUN*2/5)%(2*LEG);
+  float t=CW_MIN(phase%LEG,RUN)/(float)RUN;
+  float progress=t*t*t*(10+t*(-15+6*t));
+  float curvature=60*t*(1-t)*(1-2*t);
+  float x=31-62*progress, lean=-.55f*(62.f/(20*20*9.81f))*curvature;
+  for(int i=0;i<2;i++){
+    int side=i ? 1 : -1;
+    int sign=phase<LEG ? side : -side;
+    cw_node3d_set_position(A.cabins[i],v3(sign*x,10.08f,side*18));
+    cw_node3d_set_quaternion(A.cabins[i],t3_quat_from_axis_angle(v3(0,0,1),sign*lean));
+#ifdef ARENA_AUTOPILOT
+    A.cabin_x[i]=cw_node3d_position(A.cabins[i]).x;
+#endif
+  }
+}
+
+static void build_cabins(void) {
+  t3_material *m=t3_mesh_physical_material_new(0xffffff);
+  m->vertex_colors=true;
+  m->roughness=.64f;
+  m->metalness=.17f;
+  tex_apply(m,KM[K_PAINT].tex,1,KM[K_PAINT].normal*tune("normal",1),1);
+  for(int i=0;i<2;i++){
+    mesh_build b={0};
+    cabin_mesh(&b,i ? ochre : vermilion);
+    A.cabins[i]=ab_draw_mesh(&b,m);
+  }
+  t3_release(m);
+  arena_cable_motion(0);
 }
 
 static void outdoor_vehicles(int id) {
@@ -228,8 +272,8 @@ static void outdoor_vehicles(int id) {
       truck(35,59,3.57159f,vermilion,true);
       break;
     case ARENA_SKYVAULT:
-      cable_car(-1,vermilion);
-      cable_car(1,ochre);
+      cable_line(-1);
+      cable_line(1);
       break;
   }
 }
