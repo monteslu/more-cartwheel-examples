@@ -19,15 +19,34 @@ for (const [dir, names] of Object.entries(rosters)) for (const name of names) {
     const view = gltf.bufferViews[a.bufferView]
     const width = type === 5126 ? 4 : 1
     assert.equal(a.componentType, type)
-    assert.equal(a.type, size === 3 ? 'VEC3' : 'VEC4')
+    assert.equal(a.type, `VEC${size}`)
     assert.equal(view.byteStride ?? size * width, size * width)
     const offset = bytes.byteOffset + end + 8 + (view.byteOffset ?? 0) + (a.byteOffset ?? 0)
     const ArrayType = width === 4 ? Float32Array : Uint8Array
     return new ArrayType(bytes.buffer, offset, a.count * size)
   }
-  // chars.c drives these expressions by name. A retopologized head must
-  // still move for every target, including targets limited to the brows.
   if (dir === 'fighter/assets' && !name.startsWith('crowd')) {
+    // The lower part of this texture contains the hollow under the
+    // jaw. Keep the limb islands in the unshaded half of the atlas.
+    const body = gltf.nodes.find(n => n.name === 'Body')
+    const skin = gltf.meshes[body.mesh].primitives.find(p => gltf.materials[p.material].name === 'skin_skin')
+    const tex = gltf.materials[skin.material].pbrMetallicRoughness.baseColorTexture.index
+    assert.equal(gltf.images[gltf.textures[tex].source].name, 'fighter_skin_c.png', name)
+    const uv = data(skin.attributes.TEXCOORD_0, 5126, 2)
+    const joint = data(skin.attributes.JOINTS_0, 5121, 4)
+    const bones = gltf.skins[body.skin].joints.map(id => gltf.nodes[id].name)
+    assert.equal(uv.length / 2, joint.length / 4, name)
+    let throat = false
+    for (let i=0; i<joint.length/4; i++) {
+      const v = uv[2*i+1], bone = bones[joint[4*i]]
+      assert.ok(v >= 0 && v <= 1, name + ' body UV wraps at ' + bone)
+      if (bone === 'Neck' && v > .78) throat = true
+      if (!['Neck','Head','Chest','Spine','Hips','Belly'].includes(bone))
+        assert.ok(v < .5, name + ' limb samples the neck shadow at ' + bone)
+    }
+    assert.ok(throat, name + ' neck shadow missing')
+    // chars.c drives these expressions by name. A retopologized head must
+    // still move for every target, including targets limited to the brows.
     const expressions = ['blink', 'browUp', 'browDown', 'browPinch', 'squint', 'smile', 'snarl', 'shout', 'wince', 'ko', 'jawOpen']
     const head = gltf.meshes.find(m => m.extras?.targetNames)
     assert.ok(head, name + ' missing facial morphs')

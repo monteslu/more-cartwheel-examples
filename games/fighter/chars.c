@@ -1014,6 +1014,12 @@ void hand_pose(t3_object *fing[NFING], int h, float fist, float claw) {
   if (fing[9]) { quat_euler(rt2, &q); fing[9]->quaternion = q; }
 }
 
+/* Offset the two portraits even in a mirror pairing. The eyes pick
+ * up the opponent before the head follows, then return to the camera. */
+static float portrait_phase(const ft_game *g, int who) {
+  return (float)((g->tick + who*71u + g->f[who].def*29u) % 278u);
+}
+
 /* the face, from the fight: blinks; a focused squint in the guard; a snarl winding up a heavy strike and a shout as it
  * lands; gritted teeth behind a block; a wince when hit; eyes shut and the jaw slack when down; a grin when winning;
  * a confident half smile on the select and result screens. Each expression is a morph target (tools/facemesh.mjs)
@@ -1076,8 +1082,14 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
     if (l3[2] > 0.01f) { ey = cw_clampf(atan2f(l3[0], l3[2]), -0.55f, 0.55f); ep = cw_clampf(-atan2f(l3[1], sqrtf(l3[0] * l3[0] + l3[2] * l3[2])), -0.3f, 0.3f); }
   }
   if (m->showcase > 0) {
-    ey = cw_clampf(ey, -.32f, .32f);
+    ey = cw_clampf(ey, -.38f, .38f);
     ep = cw_clampf(ep, -.16f, .16f);
+    if (f->state == S_IDLE) {
+      float beat = portrait_phase(g, who);
+      float glance = sm(154,163,beat) * (1-sm(204,215,beat));
+      ey += ((f->facing > 0 ? .34f : -.34f) - ey)*glance;
+      ep -= ep*glance;
+    }
   }
   float ke = 1.0f - cw_exp(-dt * 18.0f);
   m->eye_yaw += (ey - m->eye_yaw) * ke; m->eye_pitch += (ep - m->eye_pitch) * ke;
@@ -1155,7 +1167,15 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
     float lift = cw_sin(t), follow = cw_sin(t - .86f);
     p.r[nr ? FAR_R : FAR_L][1] *= .28f;
     p.r[CHEST][2] *= .3f;
-    p.r[HEAD][0] -= .085f;
+    /* Share the turn between neck and skull. */
+    float side = nr ? 1 : -1;
+    float beat = portrait_phase(g, who);
+    float glance = sm(162,192,beat) * (1-sm(204,248,beat));
+    float turn = side * (.19f - .22f*glance);
+    p.r[NECK][1] -= .58f*turn;
+    p.r[HEAD][1] -= .42f*turn;
+    p.r[NECK][0] += .053f;
+    p.r[HEAD][0] -= .059f + .035f*glance;
     p.r[HEAD][2] += (nr ? 1 : -1) * .05f * follow;
     switch (m->sp->kind) {
     case 0: /* Bolt rolls his lead shoulder and keeps the rear fist high. */

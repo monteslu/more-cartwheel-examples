@@ -400,6 +400,32 @@ function skinTex({ seed = 14 }) {
     o.h = -pore + 0.2 * g + 0.15 * (fz - 0.5); o.ro = clamp(0.58 + 0.15 * pore + 0.15 * (g - 0.5), 0.3, 0.9); o.ao = 1 - pore * 0.25;
   };
 }
+// The neck and bare chest use the lower half of the body map. The
+// other islands sample plain skin. One material keeps the same draw.
+function fighterSkin() {
+  const pore = skinTex({seed:15});
+  const G = (d,w) => Math.exp(-(d*d)/(w*w));
+  return (u,v,o) => {
+    pore(u, (2*v)%1, o);
+    if (v < .5) return;
+    const y = (v-.76)/1.22;
+    const a = Math.abs(Math.atan2(Math.sin(2*Math.PI*(u-.25)),Math.cos(2*Math.PI*(u-.25))));
+    const front = smooth(1.75,.3,a);
+    const underJaw = smooth(-.043,.083,y) * (.54+.46*front);
+    const tendon = a - (.32 + 1.05*smooth(-.025,.112,y));
+    const neck = G(y-.032,.064);
+    const notch = G(a,.24)*G(y+.058,.023);
+    const clavicle = G(a-.56,.52)*G(y+.059+.032*a,.012);
+    const pec = G(a-.49,.39)*G(y+.202,.018);
+    const shade = (.42*underJaw + .12*neck*G(tendon+.27,.17) +
+      .16*notch + .09*clavicle + .13*pec) * smooth(.995,.96,v);
+    o.r *= 1-shade*.90;
+    o.g *= 1-shade;
+    o.b *= 1-shade*.94;
+    o.ao *= 1-shade;
+    o.h += neck*(.44*G(tendon,.18)-.21*G(tendon+.27,.17))-.28*notch;
+  };
+}
 function hairTex({ seed = 15 }) {
   return (u, v, o) => {
     const s = fbm(u * 40, v * 1.2, 40, 4, seed), s2 = hash2(Math.floor(u * 256), 0, seed);
@@ -756,6 +782,7 @@ const jobs = {
   fab_gi: () => [bake(512, giCloth({ seed: 17 })), 1.8],
   fab_denim: () => [bake(256, denim({ seed: 13 })), 1.6],
   fab_leather: () => [bake(256, leather({ seed: 14 })), 1.4],
+  fighter_skin: () => [bake(256, fighterSkin(), 512), 0.5],
   fab_skin: () => [bake(256, skinTex({ seed: 15 })), 0.5],
   fab_hair: () => [bake(256, hairTex({ seed: 16 })), 1.6],
   hair_card: () => [hairCard(31), 1.2],
