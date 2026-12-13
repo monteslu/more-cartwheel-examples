@@ -351,3 +351,5 @@ standard+skin+senv+ds+l1001+xcluster_gi_gimrt
 standard+skin+senv+ds+l1001+xcluster_rim_gi_gimrt
 standard+skin+senv+ds+l1001+xclusterns_gi_gimrt
 standard+skin+senv+ds+l1001+xclusterns_rim_gi_gimrt
+basic+vcol+trans
+basic+vcol+trans+xhfog

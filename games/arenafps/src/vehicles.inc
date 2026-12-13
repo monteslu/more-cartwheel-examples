@@ -72,6 +72,53 @@ static void wheel(vehicle a,float x,float y,int side) {
   }
   panel_box(a,x,y,side*.97f,.15f,.15f,.098f,alloy);
 }
+/* The interior shares the opaque body batch. Only the glass has its own
+ * material, so neither the driver nor the opposite door needs alpha sorting. */
+static void cab_interior(vehicle a) {
+  static const float leather[]={.085f,.064f,.047f}, piping[]={.36f,.233f,.114f};
+  panel_box(a,.197f,1.134f,0,1.57f,.032f,1.64f,tyre);
+  panel_box(a,.066f,1.79f,0,1.17f,.04f,1.39f,tyre);
+  panel_box(a,.775f,1.19f,0,.398f,.118f,1.49f,tyre);
+  panel_box(a,.58f,1.241f,DRIVER_Z,.173f,.114f,.423f,tyre);
+  panel_box(a,.452f,1.21f,DRIVER_Z,.168f,.088f,.088f,tyre);
+  panel_box(a,.385f,1.239f,DRIVER_Z,.048f,.075f,.32f,tyre);
+  panel_box(a,.351f,1.239f,DRIVER_Z,.036f,.091f,.116f,alloy);
+  for(int i=0;i<20;i++){
+    t3_vec3 u=steering_rim(i*.31415927f),v=steering_rim((i+1)*.31415927f);
+    t3_quat tilt=t3_quat_from_axis_angle(v3(0,0,1),.368f);
+    t3_quat spin=t3_quat_from_axis_angle(v3(1,0,0),-(i+.5f)*.31415927f);
+    mb_box(a.moving,v3scale(v3add(u,v),.5f),t3_quat_multiply(tilt,spin),v3(.034f,.065f,.032f),1,tyre);
+  }
+  for(int side=-1;side<=1;side+=2){
+    float z=side*.38f;
+    t3_quat recline=t3_quat_from_axis_angle(v3(0,0,1),.17f);
+    mb_box(a.moving,v3(-.304f,1.27f,z),recline,v3(.144f,.389f,.523f),1,leather);
+    for(int edge=-1;edge<=1;edge+=2){
+      mb_box(a.moving,v3(-.238f,1.26f,z+edge*.232f),recline,v3(.112f,.365f,.069f),1,piping);
+      panel_box(a,-.342f,1.479f,z+edge*.081f,.022f,.083f,.022f,alloy);
+    }
+    panel_box(a,-.351f,1.565f,z,.155f,.144f,.303f,leather);
+    panel_box(a,-.269f,1.565f,z,.018f,.111f,.248f,tyre);
+  }
+  /* Rubber seals at the windshield and sliding rear light. */
+  panel_box(a,1.107f,1.211f,0,.041f,.05f,1.587f,tyre);
+  panel_box(a,.716f,1.768f,0,.039f,.043f,1.323f,tyre);
+  panel_box(a,-.643f,1.202f,0,.042f,.036f,1.597f,tyre);
+  panel_box(a,-.577f,1.767f,0,.039f,.041f,1.326f,tyre);
+  for(int side=-1;side<=1;side+=2){
+    panel_box(a,.077f,1.771f,side*.759f,1.121f,.047f,.038f,tyre);
+    mb_box(a.moving,v3(-.61f,1.486f,side*.24f),
+      t3_quat_from_axis_angle(v3(0,0,1),-.132f),v3(.03f,.581f,.025f),1,tyre);
+    /* Resting wipers on the outside of the raked windshield. */
+    panel_box(a,1.09f,1.251f,side*.355f,.028f,.021f,.608f,tyre);
+    panel_box(a,1.099f,1.24f,side*.355f,.036f,.032f,.052f,tyre);
+    mb_box(a.moving,v3(1.128f,1.208f,side*.355f-.102f),
+      t3_quat_from_axis_angle(v3(.82f,.57f,0),.36f),v3(.021f,.019f,.243f),1,tyre);
+  }
+  panel_box(a,.534f,1.746f,0,.041f,.105f,.034f,tyre);
+  panel_box(a,.524f,1.68f,0,.047f,.081f,.264f,tyre);
+  panel_box(a,.499f,1.68f,0,.011f,.061f,.236f,alloy);
+}
 static void truck(float x,float z,float yaw,const float *paint,bool utility) {
   vehicle a=vehicle_at(x,0,z,yaw);
   float ground[4]={0};
@@ -127,7 +174,19 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
   coachwork(a,(section){.542f,-2.24f,2.25f,.827f,.134f},belt,paint,true);
   section sill={1.184f,-.65f,1.12f,.89f,.094f}, roof={1.789f,-.57f,.704f,.752f,.086f};
   coachwork(a,(section){1.106f,-.67f,1.16f,.906f,.092f},sill,ivory,false);
-  coachwork(a,sill,roof,glass,false);
+  cab_interior(a);
+  mesh_build panes={0};
+  vehicle glazing=a;
+  glazing.moving=&panes;
+  coachwork(glazing,sill,roof,glass,false);
+  t3_material *tint_glass=t3_mesh_basic_material_new(0xffffff);
+  tint_glass->fog=false;
+  tint_glass->vertex_colors=true;
+  tint_glass->transparent=true;
+  tint_glass->depth_write=false;
+  tint_glass->opacity=.29f;
+  t->windows=ab_draw_mesh(&panes,tint_glass);
+  t3_release(tint_glass);
   coachwork(a,(section){1.786f,-.618f,.754f,.795f,.093f},
             (section){1.884f,-.535f,.665f,.71f,.13f},ivory,true);
   for(int side=-1;side<=1;side+=2){
@@ -248,8 +307,7 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
   pod_pose(t);
   mb_separate_coplanar(&shell,1,.005f,&left);
   t->body=ab_draw_mesh(&shell,m);
-  cw_node3d_set_position(t->body,t->pose.p);
-  cw_node3d_set_quaternion(t->body,t->pose.q);
+  truck_pose(t);
   for(int i=0;i<4;i++){
     int side=i&2 ? 1 : -1;
     mesh_build rim={0};

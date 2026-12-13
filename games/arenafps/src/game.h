@@ -143,11 +143,12 @@ extern const arena_info ARENA_INFO[ARENAS];
 typedef struct road_vehicle {
   cw_vehicle3d car;
   cw_xform3 home, pose;
-  cw_node body, wheels[4], pod;
+  cw_node body, windows, wheels[4], pod;
   int driver, gunner, tipped, parked;
   int pulse_wait, pulses, cpu_target;
 #ifdef ARENA_AUTOPILOT
-  int crew_tick;
+  int crew_tick, driver_tick;
+  float wheel_error;
   float hand_error;
 #endif
   bool cpu, trigger;
@@ -156,6 +157,20 @@ typedef struct road_vehicle {
   float steering, throttle, orbit, tilt, rpm, camera_yaw, arm;
   cw_voice motor;
 } road_vehicle;
+
+/* The wheel plane tilts back towards the seat at the top. Both the
+ * leather rim and the driver's wrist targets use this truck-local frame. */
+#define DRIVER_Z (-.38f)
+static inline t3_vec3 steering_rim(float angle) {
+  float up=.184f*sinf(angle);
+  return v3(.388f-.36f*up,1.239f+.933f*up,DRIVER_Z+.184f*cosf(angle));
+}
+static inline void truck_pose(road_vehicle *t) {
+  cw_node3d_set_position(t->body,t->pose.p);
+  cw_node3d_set_quaternion(t->body,t->pose.q);
+  cw_node3d_set_position(t->windows,t->pose.p);
+  cw_node3d_set_quaternion(t->windows,t->pose.q);
+}
 
 #define BED_X (-1.39f)
 #define BED_Y 1.16f

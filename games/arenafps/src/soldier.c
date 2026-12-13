@@ -434,7 +434,7 @@ typedef struct {
   cw_pose pose;
   int variant;
 } crew_actor;
-static crew_actor riders[MAXH];
+static crew_actor riders[MAXH][2];
 
 static void rider_free(crew_actor *r) {
   if(!r->inst) return;
@@ -446,8 +446,42 @@ static void rider_free(crew_actor *r) {
   *r=(crew_actor){0};
 }
 
-void soldier_crew(int h,int slot,road_vehicle *t,cw_node world) {
-  crew_actor *r=&riders[h];
+static void driver_pose(cw_pose *p,road_vehicle *t,t3_vec3 seat) {
+  /* Seated hips stay on the cushion as the driver looks into the turn.
+   * Solve in actor space (+Z forward) from the truck's +X forward. */
+  cw_pose_rotate_model(p,cw_pose_find(p,"spine_01"),cw_quat_axis_angle_det(v3(0,0,1),-.072f*t->steering));
+  cw_pose_rotate_model(p,cw_pose_find(p,"Head"),cw_quat_axis_angle_det(v3(0,1,0),.28f*t->steering));
+#ifdef ARENA_AUTOPILOT
+  t->driver_tick++;
+  t->wheel_error=0;
+#endif
+  for(int k=0;k<2;k++){
+    float side=k ? -1 : 1;
+    cw_ik2_opts o=CW_IK2_OPTS_DEFAULT;
+    o.use_pole=true;
+    o.pole=v3(side*.17f,1.05f,.56f);
+    int foot=cw_pose_find(p,k ? "foot_r" : "foot_l");
+    o.use_end_rotation=true;
+    o.end_rotation=cw_pose_model_rotation(p,foot);
+    cw_ik_two_bone(p,cw_pose_find(p,k ? "thigh_r" : "thigh_l"),
+      cw_pose_find(p,k ? "calf_r" : "calf_l"),foot,v3(side*.127f,.557f,.5f),&o);
+    t3_vec3 grip=steering_rim((k ? .24f : 2.90159265f)+t->steering*.83f);
+    t3_vec3 d=v3sub(grip,seat);
+    t3_vec3 target=v3(-d.z+side*.035f,d.y,d.x-.091f);
+    int wrist=cw_pose_find(p,k ? "hand_r" : "hand_l");
+    t3_quat grip_rot=t3_quat_multiply(cw_quat_axis_angle_det(v3(0,1,0),CW_PI),
+      cw_quat_axis_angle_det(v3(1,0,0),-CW_PI*.5f));
+    o.end_rotation=t3_quat_multiply(cw_quat_axis_angle_det(v3(0,0,1),-t->steering*.83f),grip_rot);
+    o.pole=v3(side*.49f,.84f,.01f);
+    cw_ik_two_bone(p,cw_pose_find(p,k ? "upperarm_r" : "upperarm_l"),
+      cw_pose_find(p,k ? "lowerarm_r" : "lowerarm_l"),wrist,target,&o);
+#ifdef ARENA_AUTOPILOT
+    t->wheel_error=fmaxf(t->wheel_error,v3len(v3sub(cw_pose_model_position(p,wrist),target)));
+#endif
+  }
+}
+
+static void seat_actor(crew_actor *r,int slot,road_vehicle *t,cw_node world,bool driver) {
   if(!t){
     if(r->inst) cw_node_set(r->node,"visible",cw_val_bool(false));
     return;
@@ -462,6 +496,16 @@ void soldier_crew(int h,int slot,road_vehicle *t,cw_node world) {
     t3_object *inst=cw_gltf_instantiate(MODEL[variant].res);
     if(!inst) return;
     if(!cw_pose_bind(&r->pose,inst)){ t3_release(inst); return; }
+    /* The gloves close on both the rim and the rear controls. Bake the
+     * curl into this instance's rest pose once, leaving locomotion alone. */
+    static const char *const digits[]={"index","middle","ring","pinky"};
+    for(int k=0;k<2;k++) for(int finger=0;finger<4;finger++) for(int j=1;j<=3;j++){
+      char name[24];
+      snprintf(name,sizeof name,"%s_0%d_%c",digits[finger],j,k ? 'r' : 'l');
+      int b=cw_pose_find(&r->pose,name);
+      if(b>=0) r->pose.rest_rot[b]=t3_quat_multiply(r->pose.rest_rot[b],
+        cw_quat_axis_angle_det(v3(1,0,0),j==2 ? 1.39f : .97f));
+    }
     r->inst=inst;
 #ifdef CW_RIM_LIGHT_H
     t3_material *mat=own_material(inst);
@@ -477,8 +521,10 @@ void soldier_crew(int h,int slot,road_vehicle *t,cw_node world) {
     set_cast(inst,true);
   }
   cw_node_set(r->node,"visible",cw_val_bool(true));
-  t3_quat q=crew_rotation(t), inv={-q.x,-q.y,-q.z,q.w};
-  t3_vec3 origin=crew_position(t);
+  t3_quat q=driver ? t3_quat_multiply(t->pose.q,cw_quat_axis_angle_det(v3(0,1,0),1.57079633f)) : crew_rotation(t);
+  t3_quat inv={-q.x,-q.y,-q.z,q.w};
+  t3_vec3 seat=v3(-.057f,-.044f,DRIVER_Z);
+  t3_vec3 origin=driver ? v3add(t->pose.p,t3_vec3_apply_quat(seat,t->pose.q)) : crew_position(t);
   cw_node3d_set_position(r->node,origin);
   cw_node3d_set_quaternion(r->node,q);
   cw_pose *p=&r->pose;
@@ -486,6 +532,11 @@ void soldier_crew(int h,int slot,road_vehicle *t,cw_node world) {
   int gear=cw_pose_find(p,"rifle");
   if(gear>=0) p->scl[gear]=v3(.001f,.001f,.001f);
   cw_pose_update_model(p);
+  if(driver){
+    driver_pose(p,t,seat);
+    cw_pose_flush(p);
+    return;
+  }
   float sway=cw_clampf(t->steering*t->car.speed*.017f,-.066f,.066f);
   float flex=.098f+.034f*fabsf(t->steering)+.017f*cw_clampf(fabsf(t->car.speed)*.1f,0,1);
   cw_pose_translate_model(p,cw_pose_find(p,"pelvis"),v3(sway,-flex,.014f));
@@ -521,8 +572,15 @@ void soldier_crew(int h,int slot,road_vehicle *t,cw_node world) {
   cw_pose_flush(p);
 }
 
+void soldier_crew(int h,int slot,road_vehicle *t,cw_node world) {
+  bool driver=t && t->driver==slot;
+  bool rear=t && (t->gunner==slot || (driver && t->cpu));
+  seat_actor(&riders[h][0],slot,driver ? t : NULL,world,true);
+  seat_actor(&riders[h][1],slot,rear ? t : NULL,world,false);
+}
+
 void soldier_free_all(void) {
-  for(int h=0;h<MAXH;h++) rider_free(&riders[h]);
+  for(int h=0;h<MAXH;h++) for(int k=0;k<2;k++) rider_free(&riders[h][k]);
   for (int i = 0; i < MAXF + CROWD_MAX; i++) soldier_free(i);
   crowd_n = 0;
   rag_live = 0;

@@ -228,8 +228,7 @@ static void road_tick(void) {
     }
     fx_motor(t);
     pod_tick(t);
-    cw_node3d_set_position(t->body,t->pose.p);
-    cw_node3d_set_quaternion(t->body,t->pose.q);
+    truck_pose(t);
     for(int k=0;k<4;k++){
       cw_xform3 w=cw_vehicle3d_wheel_world(c,k,1);
       cw_node3d_set_position(t->wheels[k],w.p);
@@ -296,7 +295,7 @@ static void cmd_truck(int argc,const char **argv,cw_reply *r) {
   }
   t3_quat q=t->pose.q;
   t3_vec3 local=t3_vec3_apply_quat(v3sub(f->mv.position,t->pose.p),(t3_quat){-q.x,-q.y,-q.z,q.w});
-  cw_reply_printf(r,"{\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
-      t->crew_tick,t->hand_error,local.x,local.y,local.z,t->gunner,t->cpu,t->pulses,t->aim_yaw,t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
+  cw_reply_printf(r,"{\"driverTick\":%d,\"wheelError\":%g,\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
+      t->driver_tick,t->wheel_error,t->crew_tick,t->hand_error,local.x,local.y,local.z,t->gunner,t->cpu,t->pulses,t->aim_yaw,t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
 }
 #endif

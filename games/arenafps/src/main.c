@@ -3446,8 +3446,7 @@ static void sync_nodes(void) {
     PROF_AT(7); soldier_tick(G.f, G.nf, eyes, ne, G.views < 2);
     for(int h=0;h<MAXH;h++){
       road_vehicle *ride=h<G.players ? driving(SF(h)) : NULL;
-      bool crew=ride && (ride->gunner==SEAT[h] || (ride->cpu && ride->driver==SEAT[h]));
-      soldier_crew(h,SEAT[h],crew ? ride : NULL,G.world);
+      soldier_crew(h,SEAT[h],ride,G.world);
     }
     PROF_AT(8); crowd_tick(G.world, eyes, ne); PROF_AT(9); /* the background battle (the Battle mode; off otherwise) */
   }

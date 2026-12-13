@@ -37,6 +37,7 @@ try {
     assert.ok(run.speed>6 && distance(at,run)>6 && run.gap<.05);
     await rd.seq([[{axes:{ly:-.7,lx:.8}},40]]);
     const turn=await read();
+    assert.ok(turn.driverTick>run.driverTick && turn.wheelError<.001);
     assert.ok(Math.abs(turn.yaw-run.yaw)>.09,JSON.stringify(turn));
     await rd.seq([[brake,100]]);
     assert.ok(Math.abs((await read()).speed)<.6);
@@ -56,6 +57,7 @@ try {
       assert.equal(first.driver,a.seat);
       assert.equal(second.driver,b.seat);
       assert.notEqual(first.driver,second.driver);
+      for(const t of [first,second]) assert.ok(t.driverTick>0 && t.wheelError<.001);
       assert.ok(distance(a,first)>.5 && distance(b,second)<.2);
       await rd.seq([[brake,50,brake],[use,2,{}],[{},4,{}]]);
       assert.equal((await read()).driver,-1);
@@ -81,6 +83,7 @@ try {
       // The player rides inside the bed in truck space, even on a slope.
       const [x,y,z]=crew.local;
       assert.ok(x>-2.2 && x<-.7 && Math.abs(y-1.16)<.01 && Math.abs(z)<.78);
+      assert.ok(crew.driverTick>cpu.driverTick && crew.wheelError<.001);
       assert.ok(crew.crewTick>cpu.crewTick && crew.handError<.01);
       await checkDraws();
       assert.ok(crew.pulses>=6 && Math.abs(crew.aim-cpu.aim)>.25);
@@ -94,6 +97,7 @@ try {
       assert.equal(takeover.driver,b.seat);
       assert.equal(takeover.gunner,-1);
       assert.ok(takeover.speed>0);
+      assert.ok(takeover.driverTick>parked.driverTick && takeover.wheelError<.001);
       await rd.seq([[{},30,brake],[{},2,use],[{},5,{}]]);
       assert.equal((await read()).driver,-1);
       await checkDraws();

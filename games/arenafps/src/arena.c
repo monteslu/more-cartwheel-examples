@@ -1916,7 +1916,8 @@ static void ab_separate_log(void) {
 static cw_node ab_draw_mesh(mesh_build *b, t3_material *m) {
   t3_geometry *geo = mb_finish(b);
   t3_mesh *mesh = t3_mesh_new(geo, m);
-  mesh->base.cast_shadow = true;
+  /* Tinted panes pass light into the cab. Opaque bodywork casts normally. */
+  mesh->base.cast_shadow = !m->transparent;
   mesh->base.receive_shadow = true;
   cw_node n = cw_node_new("MeshInstance3D", "Level");
   cw_node_add_child(A.root, n);
