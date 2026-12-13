@@ -7,6 +7,10 @@ import { romdev } from './lib/romdev.mjs';
 const cart = resolve(process.env.FIGHTER_CART || 'build/cart-wgpu/carts/fighter_test.wasc');
 const rd = romdev({ session: 'fighter-specials-' + process.pid });
 const cases = [
+  ['Fireball',0,'236','west',11,15],
+  ['Beam',0,'236236','west',14,21],
+  ['Sonic Blade',3,'46','west',11,13],
+  ['Wide Beam',3,'236236','west',14,15],
   ['Headbutt',1,'623','west',13,6],
   ['Shoulder',1,'236','south',12,17],
   ['Orb',3,'236','west',13,19],
@@ -50,6 +54,32 @@ function check(name,rows,slot,first) {
     }
   };
   switch (name) {
+    // The shot appears at (.70, 1.05). Check the delivering wrist,
+    // the counterweight and the follow-through, not only the slot.
+    case 'Fireball':
+      assert.ok(at(7)[4] < 0 && frontX < .38 && Math.abs(backX-.70) < .11);
+      assert.ok(Math.abs(backY-1.05) < .07 && at(21)[4] < backX-.09);
+      planted(7,24);
+      break;
+    case 'Beam':
+      assert.ok(at(10)[3] < .94 && at(10)[5] < .94);
+      for (const i of [2,4]) {
+        assert.ok(Math.abs(at(first)[i]-.70) < .10 && Math.abs(at(first)[i+1]-1.05) < .07);
+        assert.ok(at(30)[i] < at(first)[i]-.09);
+      }
+      planted(10,33);
+      break;
+    case 'Sonic Blade':
+      assert.ok(at(6)[3] > 1.5 && at(18)[3] < .9 && backX < -.30);
+      assert.ok(Math.abs(frontX-.70) < .10 && Math.abs(frontY-1.05) < .07);
+      planted(6,22);
+      break;
+    case 'Wide Beam':
+      assert.ok(Math.abs(frontX-.70) < .13 && Math.abs(backX-.70) < .13);
+      assert.ok(frontY-backY > .38 && Math.abs((frontY+backY)*.5-1.05) < .07);
+      assert.ok(at(24)[3]-at(24)[5] > .77);
+      planted(8,25);
+      break;
     case 'Headbutt':
       assert.ok(headX > .48 && headX > frontX+.25 && headX > backX+.25);
       planted(6,14);
@@ -107,6 +137,7 @@ try {
     for (const [name,p,motion,button,slot,first] of cases) {
       await rd.cmd('match 0 '+p+' 0');
       await rd.step(175);
+      if (name === 'Sonic Blade') await rd.seq([[{left:true},37]]);
       if (name === 'Flip') await rd.seq([[{down:true},37]]);
       const {result} = await rd.policy(perform,{fields:['fighter.move','fighter.pose','fighter.feet','sim.pos'],every:1,maxFrames:108},motion,button);
       check(name,result,slot,first);

@@ -1505,3 +1505,7 @@ standard+skin+senv+l1801+xclusterns
 standard+skin+senv+l1801+xclusterns_csm
 standard+skin+senv+l1801+xclusterns_csm_plain
 standard+skin+senv+l1801+xclusterns_plain
+
+# Feathered beam ribbons
+basic+vcol+trans
+basic+vcol+trans+xhfog

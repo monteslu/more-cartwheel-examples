@@ -609,6 +609,82 @@ static void follow(pose *p, int slot) {
   else { p->r[SPINE][0] += 0.1f; p->off[1] -= 0.04f; }
 }
 
+/* Match the first visible shot on su+1. The palms reach the release
+ * point before the elbows yield, while the hips stay over the mat. */
+static void cast_shot(pose *out, const pose *base, int kind, int nr, const ft_move *mv, int tick) {
+  bool big = mv->flags & FM_SUPER;
+  float side = nr ? 1 : -1, first = mv->su+1;
+  float load = sm(0,first*.48f,tick), snap = sm(first*(big ? .65f : .49f),first-1,tick);
+  float t = (tick-first)/mv->rc;
+  float recoil = sm(0,.26f,t);
+  float settle = sm(big ? .34f : .21f,1,t);
+  pose wind = *base, hit = *base, prep;
+  wind.off[1] = big ? -.274f : -.18f;
+  wind.off[2] = -.082f;
+  wind.r[SPINE][1] = .53f*side;
+  wind.r[CHEST][1] = .27f*side;
+  wind.r[HEAD][1] = -.68f*side;
+  hit.off[1] = (big ? -.24f : -.18f) - .038f*recoil;
+  hit.off[2] = .102f - .075f*recoil;
+  hit.r[SPINE][0] = .26f-.17f*recoil;
+  hit.r[CHEST][0] = .04f;
+  hit.r[HEAD][0] = -.26f+.17f*recoil;
+  hands(&hit,0);
+  if (kind == BOLT && !big) {
+    /* Fireball. Drive the rear palm through the guard and pull the
+     * other fist into the ribs as the shoulder rolls forward. */
+    arm(&wind,1,nr,1.38f,.31f,.61f,.12f);
+    arm(&wind,0,nr,-.52f,.31f,1.92f,-.29f);
+    hand(&wind,0,nr,.28f);
+    hit.r[SPINE][1] = -.29f*side;
+    hit.r[CHEST][1] = -.16f*side;
+    hit.r[HEAD][1] = .42f*side;
+    arm(&hit,1,nr,.14f,.28f,2.26f,-.21f);
+    hand(&hit,1,nr,1);
+    arm(&hit,0,nr,1.49f,.11f,.17f+.59f*recoil,-.18f);
+    hit.r[nr ? HAND_L : HAND_R][0] = -.52f;
+  } else if (kind == BOLT) {
+    /* Beam. Gather low, then brace both open hands side by side. */
+    arm(&wind,1,nr,.18f,.21f,1.46f,-.52f);
+    arm(&wind,0,nr,-.48f,.36f,1.75f,-.46f);
+    hands(&wind,.28f);
+    hit.r[SPINE][1] = .04f*side;
+    hit.r[CHEST][1] = -.04f*side;
+    hit.r[HEAD][1] = 0;
+    for (int i=0; i<2; i++) {
+      arm(&hit,i,nr,1.55f-.19f*recoil,.06f,.17f+.44f*recoil,-.25f);
+      hit.r[i ? HAND_L : HAND_R][0] = -.62f;
+    }
+  } else if (!big) {
+    /* Sonic Blade. Cut down from above the brow with the leading
+     * hand, counterbalancing the sweep with the trailing arm. */
+    arm(&wind,1,nr,2.18f,.38f,.98f,-.44f);
+    arm(&wind,0,nr,1.12f,.37f,1.37f,.04f);
+    hands(&wind,0);
+    hit.r[SPINE][1] = .36f*side;
+    hit.r[CHEST][1] = .19f*side;
+    hit.r[HEAD][1] = -.49f*side;
+    arm(&hit,1,nr,1.49f-.87f*recoil,.16f+.42f*recoil,.18f,-.18f);
+    arm(&hit,0,nr,-1.12f,.69f,.38f+.42f*recoil,.12f);
+  } else {
+    /* Wide Beam. Cross the forearms above the face and fan the
+     * palms apart vertically around the expanding disc. */
+    arm(&wind,1,nr,1.67f,.08f,1.34f,-.72f);
+    arm(&wind,0,nr,1.87f,.12f,1.07f,-.64f);
+    hands(&wind,.09f);
+    hit.r[SPINE][1] = -.08f*side;
+    hit.r[CHEST][1] = .16f*side;
+    hit.r[HEAD][1] = -.08f*side;
+    arm(&hit,1,nr,2.03f+.47f*recoil,.10f,.16f,-.13f);
+    arm(&hit,0,nr,1.16f-.52f*recoil,.11f,.17f,-.22f);
+    hit.r[nr ? HAND_R : HAND_L][0] = .45f;
+    hit.r[nr ? HAND_L : HAND_R][0] = -.45f;
+  }
+  blend(&prep,base,&wind,load);
+  blend(out,&prep,&hit,snap);
+  blend(out,out,base,settle);
+}
+
 /* Specials share input slots, but the striking body part and follow-through
  * belong to the fighter. Use the move clock so hitstop holds the contact. */
 static void signature(pose *out, const pose *base, int kind, int nr, int move, const ft_move *mv, int tick) {
@@ -1208,6 +1284,10 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   }
   case S_ATTACK: {
     const ft_move *mv = &d->mv[f->mv];
+    if ((mv->flags & FM_PROJ) && f->mv != M_SP3) {
+      cast_shot(out,&base,s->kind,nr,mv,f->t);
+      break;
+    }
     if (s->kind == VEX && f->mv == M_SUPER) {
       flurry(out,&base,nr,mv,f->t);
       break;
@@ -1380,7 +1460,7 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
  * eased rotations in model space, before the root's yaw. Preserve the authored
  * horizontal ankle position where reachable. During a kick only the support
  * leg plants. Offsets on the hips and the contact frames in the sim stay put. */
-static void plant_feet(fighter_model *m, float elevation, bool dance, int support, const ft_fighter *f) {
+static void plant_feet(fighter_model *m, float elevation, bool dance, int support, bool brace, const ft_fighter *f) {
   t3_object *hips = m->bones[HIPS];
   float upright = 1 - sm(0.03f, 0.36f, fabsf(m->tilt));
   float air = sm(0, 1.65f, elevation);
@@ -1479,9 +1559,9 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
       drop -= (lead ? .48f : .27f)*(1-u);
       plant = u;
     }
-    if (i == support || (f->state == S_ATTACK && f->mv == M_SP3 && (f->def == GRIT || f->def == MARA))) {
+    if (i == support || brace) {
       /* Stance legs keep their anchors as the hips drive forward.
-       * Both feet support the headbutt and the orb release. */
+       * Both feet support the headbutt and projectile releases. */
       reach.z -= m->root_off[2];
       plant = 1;
     }
@@ -1620,7 +1700,9 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   quat_euler(yaw, &yq);
   t3_vec3 pos = { (float)f->x / 1000.0f, (float)f->y / 1000.0f, 0 };
   bool kick = f->state == S_ATTACK && (f->mv == M_5K || f->mv == M_8K);
-  plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1, f);
+  bool brace = f->state == S_ATTACK && ((f->def == GRIT && f->mv == M_SP3) ||
+      (g->roster->d[f->def].mv[f->mv].flags & FM_PROJ));
+  plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1, brace, f);
   cw_node3d_set_quaternion(m->node, yq);
   cw_node3d_set_position(m->node, pos);
   /* the belly: a hit jolts it away from the attacker, then it follows the pose (hair and coat: model_springs) */
