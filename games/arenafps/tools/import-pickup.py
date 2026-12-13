@@ -209,6 +209,47 @@ def wheel_spokes():
                            np.tile([.42,.45,.46], (len(p),1)), np.array(indices)))
 
 
+def fender_lips():
+    # Sweep a rolled lip along each opening. The front terminates on the
+    # bumper and tapers inward where the nose wraps around the lamps.
+    rear = [(-.50,.52),(-.46,.66),(-.40,.77),(-.32,.88),(-.22,.94),
+            (-.11,.97),(0,.98),(.11,.97),(.22,.94),(.32,.88),(.40,.77),
+            (.46,.64),(.50,.46)]
+    front = [(-.46,.47),(-.43,.62),(-.36,.76),(-.26,.88),(-.15,.95),
+             (-.06,.99),(.04,1),(.15,.98),(.25,.93),(.36,.84),(.44,.77)]
+    for axle, path in [(-1.7975,rear),(1.7975,front)]:
+        xy = np.array(path)
+        direction = np.gradient(xy, axis=0)[:, ::-1] * [-1,1]
+        direction /= np.linalg.norm(direction, axis=1, keepdims=True)
+        xy[:, 0] += axle
+        width = 1.045 - .15*np.maximum(.88-xy[:,1],0) - .20*np.maximum(xy[:,0]-1.81,0)
+        for side in (-1,1):
+            section = [(-.015,-.124),(-.015,-.012),(-.004,0),(.045,0),(.058,-.016),(.065,-.13)]
+            rings = [np.column_stack((xy+offset*direction, side*(width+depth)))
+                     for offset,depth in section]
+            # Seal both ends where the cut edge is visible from below.
+            for end in (0,-1):
+                cap = np.array([ring[end] for ring in rings])
+                if (side < 0) != (end == -1):
+                    cap = cap[::-1]
+                normal = np.cross(cap[1]-cap[0],cap[-1]-cap[0])
+                normal /= np.linalg.norm(normal)
+                parts['Trim'].append((cap,np.tile(normal,(6,1)),np.tile([.5,.78],(6,1)),
+                                      np.tile([.025,.029,.032],(6,1)),
+                                      np.array([0,1,2,0,2,3,0,3,4,0,4,5])))
+            for a,b in zip(rings,rings[1:]):
+                normal = -side*np.cross(b-a,np.gradient((a+b)/2,axis=0))
+                normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+                p = np.vstack((a,b))
+                n = len(a)
+                triangles = np.arange(n-1)[:, None]+[0,n,1,1,n,n+1]
+                if side > 0:
+                    triangles = triangles[:, ::-1]
+                uv = np.column_stack((.5+.14*p[:,0], .76+.035*p[:,1]))
+                parts['Trim'].append((p,np.vstack((normal,normal)),uv,
+                                      np.tile([.038,.044,.052],(len(p),1)),triangles.ravel()))
+
+
 def trim_panels():
     # Chamfered mouldings, built once into the existing trim batch. Each
     # local frame has an outward normal and two axes in the face plane.
@@ -224,7 +265,7 @@ def trim_panels():
             corners = ((-a+c,-b),(a-c,-b),(a,-b+c),(a,b-c),
                        (a-c,b),(-a+c,b),(-a,b-c),(-a,-b+c))
             ring = np.array([center + x*u + y*v + offset*n for x,y in corners])
-            if n[0] == 1 and center[1] > .8:
+            if n[0] == 1 and center[0] > 2 and center[1] > .8:
                 # Sweep the lamps back around the fender corners.
                 ring[:, 0] -= .014 + .365*np.maximum(abs(ring[:, 2])-.536, 0)
             return ring
@@ -268,6 +309,14 @@ def trim_panels():
     panel((tail-2.792,.539,0), rear, 1.84,.134,.213,.042,black)
     for sign in (-1,1):
         side = (0,0,sign)
+        # Door pulls, mirror housing with inset glass, and side repeater.
+        panel((.213,1.221,.999*sign), side, .247,.095,.044,.034,black)
+        panel((.218,1.232,1.016*sign), side, .194,.031,.029,.012,steel)
+        panel((.76,1.513,1.101*sign), rear, .256,.167,.128,.041,black)
+        panel((.754,1.516,1.105*sign), rear, .22,.135,.021,.031,[.29,.42,.52])
+        panel((.894,1.496,1.133*sign), front, .164,.021,.019,.009,[1,.43,.032])
+        panel((1.179,1.238,.991*sign), side, .204,.074,.034,.014,black)
+        panel((1.179,1.25,1.002*sign), side, .158,.018,.017,.007,chrome)
         panel((nose+2.453,1.076,.711*sign), front, .324,.351,.094,.046,[.047,.066,.088])
         for y in (.989,1.155):
             panel((nose+2.468,y,.697*sign), front, .184,.084,.034,.027,steel)
@@ -290,6 +339,7 @@ def trim_panels():
 for root in src['scenes'][0]['nodes']:
     bake(root, np.eye(4))
 trim_panels()
+fender_lips()
 wheel_spokes()
 # Check the standard body without the utility variant's extra front guard.
 body = np.vstack([chunk[0] for group in ('Enamel', 'Trim') for chunk in parts[group]])

@@ -132,12 +132,13 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   if(utility) pickup_piece(&shell,model->part[TRUCK_UTILITY],NULL,0);
   mesh_build panes={0};
   pickup_piece(&panes,model->part[TRUCK_WINDOWS],NULL,0);
-  t3_material *tint_glass=t3_mesh_basic_material_new(0xffffff);
-  tint_glass->fog=false;
+  t3_material *tint_glass=t3_mesh_physical_material_new(0xffffff);
   tint_glass->vertex_colors=true;
   tint_glass->transparent=true;
   tint_glass->depth_write=false;
-  tint_glass->opacity=.29f;
+  tint_glass->opacity=.34f;
+  tint_glass->roughness=.16f;
+  tint_glass->metalness=.42f;
   t->windows=ab_draw_mesh(&panes,tint_glass);
   t3_release(tint_glass);
   int deck=shell.nv;
