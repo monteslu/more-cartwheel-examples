@@ -523,7 +523,7 @@ static void seat_actor(crew_actor *r,int slot,road_vehicle *t,cw_node world,bool
   cw_node_set(r->node,"visible",cw_val_bool(true));
   t3_quat q=driver ? t3_quat_multiply(t->pose.q,cw_quat_axis_angle_det(v3(0,1,0),1.57079633f)) : crew_rotation(t);
   t3_quat inv={-q.x,-q.y,-q.z,q.w};
-  t3_vec3 seat=v3(-.027f,-.024f,DRIVER_Z);
+  t3_vec3 seat=v3(.228f,-.024f,DRIVER_Z);
   t3_vec3 origin=driver ? v3add(t->pose.p,t3_vec3_apply_quat(seat,t->pose.q)) : crew_position(t);
   cw_node3d_set_position(r->node,origin);
   cw_node3d_set_quaternion(r->node,q);

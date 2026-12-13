@@ -143,17 +143,17 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   int deck=shell.nv;
   /* A low platform bridges the inner wheel tubs. Leave the tailgate
    * and the cab clear even when the rear operator turns sideways. */
-  panel_box(a,BED_X,BED_Y-.045f,0,2.104f,.064f,1.402f,tyre);
-  for(int i=-4;i<=4;i++) panel_box(a,BED_X,BED_Y-.012f,i*.152f,2.08f,.024f,.07f,graphite);
+  panel_box(a,BED_X,BED_Y-.045f,0,2.574f,.064f,1.402f,tyre);
+  for(int i=-4;i<=4;i++) panel_box(a,BED_X,BED_Y-.012f,i*.152f,2.55f,.024f,.07f,graphite);
   /* The chassis clears the ground at full compression. Keep the heavier
    * frame below the cab so the suspension can absorb off-road landings. */
   float cargo=.26f;
   cw_shape3d_def sd=cw_shape3d_default_def();
-  sd.density=129;
-  cw_shape3d_box(chassis,&sd,v3(2.61f,.451f,.977f),(cw_xform3){v3(-.135f,.769f,0),QI});
+  sd.density=118;
+  cw_shape3d_box(chassis,&sd,v3(2.845f,.451f,.977f),(cw_xform3){v3(-.135f,.769f,0),QI});
   sd.density=36;
-  cw_shape3d_box(chassis,&sd,v3(.66f,.36f,.863f),(cw_xform3){v3(.225f,1.58f,0),QI});
-  cw_shape3d_box(chassis,&sd,v3(1.095f,cargo*.5f,.89f),(cw_xform3){v3(BED_X,1.125f+cargo*.5f,0),QI});
+  cw_shape3d_box(chassis,&sd,v3(.66f,.36f,.863f),(cw_xform3){v3(.48f,1.58f,0),QI});
+  cw_shape3d_box(chassis,&sd,v3(1.33f,cargo*.5f,.89f),(cw_xform3){v3(BED_X,1.125f+cargo*.5f,0),QI});
   cw_vehicle3d_init(&t->car,chassis,&def);
   t3_material *m=t3_mesh_physical_material_new(0xffffff);
   m->vertex_colors=true;

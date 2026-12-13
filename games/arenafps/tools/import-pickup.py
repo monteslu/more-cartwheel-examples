@@ -43,8 +43,8 @@ def image(index):
 
 images = {k: image(k) for k in (0, 3, 6, 8, 11)}
 parts = {}
-# The original faces -X. Use a regular-cab F-150 4x4 with a 6.5 ft bed as a size reference.
-# Keep the existing 3.085 m suspension spacing (Ford uses 3.119 m).
+# The original faces -X. Use a regular-cab F-150 4x4 with a 8 ft bed as a size reference.
+# Axles sit at +/-1.7975 m. Keep the cabin rigid and add length ahead of the rear arch.
 # https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2026/specs/2026_Ford_F150_Specs.pdf
 scale = np.array([-2.94/118.62, .026, -.02931])
 origin = np.array([2.1, -80.59, -.21])
@@ -111,6 +111,11 @@ def bake(i, matrix):
                 norm[:, 1] /= 1 + .246/.41*run*((y>.65) & (y<1.06))
                 norm[:, 0] -= .246/1.44*rise*((x>.96) & (x<2.4))*norm[:, 1]
                 y += .246*run*rise
+    if i != 48:
+        # Move the wheel openings intact and recover 20 mm at each bumper.
+        reshape_axis(pos, norm, 0,
+                     [-3.2,-2.15,-2.03,-1.04,-.49,1.99,2.34,3],
+                     [-3.435,-2.385,-2.285,-1.295,-.235,2.245,2.575,3.235])
     norm /= np.maximum(np.linalg.norm(norm, axis=1, keepdims=True), 1e-8)
     x, y, z = pos.T
     idx = read(prim['indices']).reshape(-1, 3)
@@ -165,7 +170,7 @@ def bake(i, matrix):
         ids, inverse = np.unique(selected.ravel(), return_inverse=True)
         c = color[ids].copy()
         if kind == 'spray':
-            uv = np.column_stack((.5+x/6, .04+.2*(y-.28)))
+            uv = np.column_stack((.5+x/6.2, .04+.2*(y-.28)))
             c *= (.99-.32*np.clip(.96-y[ids], 0, 1))[:, None]
         elif kind == 'hub':
             uv = np.column_stack((.15+.45*x, .52+.45*y))
@@ -248,36 +253,38 @@ def trim_panels():
     black, steel = [.018,.022,.028], [.18,.216,.235]
     chrome, ice = [.49,.54,.56], [.86,.97,1]
     front, rear, top = (1,0,0), (-1,0,0), (0,1,0)
-    panel((2.442,1.074,0), front, 1.805,.448,.151,.074,black)
-    panel((2.454,1.075,0), front, 1.084,.426,.038,.054,steel)
-    panel((2.462,1.075,0), front, 1.041,.388,.025,.043,black)
+    # Move end caps with the bumpers and steps with the cabin.
+    nose, tail, cab = .235, -.235, .255
+    panel((nose+2.442,1.074,0), front, 1.805,.448,.151,.074,black)
+    panel((nose+2.454,1.075,0), front, 1.084,.426,.038,.054,steel)
+    panel((nose+2.462,1.075,0), front, 1.041,.388,.025,.043,black)
     for row in range(4):
-        panel((2.476,.955+row*.08,0), front, 1.02,.021,.021,.007,steel)
-    panel((2.492,1.073,0), front, .213,.098,.042,.037,chrome)
-    panel((2.496,1.073,0), front, .179,.069,.016,.026,black)
-    panel((2.50,.776,0), front, 1.77,.088,.178,.037,steel)
-    panel((-2.774,1.167,0), rear, 1.408,.158,.103,.045,black)
-    panel((-2.784,1.17,0), rear, .284,.072,.034,.021,steel)
-    panel((-2.792,.539,0), rear, 1.84,.134,.213,.042,black)
+        panel((nose+2.476,.955+row*.08,0), front, 1.02,.021,.021,.007,steel)
+    panel((nose+2.492,1.073,0), front, .213,.098,.042,.037,chrome)
+    panel((nose+2.496,1.073,0), front, .179,.069,.016,.026,black)
+    panel((nose+2.50,.776,0), front, 1.77,.088,.178,.037,steel)
+    panel((tail-2.774,1.167,0), rear, 1.408,.158,.103,.045,black)
+    panel((tail-2.784,1.17,0), rear, .284,.072,.034,.021,steel)
+    panel((tail-2.792,.539,0), rear, 1.84,.134,.213,.042,black)
     for sign in (-1,1):
         side = (0,0,sign)
-        panel((2.453,1.076,.711*sign), front, .324,.351,.094,.046,[.047,.066,.088])
+        panel((nose+2.453,1.076,.711*sign), front, .324,.351,.094,.046,[.047,.066,.088])
         for y in (.989,1.155):
-            panel((2.468,y,.697*sign), front, .184,.084,.034,.027,steel)
-            panel((2.478,y,.697*sign), front, .129,.047,.026,.014,ice)
+            panel((nose+2.468,y,.697*sign), front, .184,.084,.034,.027,steel)
+            panel((nose+2.478,y,.697*sign), front, .129,.047,.026,.014,ice)
         for y in (.921,1.228):
-            panel((2.476,y,.706*sign), front, .289,.028,.025,.011,ice)
-        panel((2.477,1.074,.842*sign), front, .029,.302,.027,.011,ice)
-        panel((2.472,1.075,.732*sign), front, .239,.027,.025,.009,[1,.361,.029])
-        panel((.19,.433,.992*sign), top, 1.74,.281,.072,.055,black)
+            panel((nose+2.476,y,.706*sign), front, .289,.028,.025,.011,ice)
+        panel((nose+2.477,1.074,.842*sign), front, .029,.302,.027,.011,ice)
+        panel((nose+2.472,1.075,.732*sign), front, .239,.027,.025,.009,[1,.361,.029])
+        panel((cab+.19,.433,.992*sign), top, 1.74,.281,.072,.055,black)
         for x in (-.294,.704):
-            panel((x,.484,.949*sign), top, .098,.214,.108,.023,black)
-        panel((.19,.397,1.135*sign), side, 1.64,.026,.034,.011,steel)
-        panel((-1.55,1.414,.90*sign), top, 2.176,.113,.049,.03,black)
-        panel((-2.736,.991,.829*sign), rear, .159,.518,.108,.044,[.14,.008,.012])
+            panel((cab+x,.484,.949*sign), top, .098,.214,.108,.023,black)
+        panel((cab+.19,.397,1.135*sign), side, 1.64,.026,.034,.011,steel)
+        panel((-1.55,1.414,.90*sign), top, 2.646,.113,.049,.03,black)
+        panel((tail-2.736,.991,.829*sign), rear, .159,.518,.108,.044,[.14,.008,.012])
         for z in (.782,.876):
-            panel((-2.746,1.008,z*sign), rear, .026,.418,.025,.01,[1,.028,.016])
-        panel((-2.747,.921,.829*sign), rear, .108,.048,.02,.012,ice)
+            panel((tail-2.746,1.008,z*sign), rear, .026,.418,.025,.01,[1,.028,.016])
+        panel((tail-2.747,.921,.829*sign), rear, .108,.048,.02,.012,ice)
 
 
 for root in src['scenes'][0]['nodes']:
@@ -288,7 +295,7 @@ wheel_spokes()
 body = np.vstack([chunk[0] for group in ('Enamel', 'Trim') for chunk in parts[group]])
 paint = np.vstack([chunk[0] for chunk in parts['Enamel']])
 np.testing.assert_allclose([np.ptp(body[:, 0]), body[:, 1].max(), np.ptp(paint[:, 2])],
-                           [5.325, 1.953, 2.030], atol=.005)
+                           [5.795, 1.953, 2.030], atol=.005)
 
 doc = dict(asset=dict(version='2.0', extras=src['asset']['extras']), scene=0,
            scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[])
