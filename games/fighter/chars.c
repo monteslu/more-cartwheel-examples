@@ -540,6 +540,76 @@ static void low_sweep(pose *out, const pose *base, const spec *s, int nr, const 
   }
 }
 
+/* The rear foot steps under the body before the lead knee drives up.
+ * The flying knee and hop kick also lift the planted foot at contact. */
+static void advancing_kick(pose *out, const pose *base, int kind, int nr, const ft_move *mv, int tick) {
+  float u = (float)tick/mv->su, r = (float)(tick-mv->su-mv->ac)/mv->rc;
+  float side = nr ? 1 : -1;
+  pose coil = *base, chamber = *base, hit = *base;
+  coil.off[1] = kind == TEMPO ? -.23f : -.17f;
+  coil.off[2] = -.06f;
+  coil.r[SPINE][0] = .29f;
+  coil.r[SPINE][1] = side*.38f;
+  coil.r[HEAD][1] = -side*.38f;
+  coil.r[HEAD][0] = -.28f;
+  arm(&coil, 1, nr, 1.23f, .33f, 1.3f, .1f);
+  arm(&coil, 0, nr, .51f, .35f, 1.72f, -.1f);
+  chamber.off[1] = -.105f;
+  chamber.off[2] = .035f;
+  leg(&chamber, 1, nr, 1.78f, .18f, 2.16f);
+  arm(&chamber, 1, nr, .52f, .56f, 1.24f, 0);
+  arm(&chamber, 0, nr, 1.15f, .25f, 1.61f, -.11f);
+
+  hit.off[1] = -.105f;
+  hit.off[2] = .11f;
+  hit.r[SPINE][0] = -.26f;
+  hit.r[SPINE][1] = -side*.35f;
+  leg(&hit, 1, nr, 1.86f, .08f, .13f);
+  arm(&hit, 1, nr, -.51f, .45f, .73f, 0);
+  arm(&hit, 0, nr, 1.16f, .21f, 1.72f, -.15f);
+  switch (kind) {
+  case GRIT:
+    hit.off[1] = -.15f;
+    hit.off[2] = .16f;
+    hit.r[SPINE][0] = .13f;
+    leg(&hit, 1, nr, 2.23f, .24f, 2.55f);
+    arm(&hit, 1, nr, .99f, .55f, 1.41f, .1f);
+    hands(&hit, .32f);
+    break;
+  case VEX:
+    hit.off[1] = .13f;
+    hit.off[2] = .19f;
+    hit.r[SPINE][0] = -.04f;
+    leg(&hit, 1, nr, 2.12f, .12f, 2.47f);
+    arm(&hit, 1, nr, -.84f, .64f, .48f, .15f);
+    break;
+  case MARA:
+    hit.off[1] = .09f;
+    hit.r[SPINE][0] = -.41f;
+    leg(&hit, 1, nr, 1.91f, .28f, .14f);
+    arm(&hit, 0, nr, 1.34f, .34f, .85f, 0);
+    break;
+  case TEMPO:
+    hit.r[SPINE][2] = side*.26f;
+    hit.r[SPINE][1] = -side*.56f;
+    leg(&hit, 1, nr, 2.01f, .35f, .22f);
+    arm(&hit, 1, nr, -.69f, 1.03f, .28f, 0);
+    arm(&hit, 0, nr, 1.51f, .83f, 1.14f, 0);
+    break;
+  }
+  hit.r[HEAD][0] = -hit.r[SPINE][0];
+  hit.r[HEAD][1] = -hit.r[SPINE][1];
+  hit.r[HEAD][2] = -.75f*hit.r[SPINE][2];
+  blend(out, base, &coil, sm(0,.32f,u));
+  blend(out, out, &chamber, sm(.4f,.76f,u));
+  blend(out, out, &hit, sm(.71f,1,u));
+  if (r > 0) {
+    chamber.off[1] = -.18f;
+    blend(out, &hit, &chamber, sm(0,.41f,r));
+    blend(out, out, base, sm(.31f,.78f,r));
+  }
+}
+
 /* Standing kicks keep the rear leg in its stance for plant_feet. The
  * contact pose holds for the exact active window, including hitstop. */
 static void standing_kick(pose *out, const pose *base, const spec *s, int nr, bool high, const ft_move *mv, int tick) {
@@ -684,8 +754,6 @@ static void strike(pose *p, const spec *s, int nr, int slot, int strength) {
   switch (slot) {
   case M_6P: arm(p, 0, nr, 1.5f, 0.1f, 0.1f, 0); p->r[SPINE][0] = 0.25f; p->r[SPINE][1] = -0.6f; p->r[CHEST][1] = -0.35f; p->off[2] = 0.3f; p->off[1] -= 0.08f;
              leg(p, 1, nr, 0.95f, s->stance, 1.1f); leg(p, 0, nr, -0.55f, s->stance, 0.15f); break;
-  case M_6K: leg(p, 1, nr, 1.55f, 0.12f, 0.2f); leg(p, 0, nr, -0.35f, s->stance, 0.35f); p->r[SPINE][0] = -0.15f; p->r[SPINE][1] = -0.3f; p->off[2] = 0.28f;
-             arm(p, 1, nr, 1.0f, 0.35f, 1.5f, 0); arm(p, 0, nr, 0.5f, 0.6f, 1.0f, 0); break;
   /* in a hop */
   case M_JP: arm(p, 1, nr, 1.55f, 0.1f, 0.1f, 0); p->r[SPINE][0] = 0.3f; leg(p, 1, nr, 1.1f, 0.1f, 1.5f); leg(p, 0, nr, 0.5f, 0.1f, 1.8f); break;
   case M_JK: leg(p, 1, nr, 1.4f, 0.05f, 0.3f); leg(p, 0, nr, 0.4f, 0.1f, 2.0f); p->r[SPINE][0] = 0.4f; arm(p, 1, nr, 0.8f, 0.4f, 1.2f, 0); arm(p, 0, nr, 0.8f, 0.4f, 1.2f, 0); break;
@@ -711,7 +779,7 @@ static void windup(pose *p, const spec *s, int nr, int slot) {
   switch (slot) {
   case M_JP: arm(p, 1, nr, 0.65f, 0.3f, 2.15f, 0); p->r[SPINE][1] = 0.45f; p->r[CHEST][1] = 0.25f; p->off[2] = -0.04f; break;
   case M_6P: arm(p, 0, nr, 0.45f, 0.35f, 2.2f, 0); p->r[SPINE][1] = 0.55f; p->r[CHEST][1] = 0.3f; p->off[2] = -0.06f; p->off[1] -= 0.04f; break;
-  case M_6K: case M_JK: leg(p, 1, nr, 1.25f, 0.08f, 2.1f); p->r[SPINE][0] = -0.12f; p->off[2] = -0.04f; break;
+  case M_JK: leg(p, 1, nr, 1.25f, 0.08f, 2.1f); p->r[SPINE][0] = -0.12f; p->off[2] = -0.04f; break;
   default: /* specials, the super, the throw: a low coil, both hands drawn back */
     p->off[1] -= 0.09f; p->off[2] = -0.05f; p->r[SPINE][1] = 0.4f; p->r[SPINE][0] = 0.18f;
     arm(p, 1, nr, 0.5f, 0.35f, 2.0f, 0); arm(p, 0, nr, 0.35f, 0.4f, 2.1f, 0);
@@ -723,7 +791,7 @@ static void windup(pose *p, const spec *s, int nr, int slot) {
  * comes back to the guard (the strike pose with these changes) */
 static void follow(pose *p, int slot) {
   if (slot <= M_6P || slot == M_JP) { p->r[SPINE][1] -= 0.18f; p->r[CHEST][1] -= 0.12f; p->r[UAR_R][0] *= 0.8f; p->r[UAR_L][0] *= 0.8f; p->off[2] += 0.03f; }
-  else if (slot <= M_6K || slot == M_JK) { p->r[THI_R][0] *= 0.55f; p->r[THI_L][0] *= 0.55f; p->r[SHI_R][0] += 0.5f; p->r[SHI_L][0] += 0.3f; p->r[SPINE][0] += 0.12f; p->r[SPINE][1] -= 0.15f; }
+  else if (slot == M_JK) { p->r[THI_R][0] *= 0.55f; p->r[THI_L][0] *= 0.55f; p->r[SHI_R][0] += 0.5f; p->r[SHI_L][0] += 0.3f; p->r[SPINE][0] += 0.12f; p->r[SPINE][1] -= 0.15f; }
   else { p->r[SPINE][0] += 0.1f; p->off[1] -= 0.04f; }
 }
 
@@ -1079,7 +1147,7 @@ static void step_motion(fighter_model *m, const ft_game *g, int who) {
   } else m->settling = 0;
   m->last_x = f->x;
   m->step_tick = f->t;
-  bool charge = f->state == S_ATTACK && ((f->def == GRIT && f->mv == M_SP2) ||
+  bool charge = f->state == S_ATTACK && (f->mv == M_6K || (f->def == GRIT && f->mv == M_SP2) ||
       (f->def == VEX && (f->mv == M_SUPER || f->mv == M_SP3)));
   if (f->state != S_DASHF && f->state != S_DASHB && !charge) return;
 
@@ -1562,6 +1630,11 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       punch_pose(out,&base,s,nr,f,mv,(g->f[1-who].x-f->x)*f->facing*.001f);
       break;
     }
+    if (f->mv == M_6K) {
+      guard_motion(&base, s, nr, t);
+      advancing_kick(out, &base, s->kind, nr, mv, f->t);
+      break;
+    }
     if (f->mv == M_2K) {
       guard_motion(&base, s, nr, t);
       low_sweep(out, &base, s, nr, mv, f->t);
@@ -1737,7 +1810,7 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt, int
  * eased rotations in model space, before the root's yaw. Preserve the authored
  * horizontal ankle position where reachable. During a kick only the support
  * leg plants. Offsets on the hips and the contact frames in the sim stay put. */
-static void plant_feet(fighter_model *m, float elevation, bool dance, int support, bool brace, bool grip, const ft_fighter *f, const ft_move *sweep) {
+static void plant_feet(fighter_model *m, float elevation, bool dance, int support, bool brace, bool grip, const ft_fighter *f, const ft_move *kick_move) {
   t3_object *hips = m->bones[HIPS];
   float upright = 1 - sm(0.03f, 0.36f, fabsf(m->tilt));
   float air = sm(0, 1.65f, elevation);
@@ -1862,7 +1935,29 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
       reach.z -= m->root_off[2];
       plant = 1;
     }
-    if (sweep && i != support) {
+    if (kick_move && f->mv == M_6K) {
+      float u = (float)f->t/kick_move->su, r = (float)(f->t-kick_move->su-kick_move->ac)/kick_move->rc;
+      float origin = m->start_z[i] - .001f*m->dash_offset;
+      if (i == (f->facing > 0)) {
+        /* Release the takeoff ankle into the authored knee or kick.
+         * Restore the guard anchor while the foot is still in the air. */
+        float release = sm(.47f,.74f,u), land = sm(.36f,.76f,r);
+        reach.z = origin*(1-release) + reach.z*release - hip.z;
+        drop -= .19f*release*(1-sm(.5f,.86f,r));
+        plant = 1-release+land;
+      } else {
+        float step = sm(0,.52f,u);
+        float arc = 4*step*(1-step);
+        float hop = (f->def == VEX || f->def == MARA) ? sm(.62f,.98f,u)*(1-sm(0,.4f,r)) : 0;
+        float target = reach.z + .001f*(m->dash_span-m->dash_offset)*(1-sm(1,1.2f,u));
+        reach.z = origin + step*(target-origin) - hip.z - .14f*hop;
+        drop -= sc*((f->def == TEMPO ? .17f : .105f)*arc + .43f*hop);
+        shoe_pitch = .24f*arc + .61f*hop;
+        plant = 1;
+      }
+    }
+    if (kick_move && f->mv == M_2K && i != support) {
+      const ft_move *sweep = kick_move;
       float u = (float)f->t/sweep->su, r = (float)(f->t-sweep->su-sweep->ac)/sweep->rc;
       float extend = sm(.38f,1,u)*(1-sm(0,.48f,r));
       float lift = sm(.08f,.5f,u)*(1-sm(.35f,.64f,r));
@@ -2136,14 +2231,14 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
   t3_quat yq;
   quat_euler(yaw, &yq);
   t3_vec3 pos = { (float)f->x / 1000.0f, (float)f->y / 1000.0f, 0 };
-  bool kick = f->state == S_ATTACK && (f->mv == M_5K || f->mv == M_8K);
+  bool kick = f->state == S_ATTACK && (f->mv == M_5K || f->mv == M_8K || f->mv == M_2K);
   bool punch = f->state == S_ATTACK && f->mv <= M_2P;
   if (punch) punch_contact(m,g,who);
   bool brace = f->state == S_ATTACK && (punch || (f->def == GRIT && f->mv == M_SP3) ||
       (g->roster->d[f->def].mv[f->mv].flags & FM_PROJ));
   bool grip = f->state == S_ATTACK && (g->roster->d[f->def].mv[f->mv].flags & FM_THROW);
-  const ft_move *sweep = f->state == S_ATTACK && f->mv == M_2K ? &g->roster->d[f->def].mv[M_2K] : NULL;
-  plant_feet(m, pos.y, dance, (kick || sweep) ? (f->facing < 0) : -1, brace, grip, f, sweep);
+  const ft_move *kick_move = f->state == S_ATTACK && (f->mv == M_2K || f->mv == M_6K) ? &g->roster->d[f->def].mv[f->mv] : NULL;
+  plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1, brace, grip, f, kick_move);
   cw_node3d_set_quaternion(m->node, yq);
   cw_node3d_set_position(m->node, pos);
   /* the belly: a hit jolts it away from the attacker, then it follows the pose (hair and coat: model_springs) */
