@@ -52,6 +52,7 @@ After making the base textures, run these commands from the repository root.
 ```sh
 node games/brawler/tools/make-characters.mjs rook mika jet dolly
 node games/brawler/tools/check-skin.mjs
+node games/fighter/tools/body-ratios.mjs --check games/brawler/tools/body-roles.json games/brawler/assets/models
 node tests/brawler-heads.mjs
 ```
 
