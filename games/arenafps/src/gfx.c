@@ -578,10 +578,28 @@ static void g_gneiss(float u, float v, texel *t) {
   t->rough = .71f+.16f*grain-.15f*vein;
 }
 
+/* Shared relief under the Farmlands surface colours. Broken turf,
+ * crushed stone and fine grit follow one continuous set of UVs. */
+static void g_field(float u, float v, texel *t) {
+  float clump = fbm(u,v,8,4,517), grit = fbm(u,v,96,2,518);
+  float grain = fbm(u,v,32,3,519);
+  float d,e;
+  uint32_t id;
+  cells(u,v,57,520,&d,&e,&id);
+  float rock = clamp01((.35f-d)*8)*clamp01((e-d)*9)*((id&7)<3);
+  float thatch = fbm(u+v,v,67,2,521);
+  float fibre = clamp01((thatch-.60f)*6)*clamp01((clump-.39f)*6);
+  float c = .415f+.16f*(clump-.5f)+.27f*(grain-.5f)+.34f*(grit-.5f)+.11f*rock+.11f*fibre;
+  rgb(t,c,c,c);
+  t->rough = .91f-.17f*rock-.10f*clump;
+  t->h = .17f*clump+.25f*grain+.11f*grit+.12f*rock+.074f*fibre;
+  t->ao = .68f+.29f*grain+.11f*rock;
+}
+
 static const gen_fn GEN[TEX_KINDS] = { g_dirt, g_concrete, g_rubber, g_paint, g_rust, g_steel, g_wood, g_gravel, g_grass, g_chain, g_glass, g_primer,
-                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss };
+                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field };
 static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 2.5f, 4, 1, 5, 1.5f, 3, 3, 2, 2, 0.5f, 1.5f,
-                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f };
+                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f };
 
 static tex_set SETS[TEX_KINDS];
 static float ANISO = 8; /* the sets' anisotropic filtering (tex_anisotropy) */

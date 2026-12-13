@@ -129,7 +129,7 @@ static const kmat KMAT[ARENAS][K_KINDS] = {
   },
   { /* FARMLANDS (the Battle map): grass fields, churned dirt lanes, gravel at the posts, stone ruins and field walls,
      * cast concrete cover, painted capture rings (the ground is the level's own meshes: levels/battle_*.cwcsg) */
-    [K_FLOOR] = { TEX_DIRT, 6.5f, 4, 0, 1, { 0.95f, 0.92f, 0.88f } }, /* roughness x4: the map's wet patches stay matte */
+    [K_FLOOR] = { TEX_FIELD, 3.8f, 1, 0, .76f, { 1, 1, 1 } },
     [K_WALL] = { TEX_BLOCKS, 4, 1, 0, 1, { 0.92f, 0.9f, 0.86f } },
     [K_ACCENT] = { TEX_FORMED, 4, 1, 0, 1, { 0.9f, 0.9f, 0.88f } },
     [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.85f, 1, { 0.5f, 0.5f, 0.52f } },
@@ -552,8 +552,10 @@ static int field_cell(float x, float z) {
   int j = CW_CLAMP((int)lroundf((z-BG_ORG)/BG_SP), 0, BG_N-1);
   return j*BG_N+i;
 }
-static void bg_grid(const char *file, const cw_csg_mesh *m) {
-  if (A.id != ARENA_BATTLE || strncmp(file, "battle_", 7) || !(strstr(file, "grass") || strstr(file, "dirt") || strstr(file, "gravel"))) return;
+/* Count incident faces at each sample. Each interior point has six. */
+static uint8_t field_turf[BG_N*BG_N], field_shingle[BG_N*BG_N];
+static bool bg_grid(const char *file, const cw_csg_mesh *m) {
+  if (A.id != ARENA_BATTLE || strncmp(file, "battle_", 7) || !(strstr(file, "grass") || strstr(file, "dirt") || strstr(file, "gravel"))) return false;
   int surface = strstr(file,"grass") ? FIELD_GRASS : strstr(file,"dirt") ? FIELD_DIRT : FIELD_GRAVEL;
   for (uint32_t v = 0; v < m->vertex_count; v++) {
     float gx = (m->positions[v * 3] - BG_ORG) / BG_SP, gz = (m->positions[v * 3 + 2] - BG_ORG) / BG_SP;
@@ -562,7 +564,14 @@ static void bg_grid(const char *file, const cw_csg_mesh *m) {
     field_surface[j * BG_N + i] |= surface;
     BG_H[j * BG_N + i] = m->positions[v * 3 + 1];
   }
+  for (uint32_t t=0; t<m->index_count; t++) {
+    const float *p = m->positions+3*m->indices[t];
+    int k = field_cell(p[0],p[2]);
+    if (surface == FIELD_GRASS) field_turf[k]++;
+    if (surface == FIELD_GRAVEL) field_shingle[k]++;
+  }
   bg_have = true;
+  return true;
 }
 static float bg_height(float x, float z) {
   float gx = (x - BG_ORG) / BG_SP, gz = (z - BG_ORG) / BG_SP;
@@ -572,36 +581,34 @@ static float bg_height(float x, float z) {
   return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
 }
 
-/* The three surfaces meet along the same grid. Use the height gradient
- * across their boundaries for lighting. A flat normal per triangle here
- * produced visible diagonal bands under low sun. The actual ground stays
- * on the baked triangles for movement, placement and contact shadows. */
-static int field_verts[K_KINDS];
-static void field_normals(void) {
-  for (int kind = 0; kind < K_KINDS; kind++) {
-    mesh_build *b = &MB[kind];
-    for (int i = 0; i < field_verts[kind]; i++) {
-      float x = b->pos[3*i], z = b->pos[3*i+2];
-      float dx = bg_height(x-BG_SP,z)-bg_height(x+BG_SP,z);
-      float dz = bg_height(x,z-BG_SP)-bg_height(x,z+BG_SP);
-      t3_vec3 n = v3norm(v3(dx,2*BG_SP,dz));
-      b->nor[3*i] = n.x;
-      b->nor[3*i+1] = n.y;
-      b->nor[3*i+2] = n.z;
-      /* Vary texture phase continuously across the field so the same clump
-       * does not repeat in a line across a hillside. */
-      if (kind == K_LEAF) {
-        b->uv[2*i] += .41f*sinf(.19f*z + .11f*x) + .12f*sinf(.37f*x);
-        b->uv[2*i+1] += .38f*sinf(.22f*x - .13f*z) + .13f*sinf(.35f*z);
-      }
-      /* Worn, sandy verge. Fade the vegetation towards ochre and
-       * carry a strip of cooler, darker soil into the track. */
-      int layers = field_surface[field_cell(x,z)];
-      if ((layers & FIELD_GRASS) && layers != FIELD_GRASS) {
-        float *c = &b->col[3*i];
-        if (kind == K_LEAF) { c[0] *= 1.48f; c[1] *= .80f; c[2] *= 1.18f; }
-        else { c[0] *= .77f; c[1] *= 1.04f; c[2] *= .84f; }
-      }
+/* A continuous surface for the field. The original three collision
+ * meshes stay separate. Share render vertices, texture coordinates and
+ * lighting across lanes, matching the diagonal used by bg_height. */
+static void field_ground(void) {
+  mesh_build *b = &MB[K_FLOOR];
+  int base = b->nv;
+  for (int j=0; j<BG_N; j++) for (int i=0; i<BG_N; i++) {
+    int k = j*BG_N+i;
+    float x = BG_ORG+i*BG_SP, z = BG_ORG+j*BG_SP;
+    float dx = bg_height(x-BG_SP,z)-bg_height(x+BG_SP,z);
+    float dz = bg_height(x,z-BG_SP)-bg_height(x,z+BG_SP);
+    t3_vec3 n = v3norm(v3(dx,2*BG_SP,dz));
+    float u = x/KM[K_FLOOR].uvm+.36f*cw_sin(.24f*z+.12f*x)+.12f*cw_sin(.44f*x);
+    float v = z/KM[K_FLOOR].uvm+.29f*cw_sin(.22f*x-.13f*z)+.13f*cw_sin(.37f*z);
+    int a = mb_vert(b,v3(x,BG_H[k],z),n,u,v);
+    float turf = field_surface[k]==FIELD_GRASS ? 1 : field_turf[k]/6.f;
+    float gravel = field_shingle[k]/6.f;
+    float dirt = 1-turf-gravel;
+    /* Broad swathes of straw on high ground, damp moss in the folds. */
+    float dry = .48f+.22f*cw_sin(.25f*z+.18f*x+cw_sin(.34f*x))
+              + .18f*cw_sin(.52f*x-.19f*z)+.12f*cw_sin(.88f*z+.55f*x);
+    float shade = .86f+.17f*cw_sin(.43f*z-.17f*x)+.14f*cw_sin(x+1.74f*z);
+    mb_color(b,a, shade*(turf*(.22f+.67f*dry)+.48f*dirt+.94f*gravel),
+                  shade*(turf*(.54f+.20f*dry)+.26f*dirt+.82f*gravel),
+                  shade*(turf*(.095f+.095f*dry)+.14f*dirt+.69f*gravel));
+    if (i && j) {
+      mb_tri(b,base+k-BG_N-1,base+k-1,base+k-BG_N);
+      mb_tri(b,base+k-BG_N,base+k-1,base+k);
     }
   }
 }
@@ -634,32 +641,50 @@ static void field_stone(float x, float z, float size, uint32_t *seed) {
   }
 }
 
-/* Curved banks of grass and low seed heads, pushed in one wind
- * direction. Use upward normals so the blades pick up the same sun
- * as the turf. Within a bank, vary pitch, colour and maturity. */
+/* Folded fans of grass. Neighbouring blades share their root vertices,
+ * leaving room for finer tips and occasional seed heads in the same batch. */
 static void field_tuft(float x, float z, float height, uint32_t *seed) {
   mesh_build *b = &MB[K_LEAF];
-  t3_vec3 root = v3(x,bg_height(x,z)-.024f,z);
+  t3_vec3 root = v3(x,bg_height(x,z)-.021f,z);
   float dry = sk_rnd(seed), yaw = sk_rnd(seed)*6.2831853f;
-  for (int j = 0; j < 5; j++) {
+  float wind = .18f+.26f*cw_sin(.43f*x+.85f*z);
+  int start = b->nv;
+  for (int j=0; j<8; j++) {
     float sn, cs;
-    cw_sincos(1.256637f*j+yaw,&sn,&cs);
+    cw_sincos(.785398f*j+yaw,&sn,&cs);
     t3_vec3 n = v3(.28f*cs, .96f, .28f*sn);
-    float reach = height*(j%2 ? .82f : .32f);
-    t3_vec3 tip = v3add(root, v3(.048f+cs*reach, height*(.57f+sk_rnd(seed)*.58f), sn*reach));
-    t3_vec3 spread = v3(-sn*.033f,0,cs*.033f);
-    int a = mb_vert(b, v3add(root,spread), n, .4f,.43f);
-    int c = mb_vert(b, v3sub(root,spread), n, .45f,.43f);
-    int d = mb_vert(b, tip, n, .42f,.56f);
-    mb_color(b, a, .58f,.49f,.38f);
-    mb_color(b, c, .58f,.49f,.38f);
-    mb_color(b, d, 1.45f+dry*1.8f,1.55f+dry*.44f,.94f+dry*.57f);
-    mb_tri(b,c,a,d);
+    float reach = height*(.23f+.56f*sk_rnd(seed));
+    float h = height*(.68f+sk_rnd(seed)*.76f);
+    t3_vec3 tip = v3add(root,v3(wind*h+cs*reach,h,sn*reach));
+    int a = mb_vert(b,v3add(root,v3(.046f*cs,0,.046f*sn)),n,.41f,.43f);
+    int d = mb_vert(b,tip,n,.42f,.48f);
+    mb_color(b,a,.39f,.41f,.22f);
+    mb_color(b,d,.88f+dry*2.12f,1.37f+dry*.52f,.61f+dry*.82f);
+    if (j) mb_tri(b,a-2,a,d);
+  }
+  mb_tri(b,start+14,start,start+1);
+  if (dry>.84f) {
+    t3_vec3 n = v3(0,1,0);
+    float h = 1.57f*height;
+    t3_vec3 tip = v3add(root,v3(wind*h,h,0));
+    int a = mb_vert(b,tip,n,.42f,.48f);
+    mb_color(b,a,3.3f,2.5f,1.25f);
+    mb_tri(b,start,start+2,a);
+    for (int j=0;j<2;j++) {
+      t3_vec3 side = j ? v3(.017f,0,0) : v3(0,0,.017f);
+      int l = mb_vert(b,v3add(tip,side),n,.42f,.48f);
+      int r = mb_vert(b,v3sub(tip,side),n,.42f,.48f);
+      int t = mb_vert(b,v3add(tip,v3(.032f,.08f,0)),n,.42f,.48f);
+      mb_color(b,l,4,2.4f,1.12f);
+      mb_color(b,r,4,2.4f,1.12f);
+      mb_color(b,t,6,3.8f,2.3f);
+      mb_tri(b,l,r,t);
+    }
   }
 }
 
 static void field_grass(void) {
-  uint32_t seed = 1951;
+  uint32_t seed = 1951, blades = 7051;
   for (int j=1; j<BG_N-1; j++) for (int i=1; i<BG_N-1; i++) {
     int layers = field_surface[j*BG_N+i];
     if (!(layers & FIELD_GRASS)) continue;
@@ -677,7 +702,7 @@ static void field_grass(void) {
     int count = verge || patch>1.2f ? 4 : 2;
     for (int k=0; k<count; k++) {
       float u = x+(sk_rnd(&seed)-.5f)*1.35f, v = z+(sk_rnd(&seed)-.5f)*1.05f;
-      field_tuft(u,v,h*(.63f+sk_rnd(&seed)*.51f),&seed);
+      field_tuft(u,v,h*(.75f+sk_rnd(&seed)*.62f),&blades);
     }
   }
 }
@@ -693,11 +718,7 @@ static void csg_piece(const char *file, int kind) {
     free(bytes);
     return;
   }
-  mb_csg(&MB[kind], &m, KM[kind].uvm, TINT[kind]);
-  bg_grid(file, &m);
-  if (A.id == ARENA_BATTLE && (kind == K_LEAF || kind == K_FLOOR || kind == K_CLAD)) {
-    field_verts[kind] = MB[kind].nv;
-  }
+  if (!bg_grid(file, &m)) mb_csg(&MB[kind], &m, KM[kind].uvm, TINT[kind]);
   if (A.nmeshes < (int)(sizeof A.meshes / sizeof *A.meshes) && m.index_count >= 3) {
     t3_vec3 *v = malloc(sizeof(t3_vec3) * m.vertex_count);
     for (uint32_t i = 0; i < m.vertex_count; i++) v[i] = v3(m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2]);
@@ -1532,7 +1553,8 @@ static void ab_head(int id, cw_node world_root) {
   nstand = 0;
   bg_have = false;
   memset(field_surface,0,sizeof field_surface);
-  memset(field_verts, 0, sizeof field_verts);
+  memset(field_turf,0,sizeof field_turf);
+  memset(field_shingle,0,sizeof field_shingle);
   memset(&A, 0, sizeof A);
   A.id = id;
   A.root = world_root;
@@ -1559,7 +1581,7 @@ static void ab_head(int id, cw_node world_root) {
     case 2: dress_terraces(p); break;
     case ARENA_BATTLE:
       if (bg_have) {
-        field_normals();
+        field_ground();
         field_grass();
         if (tune("skyline", 1) > .5f) field_edge();
       }
