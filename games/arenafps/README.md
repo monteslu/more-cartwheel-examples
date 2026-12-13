@@ -60,13 +60,23 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 
 ### Driving
 
-Farmlands has five drivable pickups and open utility trucks, Courtyard has four and Foundry has two.
-Walk up to one and click the right stick to get in. Push the left stick forward to
+Choose a vehicle by walking up to it. All three have two seats.
+
+| Vehicle | Handling | Where to find it |
+| --- | --- | --- |
+| Rally buggy | Short wheelbase, quick acceleration and tight turns | One near the middle of Farmlands, two in Courtyard and two in Foundry |
+| Long-bed pickup | Balanced acceleration and steering | One at each end of Farmlands |
+| Utility truck | Heavy chassis, more tire grip and slower steering | Two on the flanks of Farmlands and two in Courtyard |
+
+The buggy has an open cage and a half windshield. Look for the utility truck's
+roof rack and side lockers. Speed limits are lower on the two compact maps.
+
+Click the right stick to get in. Push the left stick forward to
 accelerate, back to brake and reverse, and sideways to steer. Hold South to brake.
 Use the right stick to look around. Click it again to get out by a clear door.
 If no exit is clear, move away from the obstruction and try again.
 
-A driver sits in the cab and a gunner stands in the truck bed. A second player can click the
+The driver sits up front. To ride on the rear platform, a second player can click the
 right stick beside a slow or stopped vehicle to join. In team modes the seats
 are reserved for teammates. In free-for-all two players can share a ride.
 The gunner aims the bed-mounted heavy pulse gun with the right stick and fires with the right
@@ -78,14 +88,16 @@ The CPU takes the rear position and earns points for the driver. A human joining
 takes priority and switches off the CPU. The driver can turn it back on after
 the passenger leaves. Split-screen players can also drive separate vehicles.
 
-The body, wheels and cab are adapted from Daniel Zhabotinsky’s
+The truck body, shared wheels, seats and steering wheel are adapted from Daniel Zhabotinsky’s
 [Conquer ’89 Pickup](https://sketchfab.com/3d-models/conquer-89-pickup-low-poly-model-6c48c94be8974dc7a5932f697c0ba68f)
 under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The adapted
 GLB ships in the repository. To rebuild it, use Python 3 with NumPy and Pillow
 and run `python3 tools/import-pickup.py /path/to/source.glb` from this directory.
 The script lists the source URL and verifies the download before conversion.
+It also runs `tools/vehicle_bodies.py` to build the buggy and service body
+in the same GLB. Chassis settings for each type are in `src/game.h` (`ROAD`).
 
-The trucks use Cartwheel’s four-wheel suspension and tire physics. Parked trucks
+The vehicles use Cartwheel’s four-wheel suspension and tire physics. Parked vehicles
 stop simulating when they settle. The navigation mesh uses their starting positions.
 Regular match bots stay on foot and the skiffs on Terraces remain scenery.
 

@@ -41,7 +41,7 @@ Fighters' body and motion: from CC0 libraries
 
 Fonts: the engine's built-in UI font; its licence is in the cartwheel-engine NOTICE (open font licence).
 
-Pickup truck (models/pickup.glb)
+Road vehicles (models/pickup.glb)
   Daniel Zhabotinsky, Conquer '89 Pickup, originally Generic 90s light pickup
   https://sketchfab.com/DanielZhabotinsky
   https://sketchfab.com/3d-models/conquer-89-pickup-low-poly-model-6c48c94be8974dc7a5932f697c0ba68f
@@ -51,7 +51,9 @@ Pickup truck (models/pickup.glb)
   Changes include scaling, reshaping the cab, hood and bed, relocating the steering wheel,
   adding grille, lamps, steps, rail caps, fender trim, fuel door, mirrors, handles, headrests, instrument panel and spokes,
   separating the running gear, removing hidden parts, baking vertex colours and replacing
-  textures with Arena's materials. The game adds a rear platform.
+  textures with Arena's materials. The buggy shares the wheels, seats and steering wheel.
+  Arena's tools/vehicle_bodies.py builds the rally cage, buggy panels, utility lockers
+  and roof rack. The game adds a rear platform.
   Source GLB obtained via Allen Institute for AI's Objaverse collection
   https://huggingface.co/datasets/allenai/objaverse (database under ODC-By 1.0).
 

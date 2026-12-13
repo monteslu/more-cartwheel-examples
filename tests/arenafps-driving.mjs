@@ -26,6 +26,10 @@ try {
     assert.equal(loaded.gpu,gpu);
     await rd.step(180);
     await match(3,1);
+    // Farmlands pairs pickups and service trucks around a neutral rally buggy.
+    const kinds=[];
+    for(let i=0;i<5;i++) kinds.push((await read(i)).kind);
+    assert.deepEqual(kinds,[0,0,2,1,1]);
     const at=await rd.cmd('truck 0 0 place');
     await rd.seq([[{},3],[use,3],[{},15]]);
     const start=await read();
@@ -77,15 +81,18 @@ try {
     // Board the same truck. A human takes over from the CPU without
     // interrupting the driver, then keeps the seat through a driver exit.
     const change={north:true}, pulse={axes:{rt:1,rx:.49}};
-    for(const map of [3,1]){
+    const speeds=[];
+    for(const [map,kind] of [[3,0],[1,1],[0,2]]){
       await match(map,2);
       const a=await rd.cmd('truck 0 0 place'), b=await rd.cmd('truck 0 1 place');
       await rd.seq([[{},4,{}],[use,2,{}],[{},3,{}],[change,2,{}],[{},3,{}]]);
       const cpu=await read();
+      assert.equal(cpu.kind,kind);
       assert.equal(cpu.cpu,1);
       await rd.seq([[{},2,use],[forward,45,pulse]]);
       const crew=await read(0,1);
       console.log(gpu,map,'crew',crew);
+      speeds.push(crew.speed);
       assert.equal(crew.driver,a.seat);
       assert.equal(crew.gunner,b.seat);
       assert.equal(crew.cpu,0);
@@ -112,6 +119,7 @@ try {
       assert.equal((await read()).driver,-1);
       await checkDraws();
     }
+    console.log(gpu,'pickup, service truck, buggy after 45 ticks',speeds);
     // P2 moves into the open and stays there through spawn protection.
     await match(3,2);
     for(const h of [0,1]) await rd.cmd(`truck 0 ${h} place`);

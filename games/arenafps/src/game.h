@@ -140,7 +140,9 @@ typedef struct arena_info {
 #define ARENA_BATTLE 3 /* FARMLANDS, the open-country map with command posts (levels/battle.lvl: its "post" lines) */
 extern const arena_info ARENA_INFO[ARENAS];
 
+typedef enum { ROAD_PICKUP, ROAD_UTILITY, ROAD_BUGGY } road_kind;
 typedef struct road_vehicle {
+  road_kind kind;
   cw_vehicle3d car;
   cw_xform3 home, pose;
   cw_node body, windows, wheels[4], pod, stop_lamps, reverse_lamps;
@@ -153,12 +155,21 @@ typedef struct road_vehicle {
 #endif
   bool cpu, trigger;
   float aim_yaw, aim_pitch;
-  bool utility, rolling, brake;
+  bool rolling, brake;
   float steering, throttle, orbit, tilt, rpm, camera_yaw, arm;
   cw_voice motor;
 } road_vehicle;
 
 #define TRUCK_AXLE 1.7975f
+/* Half wheelbase in metres. Drive limits use m/s, steering radians. */
+typedef struct {
+  float axle, density, grip, hertz, steer, acceleration, open_limit, tight_limit, pitch;
+} road_tuning;
+static const road_tuning ROAD[] = {
+  [ROAD_PICKUP]  = {TRUCK_AXLE,118,1.55f,1.96f,.59f,5.50f,26,14,1.00f},
+  [ROAD_UTILITY] = {TRUCK_AXLE,148,1.68f,1.82f,.52f,4.45f,21,14,.87f},
+  [ROAD_BUGGY]   = {1.45f,      99,1.73f,2.28f,.63f,7.30f,32,16,1.24f}
+};
 
 /* The wheel plane tilts back towards the seat at the top. Both the
  * leather rim and the driver's wrist targets use this truck-local frame. */

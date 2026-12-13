@@ -27,7 +27,7 @@ static road_vehicle *near_truck(const fighter *f) {
      * be in boarding range without extending reach across the street. */
     t3_vec3 delta=v3sub(f->mv.position,t->pose.p);
     t3_vec3 axis=t3_vec3_apply_quat(v3(1,0,0),t->pose.q);
-    float along=cw_clampf(delta.x*axis.x+delta.y*axis.y+delta.z*axis.z,-TRUCK_AXLE,TRUCK_AXLE);
+    float along=cw_clampf(delta.x*axis.x+delta.y*axis.y+delta.z*axis.z,-ROAD[t->kind].axle,ROAD[t->kind].axle);
     float d=v3len(v3sub(f->mv.position,road_point(t,along,0,0)));
     if(d<best && road_clear(t,chest_pos(f))) best=d,result=t;
   }
@@ -119,7 +119,7 @@ static bool road_input(fighter *f,int idx,cw_vec2 mv,cw_vec2 look) {
   float speed=fabsf(t->car.speed);
   t->throttle=-mv.y;
   t->brake=cw_action_pressed(h,G.jump);
-  float steer=-mv.x*.59f/(1+.054f*speed);
+  float steer=-mv.x*ROAD[t->kind].steer/(1+.054f*speed);
   t->steering+=CW_CLAMP(steer-t->steering,-.052f,.052f);
   t->orbit+=(-look.x*2.55f-t->orbit)*.12f;
   t->tilt+=(-look.y*.41f-t->tilt)*.12f;
@@ -214,8 +214,10 @@ static void road_tick(void) {
     cw_vehicle3d *c=&t->car;
     float mass=cw_body3d_mass(c->chassis);
     bool stopping=road_stopping(t);
-    float limit=t->throttle<0 ? 8 : A.id==ARENA_BATTLE ? 26 : 14;
-    float power=stopping ? 0 : t->throttle*mass*5.5f*CW_CLAMP((limit-fabsf(c->speed))*.25f,0,1);
+    const road_tuning *tune=&ROAD[t->kind];
+    float limit=A.id==ARENA_BATTLE ? tune->open_limit : tune->tight_limit;
+    if(t->throttle<0) limit=8;
+    float power=stopping ? 0 : t->throttle*mass*tune->acceleration*CW_CLAMP((limit-fabsf(c->speed))*.25f,0,1);
     float brake=mass*(stopping ? 9 : fabsf(t->throttle)<.05f ? 1.45f : 0);
     cw_vehicle3d_set_axle(c,0,t->steering,power,brake);
     cw_vehicle3d_set_axle(c,1,0,power,brake);
@@ -313,8 +315,8 @@ static void cmd_truck(int argc,const char **argv,cw_reply *r) {
   }
   t3_quat q=t->pose.q;
   t3_vec3 local=t3_vec3_apply_quat(v3sub(f->mv.position,t->pose.p),(t3_quat){-q.x,-q.y,-q.z,q.w});
-  cw_reply_printf(r,"{\"stopLit\":%d,\"reverseLit\":%d,\"driverTick\":%d,\"wheelError\":%g,\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
-      cw_node_visible_in_tree(t->stop_lamps),cw_node_visible_in_tree(t->reverse_lamps),
+  cw_reply_printf(r,"{\"kind\":%d,\"stopLit\":%d,\"reverseLit\":%d,\"driverTick\":%d,\"wheelError\":%g,\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
+      t->kind,cw_node_visible_in_tree(t->stop_lamps),cw_node_visible_in_tree(t->reverse_lamps),
       t->driver_tick,t->wheel_error,t->crew_tick,t->hand_error,local.x,local.y,local.z,t->gunner,t->cpu,t->pulses,t->aim_yaw,t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
 }
 #endif

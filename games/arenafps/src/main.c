@@ -4602,7 +4602,8 @@ static void hud_view(int h) {
         ride && ride->gunner<0 ? "{move_forward|move_back} drive   {jump} brake   {weapon_next} CPU gunner   {vehicle} exit" :
         ride ? "{move_forward|move_back} drive   {move_left|move_right} steer   {jump} brake   {vehicle} exit" :
         nearby->driver>=0 ? "{vehicle} Join as gunner" :
-        nearby->utility ? "{vehicle} Drive utility truck" : "{vehicle} Drive pickup";
+        nearby->kind==ROAD_BUGGY ? "{vehicle} Drive rally buggy" :
+        nearby->kind==ROAD_UTILITY ? "{vehicle} Drive utility truck" : "{vehicle} Drive pickup";
     float size=body(.63f*u);
     cw_vec2 dim=cw_prompt_text_size(G.font,msg,h,size);
     if(dim.x>r.w*.9f) size*=r.w*.9f/dim.x,dim=cw_prompt_text_size(G.font,msg,h,size);

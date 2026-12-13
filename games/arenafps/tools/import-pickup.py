@@ -13,6 +13,7 @@ import sys
 
 import numpy as np
 from PIL import Image
+from vehicle_bodies import build as vehicle_bodies
 
 data = Path(sys.argv[1]).read_bytes()
 if hashlib.sha256(data).hexdigest() != '5b1a31bb053d22f85cf39fb7fd22537204cb200d726d29c0be2e062a1299fb54':
@@ -160,6 +161,9 @@ def bake(i, matrix):
             color[(radius<.218) & (z<-.105)] = [.066,.073,.08]
             color[radius<.05] = [.365,.37,.35]
             name = 'Wheel'
+    # Split the steering wheel and seat pair out for the open buggy.
+    if i in (96, 99):
+        name = "Cockpit"
     # Split the faces at atlas boundaries, never across the middle of
     # a triangle. Duplicate vertices only where the UV mapping changes.
     finish = np.full(len(idx), 'trim', dtype='U8')
@@ -383,11 +387,16 @@ for root in src['scenes'][0]['nodes']:
 trim_panels()
 fender_lips()
 wheel_spokes()
+vehicle_bodies(parts)
 # Check the standard body without the utility variant's extra front guard.
 body = np.vstack([chunk[0] for group in ('Enamel', 'Trim') for chunk in parts[group]])
 paint = np.vstack([chunk[0] for chunk in parts['Enamel']])
 np.testing.assert_allclose([np.ptp(body[:, 0]), body[:, 1].max(), np.ptp(paint[:, 2])],
                            [5.795, 1.953, 2.030], atol=.005)
+
+# Match the short chassis and wide track used by the buggy in vehicles.inc.
+buggy = np.vstack([chunk[0] for group in ("Buggy", "BuggyPaint") for chunk in parts[group]])
+np.testing.assert_allclose(np.ptp(buggy, axis=0)[[0,2]], [4.786, 2.070], atol=.005)
 
 doc = dict(asset=dict(version='2.0', extras=src['asset']['extras']), scene=0,
            scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[])
@@ -412,6 +421,10 @@ def store(array, typ):
 for name, chunks in parts.items():
     offset = np.cumsum([0]+[len(c[0]) for c in chunks])
     assert offset[-1] < 65536
+    for positions, normals, uv, colors, triangles in chunks:
+        assert len(positions) == len(normals) == len(uv) == len(colors)
+        assert all(np.isfinite(a).all() for a in (positions, normals, uv, colors))
+        assert triangles.min() >= 0 and triangles.max() < len(positions)
     attrs = {key: store(np.vstack([c[k] for c in chunks]), 'VEC2' if k==2 else 'VEC3')
              for k, key in enumerate(('POSITION','NORMAL','TEXCOORD_0','COLOR_0'))}
     indices = np.concatenate([c[4]+offset[k] for k,c in enumerate(chunks)])

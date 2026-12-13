@@ -54,11 +54,12 @@ static void coachwork(vehicle a,section lo,section hi,const float *rgb,bool cap)
 /* Daniel Zhabotinsky's CC BY 4.0 pickup. tools/import-pickup.py bakes
  * transforms, vertex colors and atlas UVs. Load once for the whole map. */
 static const float graphite[]={.053f,.061f,.065f};
-enum { TRUCK_ENAMEL, TRUCK_TRIM, TRUCK_UTILITY, TRUCK_WINDOWS, TRUCK_WHEEL, TRUCK_PARTS };
+enum { TRUCK_ENAMEL, TRUCK_TRIM, TRUCK_UTILITY, TRUCK_WINDOWS, TRUCK_WHEEL,
+       TRUCK_COCKPIT, BUGGY_TRIM, BUGGY_PAINT, BUGGY_WINDOWS, TRUCK_PARTS };
 typedef struct { const t3_geometry *part[TRUCK_PARTS]; } truck_model;
 
 static void pickup_scan(truck_model *model,t3_object *o) {
-  static const char *const names[]={"Enamel","Trim","Utility","Windows","Wheel"};
+  static const char *const names[]={"Enamel","Trim","Utility","Windows","Wheel","Cockpit","Buggy","BuggyPaint","BuggyGlass"};
   if(o->type==T3_MESH && o->name)
     for(int i=0;i<TRUCK_PARTS;i++) if(!strcmp(o->name,names[i]))
       model->part[i]=((t3_mesh *)o)->geometry;
@@ -89,13 +90,16 @@ static void lamp_strip(vehicle a,float x,float y,float z,float h,float w,const f
   vehicle_face(a,v3(x,y-h/2,z-w/2),v3(x,y-h/2,z+w/2),
                  v3(x,y+h/2,z+w/2),v3(x,y+h/2,z-w/2),color);
 }
-static cw_node truck_lamps(bool reverse) {
+static cw_node truck_lamps(bool reverse,bool buggy) {
   mesh_build strips={0};
   vehicle a=vehicle_at(0,0,0,0);
   a.moving=&strips;
   const float red[]={1.18f,.003f,.002f},white[]={1.9f,2.1f,2.2f};
   for(int side=-1;side<=1;side+=2){
-    if(reverse) lamp_strip(a,-2.987f,.921f,.829f*side,.042f,.102f,white);
+    if(buggy){
+      if(reverse) lamp_strip(a,-2.576f,.866f,.789f*side,.038f,.106f,white);
+      else lamp_strip(a,-2.576f,.988f,.789f*side,.143f,.119f,red);
+    }else if(reverse) lamp_strip(a,-2.987f,.921f,.829f*side,.042f,.102f,white);
     else {
       const float lens[]={.17f,.001f,.001f};
       lamp_strip(a,-2.984f,1.076f,.829f*side,.242f,.123f,lens);
@@ -104,7 +108,7 @@ static cw_node truck_lamps(bool reverse) {
       lamp_strip(a,-2.986f,1.008f,.876f*side,.409f,.023f,red);
     }
   }
-  if(!reverse) lamp_strip(a,-.182f,1.826f,0,.046f,.256f,red);
+  if(!reverse && !buggy) lamp_strip(a,-.182f,1.826f,0,.046f,.256f,red);
   t3_material *m=t3_mesh_basic_material_new(0xffffff);
   m->vertex_colors=true;
   m->transparent=true;
@@ -115,7 +119,9 @@ static cw_node truck_lamps(bool reverse) {
   cw_node_set(node,"visible",cw_val_bool(false));
   return node;
 }
-static void truck(const truck_model *model,float x,float z,float yaw,const float *paint,bool utility) {
+static void truck(const truck_model *model,float x,float z,float yaw,const float *paint,road_kind kind) {
+  bool buggy=kind==ROAD_BUGGY, utility=kind==ROAD_UTILITY;
+  float half_base=ROAD[kind].axle;
   /* Muted enamel keeps direct sun from flattening the shoulder highlights. */
   float enamel[]={paint[0]*.53f+.012f,paint[1]*.63f+.009f,paint[2]*.64f+.01f};
   paint=enamel;
@@ -123,7 +129,7 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   float ground[4]={0};
   if(A.id==ARENA_BATTLE){
     for(int i=0;i<4;i++){
-      t3_vec3 p=vp(a,i&1 ? TRUCK_AXLE : -TRUCK_AXLE,0,i&2 ? .874f : -.874f);
+      t3_vec3 p=vp(a,i&1 ? half_base : -half_base,0,i&2 ? .874f : -.874f);
       ground[i]=bg_height(p.x,p.z);
       a.y+=ground[i]*.25f;
     }
@@ -132,7 +138,7 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   t->home=t->pose=(cw_xform3){v3(x,a.y,z),a.q};
   t->driver=t->gunner=t->cpu_target=-1;
   t->aim_yaw=yaw-1.57079633f;
-  t->utility=utility;
+  t->kind=kind;
   cw_body3d_def bd=cw_body3d_default_def();
   bd.type=CW_BODY_STATIC; /* parked until the first driver gets in */
   bd.position=t->home.p;
@@ -149,21 +155,22 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
 
   for(int i=0;i<4;i++){
     int side=i&2 ? 1 : -1;
-    float axle=i&1 ? TRUCK_AXLE : -TRUCK_AXLE;
+    float axle=i&1 ? half_base : -half_base;
     int k=cw_vehicle3d_def_add_wheel(&def,v3(axle,.552f,side*.874f),i&1 ? 0 : 1);
     cw_wheel3d_def *w=&def.wheels[k];
     w->radius=.39f;
     w->travel=.24f;
-    w->grip=1.55f;
-    w->hertz=1.96f;
+    w->grip=ROAD[kind].grip;
+    w->hertz=ROAD[kind].hertz;
     w->damping_ratio=.82f;
     w->handbrake=!(i&1);
   }
-  pickup_piece(&shell,model->part[TRUCK_ENAMEL],paint,0);
-  pickup_piece(&shell,model->part[TRUCK_TRIM],NULL,0);
+  pickup_piece(&shell,model->part[buggy ? BUGGY_PAINT : TRUCK_ENAMEL],paint,0);
+  pickup_piece(&shell,model->part[buggy ? BUGGY_TRIM : TRUCK_TRIM],NULL,0);
+  pickup_piece(&shell,model->part[TRUCK_COCKPIT],NULL,0);
   if(utility) pickup_piece(&shell,model->part[TRUCK_UTILITY],NULL,0);
   mesh_build panes={0};
-  pickup_piece(&panes,model->part[TRUCK_WINDOWS],NULL,0);
+  pickup_piece(&panes,model->part[buggy ? BUGGY_WINDOWS : TRUCK_WINDOWS],NULL,0);
   t3_material *tint_glass=t3_mesh_physical_material_new(0xffffff);
   tint_glass->vertex_colors=true;
   tint_glass->transparent=true;
@@ -176,25 +183,27 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   int deck=shell.nv;
   /* A low platform bridges the inner wheel tubs. Leave the tailgate
    * and the cab clear even when the rear operator turns sideways. */
-  panel_box(a,BED_X,BED_Y-.045f,0,2.574f,.064f,1.402f,tyre);
-  for(int i=-4;i<=4;i++) panel_box(a,BED_X,BED_Y-.012f,i*.152f,2.55f,.024f,.07f,graphite);
+  float deck_length=buggy ? 1.856f : 2.574f;
+  panel_box(a,BED_X,BED_Y-.045f,0,deck_length,.064f,1.402f,tyre);
+  for(int i=-4;i<=4;i++) panel_box(a,BED_X,BED_Y-.012f,i*.152f,deck_length-.024f,.024f,.07f,graphite);
   /* The chassis clears the ground at full compression. Keep the heavier
    * frame below the cab so the suspension can absorb off-road landings. */
-  float cargo=.26f;
+  float cargo=buggy ? .225f : utility ? .54f : .26f;
   cw_shape3d_def sd=cw_shape3d_default_def();
-  sd.density=118;
-  cw_shape3d_box(chassis,&sd,v3(2.845f,.451f,.977f),(cw_xform3){v3(-.135f,.769f,0),QI});
+  sd.density=ROAD[kind].density;
+  if(buggy) cw_shape3d_box(chassis,&sd,v3(2.32f,.31f,.796f),(cw_xform3){v3(-.194f,.632f,0),QI});
+  else cw_shape3d_box(chassis,&sd,v3(2.845f,.451f,.977f),(cw_xform3){v3(-.135f,.769f,0),QI});
   sd.density=36;
-  cw_shape3d_box(chassis,&sd,v3(.66f,.36f,.863f),(cw_xform3){v3(.48f,1.58f,0),QI});
-  cw_shape3d_box(chassis,&sd,v3(1.33f,cargo*.5f,.89f),(cw_xform3){v3(BED_X,1.125f+cargo*.5f,0),QI});
+  if(buggy) cw_shape3d_box(chassis,&sd,v3(.68f,.49f,.713f),(cw_xform3){v3(.32f,1.437f,0),QI});
+  else cw_shape3d_box(chassis,&sd,v3(.66f,utility ? .47f : .36f,.863f),(cw_xform3){v3(.48f,1.58f,0),QI});
+  cw_shape3d_box(chassis,&sd,v3(buggy ? .93f : 1.33f,cargo*.5f,utility ? 1.076f : .89f),(cw_xform3){v3(BED_X,(buggy ? .935f : 1.125f)+cargo*.5f,0),QI});
   cw_vehicle3d_init(&t->car,chassis,&def);
   t3_material *m=t3_mesh_physical_material_new(0xffffff);
   m->vertex_colors=true;
   m->roughness=1;
   m->metalness=.16f;
   tex_apply(m,TEX_TRUCK,1,tune("normal",1),1);
-  /* Keep the cab roof clear. The deck plate and rotating console sit
-   * inside the rear rails on both the light and utility bodies. */
+  /* Keep the deck plate and rotating console inside the rear rails. */
   panel_box(a,BED_X,BED_Y+0.016f,0,.69f,.062f,.64f,tyre);
   panel_box(a,BED_X,BED_Y+0.07f,0,.48f,.052f,.46f,alloy);
   panel_box(a,BED_X,BED_Y+0.5f,0,.19f,.84f,.19f,graphite);
@@ -240,8 +249,8 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
   t->pod=ab_draw_mesh(&pod,m);
   pod_pose(t);
   t->body=ab_draw_mesh(&shell,m);
-  t->stop_lamps=truck_lamps(false);
-  t->reverse_lamps=truck_lamps(true);
+  t->stop_lamps=truck_lamps(false,buggy);
+  t->reverse_lamps=truck_lamps(true,buggy);
   truck_pose(t);
   for(int i=0;i<4;i++){
     int side=i&2 ? 1 : -1;
@@ -367,14 +376,14 @@ static void outdoor_vehicles(int id) {
   }
   switch(id){
     case 0:
-      truck(&model,-16,4.55f,-.08f,ochre,false);
-      truck(&model,16,-4.55f,3.06159f,ochre,false);
+      truck(&model,-16,4.55f,-.08f,ochre,ROAD_BUGGY);
+      truck(&model,16,-4.55f,3.06159f,ochre,ROAD_BUGGY);
       break;
     case 1:
-      truck(&model,-15.12f,4.39f,.03f,lagoon,true);
-      truck(&model,15.12f,-4.39f,3.17159f,vermilion,true);
-      truck(&model,-4.39f,-15.12f,-1.54f,ochre,false);
-      truck(&model,4.39f,15.12f,1.6f,navy,false);
+      truck(&model,-15.12f,4.39f,.03f,lagoon,ROAD_UTILITY);
+      truck(&model,15.12f,-4.39f,3.17159f,vermilion,ROAD_UTILITY);
+      truck(&model,-4.39f,-15.12f,-1.54f,ochre,ROAD_BUGGY);
+      truck(&model,4.39f,15.12f,1.6f,navy,ROAD_BUGGY);
       break;
     case 2:
       skiff(5.88f,2.65f,.035f,ochre);
@@ -382,11 +391,11 @@ static void outdoor_vehicles(int id) {
       break;
     case ARENA_BATTLE:
       if(!bg_have) break;
-      truck(&model,-85,14,1.13f,vermilion,false);
-      truck(&model,85,-14,4.27159f,lagoon,false);
-      truck(&model,5.15f,-5.36f,-.74f,ochre,false);
-      truck(&model,-35,-59,.43f,navy,true);
-      truck(&model,35,59,3.57159f,vermilion,true);
+      truck(&model,-85,14,1.13f,vermilion,ROAD_PICKUP);
+      truck(&model,85,-14,4.27159f,lagoon,ROAD_PICKUP);
+      truck(&model,5.15f,-5.36f,-.74f,ochre,ROAD_BUGGY);
+      truck(&model,-35,-59,.43f,navy,ROAD_UTILITY);
+      truck(&model,35,59,3.57159f,vermilion,ROAD_UTILITY);
       break;
     case ARENA_SKYVAULT:
       cable_line(-1);
