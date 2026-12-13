@@ -46,7 +46,7 @@ static const spec SPECS[] = {
   { "mara", 0.97f, 0.88f, 0.92f, 0.11f, 1.2f, 1.3f, 0.7f, 3 },
   { "tempo", .99f, .96f, 1.01f, .13f, .94f, 1.12f, 1.f, 4 },
 };
-enum { MODELS = sizeof SPECS / sizeof SPECS[0], TEMPO = 4 };
+enum { MODELS = sizeof SPECS / sizeof SPECS[0], BOLT = 0, GRIT, VEX, MARA, TEMPO };
 
 /* The two seats share geometry and textures. Only the second seat needs
  * private clothing materials, prepared once when its model enters the pool. */
@@ -327,7 +327,7 @@ void model_park(fighter_model *m) { if (m) { cw_node3d_set_position(m->node, (t3
 void model_set_showcase(fighter_model *m, float turn) { if (m) m->showcase = turn; }
 void model_look_at(fighter_model *m, t3_vec3 p) { if (m) { m->look = p; m->look_valid = true; } }
 t3_vec3 model_joint(fighter_model *m, int j) {
-  static const int MAP[] = { [J_HEAD] = HEAD, [J_HAND_F] = HAND_R, [J_HAND_B] = HAND_L, [J_FOOT_F] = FOO_R, [J_FOOT_B] = FOO_L, [J_CHEST] = CHEST, [J_HIPS] = HIPS };
+  static const int MAP[] = { [J_HEAD] = HEAD, [J_HAND_F] = HAND_R, [J_HAND_B] = HAND_L, [J_FOOT_F] = FOO_R, [J_FOOT_B] = FOO_L, [J_CHEST] = CHEST, [J_HIPS] = HIPS, [J_KNEE_F] = SHI_R };
   const t3_mat4 *w = &m->bones[MAP[j]]->matrix_world;
   return (t3_vec3){ w->e[12], w->e[13], w->e[14] };
 }
@@ -609,15 +609,101 @@ static void follow(pose *p, int slot) {
   else { p->r[SPINE][0] += 0.1f; p->off[1] -= 0.04f; }
 }
 
-static float envelope(const ft_move *m, int t) {
-  int su = m->su, ac = m->ac, rc = m->rc;
-  if (t <= su) {
-    float p = (float)t / (float)su;
-    float pull = p < 0.45f ? -0.22f * (float)cw_sin(p / 0.45f * 3.14159265f) : 0;
-    return pull + (p < 0.45f ? 0 : sm(0.45f, 1.0f, p));
+/* Specials share input slots, but the striking body part and follow-through
+ * belong to the fighter. Use the move clock so hitstop holds the contact. */
+static void signature(pose *out, const pose *base, int kind, int nr, int move, const ft_move *mv, int tick) {
+  float side = nr ? 1 : -1;
+  float first = mv->su+1, last = mv->su+mv->ac;
+  float active = cw_clampf((tick-first)/(last-first > 0 ? last-first : 1),0,1);
+  float recover = cw_clampf((tick-last)/mv->rc,0,1);
+  float load = sm(0,.48f*first,tick);
+  float drive = sm(.42f*first,first,tick);
+  float settle = sm(.12f,1,recover);
+  pose coil = *base, hit = *base, prep;
+  coil.off[1] = -.195f;
+  coil.off[2] = -.07f;
+  coil.r[SPINE][0] = .28f;
+  coil.r[HEAD][0] = -.26f;
+  if (kind == GRIT && move == M_SP3) {
+    /* Pull the chin in, drive the brow forward, then lift on the exit. */
+    coil.r[SPINE][0] = -.19f;
+    coil.r[HEAD][0] = .18f;
+    hit.off[1] = -.18f+.055f*active;
+    hit.off[2] = .15f-.065f*active;
+    hit.r[SPINE][0] = .68f-.24f*active;
+    hit.r[CHEST][0] = .27f;
+    hit.r[HEAD][0] = -.21f-.26f*active;
+    hit.r[SPINE][1] = hit.r[CHEST][1] = hit.r[HEAD][1] = 0;
+    arm(&hit,1,nr,-.42f,.56f,1.41f,.24f);
+    arm(&hit,0,nr,-.74f,.49f,1.18f,.12f);
+  } else if (kind == GRIT) {
+    /* Brace behind the near shoulder. Drive the rear leg through two
+     * short steps during the charge and sink into the braking stance. */
+    float stride = cw_sin(6.2831853f*active);
+    coil.r[CHEST][1] = -.42f*side;
+    hit.off[1] = -.20f+.047f*fabsf(stride)-.08f*sm(0,.25f,recover);
+    hit.off[2] = .16f;
+    hit.r[SPINE][0] = .70f;
+    hit.r[CHEST][0] = .26f;
+    hit.r[SPINE][1] = .66f*side;
+    hit.r[CHEST][1] = .39f*side;
+    hit.r[HEAD][1] = -.81f*side;
+    hit.r[HEAD][0] = -.64f;
+    arm(&hit,1,nr,.18f,.69f,2.13f,-.56f);
+    arm(&hit,0,nr,-.82f,.51f,1.32f,.17f);
+    /* plant_feet solves the steps from the actual charge distance. */
+  } else if (kind == MARA && move == M_SP3) {
+    /* Gather the orb between the hands. The lower palm opens under
+     * the projectile, the upper hand trails it as it drifts away. */
+    arm(&coil,1,nr,1.23f,.26f,1.23f,-.41f);
+    arm(&coil,0,nr,.21f,.37f,1.73f,-.29f);
+    hands(&coil,.22f);
+    hit.off[1] = -.19f;
+    hit.off[2] = .11f;
+    hit.r[SPINE][0] = .23f;
+    hit.r[SPINE][1] = -.14f*side;
+    hit.r[CHEST][1] = .21f*side;
+    hit.r[HEAD][1] = -.07f*side;
+    hit.r[HEAD][0] = -.25f;
+    arm(&hit,1,nr,1.27f+.36f*recover,.08f,.27f,-.24f);
+    arm(&hit,0,nr,1.64f,.13f,.30f+.75f*recover,-.16f);
+    hit.r[nr ? HAND_R : HAND_L][0] = -.52f;
+    hit.r[nr ? HAND_L : HAND_R][0] = .41f;
+    hands(&hit,0);
+    settle = sm(.31f,1,recover);
+  } else if (kind == VEX) {
+    /* Rising knee with the heel folded tight and the elbows pulling
+     * down. The trailing leg reaches for the mat on the way down. */
+    float lift = sm(first-2,last-1,tick)*(1-sm(0,.53f,recover));
+    hit.off[1] = .36f*lift-.11f*sm(.36f,.56f,recover);
+    hit.off[2] = .085f;
+    hit.r[SPINE][0] = -.19f;
+    hit.r[CHEST][0] = .22f;
+    leg(&hit,1,nr,2.18f+.35f*active,.14f,2.42f);
+    leg(&hit,0,nr,.16f,.09f,.43f+.66f*lift);
+    arm(&hit,1,nr,.24f,.48f,1.89f,-.32f);
+    arm(&hit,0,nr,1.19f,.35f,1.68f,-.12f);
+    settle = sm(.18f,.9f,recover);
+  } else { /* Mara's backward flip. The heel leads, then both knees
+            * tuck until the hips have rotated past inverted. */
+    float turn = sm(first-1,last+.49f*mv->rc,tick);
+    float tuck = sm(.12f,.49f,turn)*(1-sm(.73f,1,turn));
+    float flight = sm(first-2,last,tick)*(1-sm(.1f,.60f,recover));
+    hit.off[1] = .53f*flight-.19f*sm(.45f,.65f,recover);
+    hit.tilt = -6.2831853f*turn;
+    if (hit.tilt < -3.14159265f) hit.tilt += 6.2831853f;
+    hit.r[SPINE][0] = -.17f+.62f*tuck;
+    hit.r[HEAD][0] = .28f*tuck;
+    float land = sm(.56f,.98f,turn);
+    leg(&hit,1,nr,1.63f+.48f*tuck-.92f*land,.17f,.14f+2.04f*tuck+.77f*land);
+    leg(&hit,0,nr,.36f+1.24f*tuck,.26f,.67f+1.48f*tuck);
+    arm(&hit,1,nr,-.34f+.99f*tuck,.82f,.56f+.9f*tuck,0);
+    arm(&hit,0,nr,1.4f,.38f,1.32f,0);
+    settle = sm(.39f,.77f,recover);
   }
-  if (t <= su + ac) return 1;
-  return 1 - sm(0, (float)rc, (float)(t - su - ac));
+  blend(&prep,base,&coil,load);
+  blend(out,&prep,&hit,drive);
+  blend(out,out,base,settle);
 }
 
 /* Tempo moves through a coiled pose on the way down and on the way up.
@@ -799,13 +885,19 @@ static void step_motion(fighter_model *m, const ft_game *g, int who) {
   } else m->settling = 0;
   m->last_x = f->x;
   m->step_tick = f->t;
-  if (f->state != S_DASHF && f->state != S_DASHB) return;
+  bool charge = f->state == S_ATTACK && f->def == GRIT && f->mv == M_SP2;
+  if (f->state != S_DASHF && f->state != S_DASHB && !charge) return;
 
-  bool forward = f->state == S_DASHF;
+  bool forward = charge || f->state == S_DASHF;
   int sign = forward ? f->facing : -f->facing;
   int speed = forward ? d->dash : d->dash_back;
   int full = ft_dash_distance(speed, FT_DASH_TRAVEL);
   int done = ft_dash_distance(speed, f->t);
+  if (charge) {
+    const ft_move *mv = &d->mv[M_SP2];
+    full = mv->mv * (mv->mvto-mv->mvfrom+1);
+    done = CW_CLAMP(mv->mv*(f->t-mv->mvfrom+1),0,full);
+  }
   if (start && !m->inited) m->step_origin = f->x - sign*done;
   int travelled = sign * (f->x - m->step_origin);
   int left = full - done, room = FT_WALL - sign*f->x;
@@ -818,7 +910,7 @@ static void step_motion(fighter_model *m, const ft_game *g, int who) {
     if (gap < left + FT_PUSH_GAP) left = (left + gap - FT_PUSH_GAP)/2;
   }
   int target = travelled + CW_MAX(0, CW_MIN(room, left));
-  if (start || f->t <= 9) m->dash_span = cw_clampf(target, 0, full);
+  if (start || f->t <= (charge ? d->mv[M_SP2].mvto : 9)) m->dash_span = cw_clampf(target, 0, full);
   m->dash_offset = travelled;
   m->dash_weight = sm(0, .64f*full, m->dash_span);
 }
@@ -1031,6 +1123,11 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       tempo_special(out, &base, nr, f->mv, mv, f->t);
       break;
     }
+    if ((f->mv == M_SP2 && s->kind != BOLT) ||
+        (f->mv == M_SP3 && (s->kind == GRIT || s->kind == MARA))) {
+      signature(out,&base,s->kind,nr,f->mv,mv,f->t);
+      break;
+    }
     if (f->mv == M_5K || f->mv == M_8K) {
       standing_kick(out, &base, s, nr, f->mv == M_8K, mv, f->t);
       break;
@@ -1052,9 +1149,12 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       blend(&a, &ex, &ft, sm(0.0f, 0.3f, r));
       blend(out, &a, &base, sm(0.3f, 1.0f, r));
     }
-    float e = envelope(mv, f->t);
-    if (f->mv == M_SP3 && s->kind != 2) out->yaw = e * 12.5f * cw_clampf((float)(f->t - mv->su + 1) / (float)(mv->ac + 1), 0, 1);
-    else if (f->mv == M_SP3) { /* the overhead leap */
+    if (f->mv == M_SP3 && s->kind == BOLT) {
+      /* Return the shoe to the front on each hit, then finish the
+       * second turn without rewinding through recovery. */
+      float turns = cw_clampf((float)(f->t-mv->su-1)/(mv->rehit ? mv->rehit : mv->ac),0,2);
+      out->yaw = (nr ? 1 : -1)*6.2831853f*turns;
+    } else if (f->mv == M_SP3) { /* the overhead leap */
       out->off[1] += 0.3f * (float)cw_sin(cw_clampf((float)f->t / 24.0f, 0, 1) * 3.14159265f);
     }
     if (mv->flags & FM_SUPER) out->r[HEAD][0] -= 0.1f;
@@ -1240,9 +1340,20 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
       shoe_pitch = (lead ? -.28f : first ? .34f : .49f) * arc;
       plant = 1;
     }
-    if (i == support) {
-      /* The rear leg retains its stance rotations throughout both kicks.
-       * Cancel the pelvis travel along the mat before solving the knee. */
+    if (f->state == S_ATTACK && f->def == GRIT && f->mv == M_SP2) {
+      /* Rear boot catches the weight first, front boot brakes. */
+      bool lead = i == (f->facing > 0);
+      float u = sm(lead ? 19 : 13, lead ? 30 : 23, f->t);
+      float arc = 4*u*(1-u)*m->dash_weight;
+      float target = m->dash_span + (m->dash_offset-m->dash_span)*sm(29,35,f->t);
+      reach.z += (m->start_z[i]-reach.z)*(1-u) + .001f*(target*u-m->dash_offset) - hip.z;
+      drop -= .17f*arc;
+      shoe_pitch = (lead ? -.22f : .4f)*arc;
+      plant = 1;
+    }
+    if (i == support || (f->state == S_ATTACK && f->mv == M_SP3 && (f->def == GRIT || f->def == MARA))) {
+      /* Stance legs keep their anchors as the hips drive forward.
+       * Both feet support the headbutt and the orb release. */
       reach.z -= m->root_off[2];
       plant = 1;
     }

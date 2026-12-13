@@ -56,7 +56,7 @@ void model_set_showcase(fighter_model *m, float turn);
 void model_look_at(fighter_model *m, t3_vec3 p); /* where the eyes look (world) */
 t3_vec3 model_joint(fighter_model *m, int joint); /* world position of a joint, for effects */
 float model_spring_speed(const fighter_model *m); /* summed spring tip speed (a probe for the secondary motion) */
-enum { J_HEAD, J_HAND_F, J_HAND_B, J_FOOT_F, J_CHEST, J_HIPS, J_FOOT_B };
+enum { J_HEAD, J_HAND_F, J_HAND_B, J_FOOT_F, J_CHEST, J_HIPS, J_FOOT_B, J_KNEE_F };
 
 /* The low detail spectators and the contestants share the same hand rig. */
 enum { NFING = 10 };

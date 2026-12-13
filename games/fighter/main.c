@@ -82,7 +82,8 @@ static struct {
   int no_slowmo; /* FIGHTER_NO_SLOWMO (test builds): the knockout at full speed, as before (the slow-motion gate's control) */
   float d_cam[3], d_spring;
 #ifdef FIGHTER_SCRIPTED
-  float d_feet[4];
+  float d_feet[4], d_pose[12];
+  int32_t d_move[2];
 #endif
 } G;
 
@@ -1403,6 +1404,15 @@ static void render(void *u, double alpha) {
   (void)u; (void)alpha;
 #ifdef FIGHTER_SCRIPTED
   if (G.state == GS_MATCH && G.mdl[0]) {
+    const ft_fighter *actor = &G.sim.f[0];
+    G.d_move[0] = actor->state == S_ATTACK ? actor->mv : -1;
+    G.d_move[1] = actor->t;
+    const int joints[] = { J_HEAD, J_HAND_F, J_HAND_B, J_CHEST, J_HIPS, J_KNEE_F };
+    for (int i = 0; i < 6; i++) {
+      t3_vec3 point = model_joint(G.mdl[0], joints[i]);
+      G.d_pose[2*i] = point.x;
+      G.d_pose[2*i+1] = point.y;
+    }
     /* Read the drawn ankles after world transforms, in stage metres. */
     for (int i = 0; i < 2; i++) {
       t3_vec3 foot = model_joint(G.mdl[0], i ? J_FOOT_B : J_FOOT_F);
@@ -1650,6 +1660,8 @@ static void init_rest(void) {
   cw_debug_field("sim.pos", G.d_pos, CW_DBG_I32, 4); cw_debug_field("sim.fstate", G.d_fstate, CW_DBG_I32, 2); cw_debug_field("sim.def", G.d_def, CW_DBG_I32, 2);
   cw_debug_i32("seat.wait", &G.wait_t); cw_debug_field("seat.cpu", G.cpu_seat, CW_DBG_I32, 2); /* the select screen's wait for a seat, the seats the computer plays */
 #ifdef FIGHTER_SCRIPTED
+  cw_debug_field("fighter.move", G.d_move, CW_DBG_I32, 2);
+  cw_debug_f32_array("fighter.pose", G.d_pose, 12);
   cw_debug_f32_array("fighter.feet", G.d_feet, 4);
 #endif
   cw_debug_field("sim.guard", G.d_guard, CW_DBG_I32, 2); cw_debug_field("sim.stats", G.d_stats, CW_DBG_I32, 6);
