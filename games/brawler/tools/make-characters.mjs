@@ -754,8 +754,11 @@ function build(sp) {
     // Let the outer thigh draw the fabric down from the hip. Keep the
     // centre seam on the pelvis so a lifted knee cannot pull it across.
     const outer = ss(.025,.165,Math.abs(P[0]));
-    const thigh = ss(0,.086,Math.abs(P[0])+Math.max(0,yHip-.033-y)*.98);
-    const a = hero ? ss(yHip+.064, yHip-.104-.127*outer, y)*thigh : ss(yHip+.07, yHip-.08, y);
+    // Spread the weight across the seat without carrying the inner thigh
+    // down with the pelvis. The centre seam ends 22 mm below the joint.
+    const radial = Math.hypot(P[0]/.15,Math.max(0,yHip-.022-y)/.092);
+    const seam = Math.min(1,radial);
+    const a = hero ? Math.min(ss(yHip+.064, yHip-.104-.127*outer, y),seam) : ss(yHip+.07, yHip-.08, y);
     const b = ss(yKn + d, yKn - d, y), c = ss(yAn + .06, yAn, y);
     return [[BI.Hips, 1 - a], [BI['UpperLeg' + sd], a * (1 - b)], [BI['LowerLeg' + sd], a * b * (1 - c)], [BI['Foot' + sd], a * b * c]];
   };
@@ -1728,7 +1731,7 @@ function build(sp) {
     const f = B('Foot' + (sx > 0 ? 'L' : 'R')), F = BI['Foot' + (sx > 0 ? 'L' : 'R')], fs = sp.foot ?? 1.12, wsh = (0.82 + 0.18 * W) * fs;
     const sh = [[-0.1, 0.034, 0.03], [-0.09, 0.05, 0.06], [-0.04, 0.055, 0.072], [0.03, 0.057, 0.062], [0.1, 0.058, 0.052], [0.16, 0.052, 0.042], [0.2, 0.038, 0.032], [0.225, 0.016, 0.018]];
     m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.022 + h * 0.5, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh, rv: h * 0.55 * fs, e: 2.6 })), { n: 18, weights: (k, P) => { const t = (hero ? .09 : .4) * ss(yAn - 0.03, yAn + 0.03, P[1]); return [[F, 1 - t], [BI['LowerLeg' + sd], t]]; }, tile: 0.3 });
-    m.loft('sole', [[-0.104, 0.05], [-0.06, 0.06], [0.12, 0.064], [0.2, 0.046], [0.232, 0.02]].map(([z, w]) => ({ c: [f[0], 0.014, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh * 1.06, rv: 0.016 * fs, e: 3.2 })), { n: 14, bone: F, tile: 0.3 });
+    if (!hero) m.loft('sole', [[-0.104, 0.05], [-0.06, 0.06], [0.12, 0.064], [0.2, 0.046], [0.232, 0.02]].map(([z, w]) => ({ c: [f[0], 0.014, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh * 1.06, rv: 0.016 * fs, e: 3.2 })), { n: 14, bone: F, tile: 0.3 });
     if (sp.boots) m.loft('shoe', ys(yAn - 0.01, sp.cuffs ? yAn + 0.1 : yAn + 0.22, 0.03).reverse().map((y) => ringL(y, 1.1, 0.016 + loose * 0.3)).concat([{ ...ringL(yAn - 0.02, 1.15, 0.02), c: [lx, yAn - 0.02, 0.01] }]), { n: 18, weights: (k, P) => legW(P, sd), tile: 0.3 });
     if (hero) {
       // Fit the pockets and knee pads to the actual trouser sections.
@@ -1775,14 +1778,38 @@ function build(sp) {
         {weights:ww,n:18,tile:.22});
       m.loft(lining,[bootRing(collar+.006,.001),bootRing(collar,.009),bootRing(collar-.023,.009)],
         {weights:ww,n:18,tile:.19});
-      m.loft(sp.boots?'sole':'shoe',sh.map(([z,w])=>({
-        c:[f[0],.031,f[2]+z*fs*.82], U:X,V:Y,ru:w*wsh*1.13,rv:.012,e:4
-      })),{n:16,bone:F,tile:.3});
+      // Sections run from the heel bevel through the arch, ball and toe spring.
+      // The two contact patches sit at the same height as the animation probes.
+      const boot = sp.boots, floor = yAn-.044;
+      const tread = [
+        [-.11,.002,.016],[-.104,.047,.008],[-.086/(fs*.82),.056,0],[-.043,.060,0],
+        [.003,.056,boot ? .014 : .006],[.05,.057,boot ? .012 : .003],[.095,.062,0],
+        [.15,.059,0],[.195/(fs*.82),.042,0],[.224,.030,.008],[.232,.002,.017]
+      ];
+      const layer = (mat,base,thick,width) => m.loft(mat,tread.map(([z,w,h])=>({
+        c:[lx,floor+base+thick/2+h,f[2]+z*fs*.82],U:X,V:Y,
+        ru:w*wsh*width,rv:thick/2,e:4
+      })),{n:12,bone:F,tile:.28});
+      layer('sole',0,boot ? .024 : .012,1.08);
+      layer(boot?'belt':'shoe',boot ? .020 : .009,boot ? .014 : .025,1.1);
+      // Let the side panel climb over the heel and fall away at the instep.
+      // Use the outfit colours already bound for each fighter.
+      const trim = boot ? 'belt' : sp.name==='jet' ? 'pad' : 'band';
+      for (const side of [-1,1]) {
+        const stripe = boot
+          ? [[-.079,.045,.076,.006],[-.044,.058,.079,.019],[.004,.065,.059,.018],[.058,.062,.046,.004]]
+          : [[-.065,.025,.074,.004],[-.047,.055,.087,.016],[.006,.067,.066,.016],[.045,.065,.055,.012],[.116,.048,.071,.002]];
+        m.loft(trim,stripe.map(([z,x,y,h])=>({
+          c:[lx+side*x*wsh,y,z],U:X,V:Y,ru:.007,rv:h,e:3
+        })),{bone:F,n:8,tile:.21});
+      }
       m.ellipsoid('shoe',[lx,.062,.097],.057*wsh,.042,.082,{n:14,steps:6,bone:F,e:3});
       for (let i=0;i<4;i++) {
-        const z = .06+.022*i, y = .115-.007*i;
-        m.capsule(sp.boots?'belt':'sole',[lx-.044,y-.009,z],[lx+.044,y-.009,z+.007],.006,.006,
-          {bone:F,n:6,caps:1,rings:1});
+        const z = .058+.021*i, y = .111-.003*i;
+        // Wrap each lace over the tongue so its tips disappear into the upper.
+        m.loft(boot?'belt':'sole',[-1,-.65,0,.65,1].map(x=>({
+          c:[lx+.046*x,y-.029*x*x,z+.008*x*(i%2?1:-1)],U:Y,V:[0,0,1],ru:.004,rv:.006
+        })),{bone:F,n:6,tile:.1});
       }
     }
   }

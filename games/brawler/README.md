@@ -69,7 +69,8 @@ The generator bakes the panels, seams and folds from `tools/workwear.mjs` into t
 reads the exported clips back and measures how far each planted foot moves after accounting for travel. During
 a sidestep, shuffle, walk or run it tracks the heel and toe as the shoe rolls. On standing guards, punches, kicks and
 landings it checks the support ankle and sole clearance. Each measurement must stay within 6 mm in
-the rig’s coordinate system. The head and garment tests check the full cast and deliberately malformed controls.
+the rig’s coordinate system. When a ground probe is within 1 mm of the street, the lowest exported tread
+vertex on that shoe must also be within 2 mm of the street. The head and garment tests check the full cast and deliberately malformed controls.
 
 ## Who you fight
 

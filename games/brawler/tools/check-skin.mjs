@@ -88,6 +88,19 @@ for (const name of names.length ? names : ALL) {
         throw new Error(name+' keeps portrait gaze in '+clip.name);
     }
   }
+  // Check the exported tread as well as the animation's two ground probes.
+  // Sole vertices are rigid, so transform them to ankle space just once.
+  const treads = !speed[name] ? [] : ['FootL','FootR'].map(bone => {
+    const id = jname.indexOf(bone), a = ibm.subarray(id*16,id*16+16), points = [];
+    for (const p of prims) if (p.mat === 'cloth_sole') {
+      for (let i=0; i<p.P.length/3; i++) if (p.J[4*i] === id && p.W[4*i] === 1) {
+        const [x,y,z] = p.P.subarray(i*3,i*3+3);
+        points.push([0,1,2].map(j => a[j]*x+a[j+4]*y+a[j+8]*z+a[j+12]));
+      }
+    }
+    return points;
+  });
+  let treadError = 0;
   // vertices weighted to the same limb on both sides
   let cross = 0; const crossMats = new Map();
   for (const p of prims) for (let v = 0; v < p.P.length / 3; v++) {
@@ -168,6 +181,14 @@ for (const name of names.length ? names : ALL) {
           if (phase > check) continue;
           const m = W(joints[jname.indexOf(k ? 'FootR' : 'FootL')]);
           const sole = Math.min(m[13] - .044*m[5] - .086*m[9], m[13] - .044*m[5] + .195*m[9]);
+          // During toe-off the shoe rolls away. Compare geometry with the
+          // street only while a probe still reports planted contact.
+          if (Math.abs(sole) < .001) {
+            let bottom = Infinity;
+            for (const [x,y,z] of treads[k])
+              bottom = Math.min(bottom,m[13]+m[1]*x+m[5]*y+m[9]*z);
+            treadError = Math.max(treadError,Math.abs(bottom));
+          }
           // Check strike height through the active frames from sim.c.
           // Only the support leg plants, and a dash has a flight phase.
           // Both soles settle on frame four and hold through compression.
@@ -296,7 +317,8 @@ for (const name of names.length ? names : ALL) {
   const missing = speed[name] ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
   if (badStrikes.size) console.log(name, "failed strike checks", [...badStrikes]);
   if (badStrides.size) console.log(name, "missing arm swing at foot plant", [...badStrides]);
-  const fail = badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
+  if (contacts.size) console.log(name,'tread error', (1000*treadError).toFixed(2), 'mm');
+  const fail = !Number.isFinite(treadError) || treadError > .002 || badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
   if (contacts.size) console.log(name, 'plant drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
   if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;
