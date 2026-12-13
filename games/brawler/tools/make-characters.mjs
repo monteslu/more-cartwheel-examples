@@ -149,9 +149,9 @@ function headOf(sp, world) {
     // Keep the opening within the 0.74 rad travel of the blink morph.
     features.eyeR *= sp.shades ? 1 : 1.09;
     features.lidUp += .026;
-    features.lidLow -= .011;
-    features.prot += .017;
-    features.eyeX -= .01;
+    features.lidLow += .04;
+    features.prot -= .019;
+    features.eyeX -= .003;
     features.browTilt *= .87;
     features.browThick *= .9;
     features.socket *= .84;
@@ -785,6 +785,11 @@ function build(sp) {
     PROF[10] = [ySh-.02, sw*.92/wkTop, .086,-.002,2.13];
     PROF[11] = [ySh+.012, sw*.835/wkTop,.081,-.004,2.1];
     PROF[12] = [ySh+.038, sw*.69/wkTop,.077,-.008,2.1];
+    if (sp.top !== 'tank') {
+      // Carry the fabric out to the deltoid before dropping into the sleeve.
+      PROF[11][1] = sw*.94/wkTop;
+      PROF[12][1] = sw*.82/wkTop;
+    }
   }
   const contours = hero && [1,2,3,4].map(i=>curve(PROF.map(r=>[r[0],r[i]])));
   const prof = (y) => {
@@ -887,6 +892,14 @@ function build(sp) {
     const loose = (y) => (cutoff ? (hero ? .28 : 1) * ss(yC + .03, yS - .02, y) : 0);
     const rings = ys(hemY, shirtTop).map((y) => ({ ...ringAt(y, 1.05 + 0.09 * loose(y), 1.06 + 0.07 * loose(y), 0.01 + 0.017 * loose(y), torsoMod(y, 0, shirtFolds)), e: cutoff ? lerp(prof(y)[4], 2.1, loose(y)) : prof(y)[4], dy: cutoff ? dip(y) : undefined }));
     rings.unshift({ ...ringAt(hemY, 1.06 + 0.09 * loose(hemY), 1.07 + 0.07 * loose(hemY), 0.008 + 0.017 * loose(hemY), torsoMod(hemY)), e: cutoff ? 2.1 : prof(hemY)[4], c: [0, hemY - 0.005, prof(hemY)[3]] });
+    if (hero && top !== 'tank') {
+      // Turn the last row of the shirt into a continuous ribbed collar.
+      // The front of the crew neck keeps its dip through the entire fold.
+      for (const [rise, radius] of [[.006,1.52],[.012,1.36],[.012,1.13],[.005,.83]]) {
+        rings.push({c:[0,yN+rise,-.015],U:X,V:Z,ru:NECKR*radius,rv:NECKR*radius*.93,
+          e:2.2,dy:crew ? dip(yN) : undefined});
+      }
+    }
     m.loft(shirtMat, rings, { n: hero ? 46 : 32, weights: (k, P, a) => torsoW(P, a), tile: shirtTile, uvFn:topUV });
     if (hero && cutoff) {
       // Contrasting bound hem and inset panels down the sides of the knit.
@@ -911,23 +924,40 @@ function build(sp) {
         const scoopStart = front=>front ? shirtTop+.031 : ySh-.032;
         const panel = (y, side, front, trim) => {
           const u = ss(shirtTop, ySh+.056, y);
-          const outer = (.37 + .13*u)*ss(shirtTop-.016, ySh-.042, y) - .51*ss(ySh-.01,ySh+.061,y);
-
-          const edge = trim ? .005 : 0;
+          const outer = (.37 + .13*u)*ss(shirtTop-.016, ySh-.042, y);
+          const edge = trim ? .002 : 0;
           const r = ringAt(y, 1.05, 1.06, .012+edge, torsoMod(y));
-          r.ru += .024*ss(ySh+.01,ySh+.056,y);
-          const fold = ss(ySh+.05,ySh+.071,y);
-          r.ru -= .017*fold;
-          r.rv -= .023*fold;
-          // Cut a scoop of fixed width. A constant angle narrows back in
-          // as the trapezius tapers, leaving vertical panels at the neck.
           const hw = sp.name === 'mika' ? .083 : .094;
-          const width = hw * Math.sqrt(ss(scoopStart(front),ySh+.058,y)) * (1-.26*fold);
-          const inner = Math.acos(Math.min(.87,(width/r.ru)**(r.e*.5)));
+          const width = hw * Math.sqrt(ss(scoopStart(front),ySh+.04,y));
+          const inner = Math.acos(Math.min(.79,(width/r.ru)**(r.e*.5)));
           r.rv += .008*u;
           const a = side > 0 ? 0 : PI, d = side*(front ? 1 : -1);
           const arc = [a+d*(trim ? inner-.070 : outer), a+d*inner].sort((a,b)=>a-b);
-          return {...r, arc};
+          // Wrap both halves onto one shoulder seam. Use the same position
+          // and skin weights at the ridge so it stays closed in a raised guard.
+          const turn = ss(ySh-.024,ySh+.071,y);
+          return {...r, arc, shape(p,theta) {
+            const f = (inner-(theta-a)*d)/(inner-outer);
+            const x = lerp(hw+.005,sw*.83,f);
+            p[0] = lerp(p[0],side*x,turn);
+            p[1] += turn*(.008-.032*f+edge);
+            p[2] = lerp(p[2],-.015+(front ? 1 : -1)*(.071+ySh-y)*2.05,turn);
+            // Raise the cloth onto the sloping trapezius at this x,z.
+            if (turn > 0) {
+              let lo = p[1], hi = yN+.033;
+              for (let i=0;i<9;i++) {
+                const h = (lo+hi)*.5, skin = ringAt(h);
+                const a = Math.atan2((p[2]-skin.c[2])/skin.rv,p[0]/skin.ru);
+                const k = torsoMod(h)(a)+clavicle(h,a);
+                const margin = .007+edge;
+                const outside = (Math.abs(p[0])/(skin.ru*k+margin))**skin.e
+                  + (Math.abs(p[2]-skin.c[2])/(skin.rv*k+margin))**skin.e;
+                if (outside < 1) lo=h;
+                else hi=h;
+              }
+              p[1] = lo;
+            }
+          }};
         };
         for (const side of [-1,1]) for (const front of [true,false]) {
           for (const trim of [false,true]) {
@@ -942,17 +972,9 @@ function build(sp) {
       for (const ac of [0.72, -0.72, PI - 0.72, -PI + 0.72]) // straps: front and back, left and right, an even width
         m.loft(shirtMat, ys(shirtTop - 0.03, yS1, 0.012).map((y) => { const r = ringAt(y, 1, 1, 0.006, torsoMod(y)), w = 0.016 / Math.max(0.05, r.ru); return { ...r, arc: [ac - w, ac + w] }; }), { n: 3, arc: [ac - 0.1, ac + 0.1], weights: (k, P, a) => torsoW(P, a), tile: 0.3 });
       for (const [af, ab] of [[0.72, -0.72], [PI - 0.72, -PI + 0.72]]) m.capsule(shirtMat, strapP(af), strapP(ab), 0.0075, 0.0075, { weights: (t, P) => torsoW(P, FRONT), n: 5, caps: 1, rings: 2, ratio: 0.5 }); }
-    } else { // a collar
+    } else if (!hero) { // a collar
       m.loft(shirtMat, [ringAt(yN - 0.02, 1.0, 1.0, 0.012), ringAt(yN + 0.002, 1.0, 1.0, 0.016), ringAt(yN + 0.012, 0.96, 0.96, 0.012)].map((r) => (crew ? { ...r, dy: dip(yN) } : r)), { n: 24, weights: (k, P, a) => torsoW(P, a), tile: 0.3, uvFn:spareUV });
     }
-  }
-  if (hero && top !== 'tank') {
-    // Close the turned-in neckline down to the neck mesh, including
-    // the dropped front of Jet's crew collar.
-    const inner = (y,r) => ({c:[0,y,-.015],U:X,V:Z,ru:r,rv:r*.93,e:2.2});
-    m.loft(shirtMat,[{...ringAt(yN+.001,1,1,.018), dy:crew?dip(yN):undefined},
-      inner(yN+.008,NECKR*1.14),inner(yN+.003,NECKR*.8)],
-      {n:28,weights:(k,p,a)=>torsoW(p,a),tile:.3,uvFn:spareUV});
   }
   if (sp.tiedSleeves) { // the coverall's top half peeled down: its sleeves round the waist, knotted in front, the ends hanging
     if (hero) m.loft('pants',ys(waist-.065,waist+.012,.01).map(y =>
@@ -1071,7 +1093,7 @@ function build(sp) {
 
   // ── head: a sculpted face (sockets, eyes and lids, nose, lips and a mouth that opens, teeth, ears) on the head envelope ──
   const M = headOf(sp, world), { hc, R, RZ, HY } = M.H, headRing = M.H.ring, F = M.F;
-  buildHead(m, M, BI, { mouthInset: hero ? .12 : 0, gazeLift: hero ? .016 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
+  buildHead(m, M, BI, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
   if (sp.shades && hero) {
     // Close-fitting wraparounds with small brass hinges. Carry the
     // temples back to the ears, leaving daylight below the frame.
@@ -1275,15 +1297,27 @@ function build(sp) {
       const pts = growS(p, to, L0 * 0.98, 6, (k, q, d) => add(d, mul(norm(sub(tie, q)), 0.35)), 0.002 + 0.003 * rnd());
       card(pts, 0.042 * HS, 0.036 * HS, 0, onHead);
     }
-    { const a = add(tie, [0, -0.004, -0.012]), b = add(a, [0, -0.12, -0.07]), c = add(b, [0, -0.15, -0.01]);
-      m.capsule('hair', a, b, 0.024 * HS, 0.036 * HS, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 12, caps: 3, ratio: 0.8, mod: (an) => 1 + 0.08 * Math.sin(an * 6) });
-      m.capsule('hair', b, c, 0.036 * HS, 0.008 * HS, { weights: (t) => [[BI.HairA, 1 - t], [BI.HairB, t]], n: 12, caps: 3, ratio: 0.8, mod: (an) => 1 + 0.08 * Math.sin(an * 6) }); }
     const tw = (sv) => (sv < 0.4 ? [[BI.Head, 1 - sv / 0.4], [BI.HairA, sv / 0.4]] : [[BI.HairA, 1 - (sv - 0.4) / 0.6], [BI.HairB, (sv - 0.4) / 0.6]]);
+    // The opaque core and fine strands follow one spring-weighted curve.
+    // Lift at the tie, then turn down and sweep forward through the tips.
+    const tail = (t,a,r) => {
+      const fan = Math.sin(PI*t*.9);
+      return add(tie,[Math.cos(a)*r*(.29+fan)+.011*Math.sin(6*t),
+        -.285*t+.034*Math.sin(t*PI*1.42)+Math.sin(a)*r*.5*(1-t),
+        -.009-.103*Math.sin(2.61*t)-.024*t+Math.sin(a)*r*fan]);
+    };
+    const core = Array.from({length:15},(_,i)=>{
+      const t = i/14, w = (.019+.024*Math.sin(PI*t))*(1-.86*ss(.57,1,t));
+      return {c:tail(t,0,0),U:X,V:norm([0,-.28*Math.cos(2.61*t),.285-.152*Math.cos(4.46*t)]),
+        ru:w, rv:.83*w, mod:a=>1+.095*Math.sin(6*a+3*t)};
+    });
+    m.loft('hair',core,{n:12,weights:i=>tw(i/14),tile:.19});
     for (let i = 0; i < 44; i++) {
-      const ang = rnd() * PI * 2, rr2 = 0.012 * Math.sqrt(rnd()), p = add(tie, [Math.cos(ang) * rr2, Math.sin(ang) * rr2 * 0.6, -0.008]);
-      const len = (0.22 + 0.14 * rnd()) * HL, spread = [Math.cos(ang) * 0.1, 0.1, Math.sin(ang) * 0.08 - 0.5];
-      const pts = grow(p, add([0, 0.25, -1], spread), len, 9, (k, q, d) => add(d, [Math.cos(ang) * 0.04 * (k < 4 ? 1 : -1.2), -0.32, 0.02]));
-      card(pts, 0.036 * HS, 0.012 * HS, ang, (sv) => tw(sv), { outAt: () => norm([Math.cos(ang) * 0.3, 0.35, 0.9]) });
+      const ang = rnd()*PI*2, radius = .022+.019*rnd(), reach = .79+.32*rnd();
+      const locks = Array.from({length:11},(_,k)=>tail(k/10*reach,ang+.036*k,radius));
+      card(locks,.029*HS,.0018*HS,.35*Math.sin(ang),t=>tw(Math.min(1,t*reach)),{
+        outAt:i=>[Math.cos(ang+.036*i),0,Math.sin(ang+.036*i)]
+      });
     }
   }
   if (hairCut === 'bun') { // pulled tight up the head to a bun on the crown, wisps left at the nape

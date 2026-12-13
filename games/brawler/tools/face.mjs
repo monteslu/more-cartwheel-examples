@@ -300,18 +300,33 @@ export function buildHead(m, M, BI, o = {}) {
   for (const sx of [1, -1]) {
     const t0 = -0.1, aE = sx > 0 ? -PI / 2 - 0.12 : PI / 2 + 0.12;
     const S = point(aE, t0).P, out = [sx, 0, 0], tb = 0.22, up = [0, Math.cos(tb), -Math.sin(tb)], back = [0, -Math.sin(tb), -Math.cos(tb)];
-    const ang = 0.32 * F.earOut, O = norm(add(mul(out, Math.cos(ang)), mul(back, -Math.sin(ang) * 0.4))), Bk = norm(cross(O, up)), Bb = dot(Bk, back) < 0 ? mul(Bk, -1) : Bk;
-    const sz = F.ear * (1 + 0.15 * F.cauli), ry = 0.29 * HY * sz, rz = 0.19 * R * sz;
+    const ang = (o.hero ? .65 : .32) * F.earOut, O = norm(add(mul(out, Math.cos(ang)), mul(back, -Math.sin(ang) * 0.4))), Bk = norm(cross(O, up)), Bb = dot(Bk, back) < 0 ? mul(Bk, -1) : Bk;
+    const sz = F.ear * (1 + 0.15 * F.cauli), ry = (o.hero ? .248 : .29) * HY * sz, rz = 0.19 * R * sz;
     const cen = add(add(S, mul(O, 0.02 * R)), mul(Bb, 0.07 * R));
     const lumpy = (a) => 1 + 0.12 * F.cauli * Math.sin(a * 5 + sx) * Math.sin(a * 3);
-    m.ellipsoid('face', cen, 0.07 * R * (1 + F.cauli), ry, rz, { axis: up, U: O, V: Bb, steps: 7, n: 14, bone: BI.Head, mod: lumpy, uvFn: projUV });
-    const rim = [], rr = [];
-    for (let i = 0; i <= 10; i++) {
-      const ph = lerp(-0.35, 3.75, i / 10); // from the front top, over the top, down the back
-      rim.push(add(add(add(cen, mul(up, Math.cos(ph) * ry * 0.93)), mul(Bb, Math.sin(ph) * rz * 0.93)), mul(O, 0.05 * R + 0.012 * R * F.cauli)));
-      rr.push((0.03 + 0.015 * F.cauli) * R * (i < 2 ? 0.6 + 0.2 * i : 1));
+    if (o.hero) {
+      // Fold the outer rim back into a recessed concha. Taper toward
+      // the lobe and roll the inner ridge into the upper bowl.
+      const bowl = [[.08,-.05],[.73,-.033],[1,.03],[.94,.084],[.75,.073],
+        [.62,.042],[.49,.066],[.36,.046],[.22,.028],[.025,.023]];
+      m.loft('face', bowl.map(([r,depth])=>({
+        c:add(cen,mul(O,depth*R)), U:up, V:Bb, ru:r*ry, rv:r*rz,
+        shape(p,a) {
+          const taper = .21*Math.cos(a)-.08;
+          const delta = mul(Bb,rz*r*Math.sin(a)*taper);
+          for (let j=0;j<3;j++) p[j]+=delta[j];
+        }
+      })), { n:16, bone:BI.Head, uvFn:projUV });
+    } else {
+      m.ellipsoid('face', cen, 0.07 * R * (1 + F.cauli), ry, rz, { axis: up, U: O, V: Bb, steps: 7, n: 14, bone: BI.Head, mod: lumpy, uvFn: projUV });
+      const rim = [], rr = [];
+      for (let i = 0; i <= 10; i++) {
+        const ph = lerp(-0.35, 3.75, i / 10); // from the front top, over the top, down the back
+        rim.push(add(add(add(cen, mul(up, Math.cos(ph) * ry * 0.93)), mul(Bb, Math.sin(ph) * rz * 0.93)), mul(O, 0.05 * R + 0.012 * R * F.cauli)));
+        rr.push((0.03 + 0.015 * F.cauli) * R * (i < 2 ? 0.6 + 0.2 * i : 1));
+      }
+      tube(m, 'face', rim, rr, { bone: BI.Head, n: 8, uvFn: projUV });
     }
-    tube(m, 'face', rim, rr, { bone: BI.Head, n: 8, uvFn: projUV });
     m.ellipsoid('face', add(add(cen, mul(up, -ry * 0.92)), mul(Bb, 0.01 * R)), 0.04 * R, 0.07 * R * sz, 0.06 * R * sz, { axis: up, U: O, V: Bb, steps: 5, n: 10, bone: BI.Head, uvFn: projUV });
     m.ellipsoid('face', add(add(cen, mul(up, -0.05 * HY)), mul(Bb, -rz * 0.85)), 0.035 * R, 0.05 * R, 0.035 * R, { axis: up, U: O, V: Bb, steps: 4, n: 8, bone: BI.Head, uvFn: projUV }); // tragus
   }
@@ -521,6 +536,9 @@ export function paintFace(M, P, N = 512) {
         mulc(c, 1 + .088*plane - .08*cheek - .23*jaw);
         ao -= .32*jaw;
         ro -= .11*plane;
+        const concha = G2(Math.abs(aRel)-PI/2-.17,yn+.126,.082,.136);
+        mulc(c,1-.32*concha);
+        ao -= .38*concha;
       }
       const ii = i;
       t.a[0][ii] = clamp(c[0]); t.a[1][ii] = clamp(c[1]); t.a[2][ii] = clamp(c[2]);
@@ -538,7 +556,7 @@ export function paintEye(iris, N = 128, seed = 3, glow = false, hero = false) {
     let c = [0.66, 0.62, 0.58], h = 0, ro = 0.2;
     const vein = Math.pow(1 - Math.abs(2 * vn(a * 9, r * 6, seed) - 1), 14) * ss(0.6, 0.95, r);
     c = [lerp(c[0], 0.78, vein * 0.6 + 0.2 * ss(0.7, 1.0, r)), lerp(c[1], 0.48, vein * 0.6 + 0.15 * ss(0.7, 1.0, r)), lerp(c[2], 0.46, vein * 0.6 + 0.15 * ss(0.7, 1.0, r))];
-    const IR = hero ? .515 : .54, PR = hero ? .225 : .2;
+    const IR = hero ? .45 : .54, PR = hero ? .20 : .2;
     if (r < IR + 0.03) {
       const fib = vn(a * 40 / PI, r * 3, seed + 1), k = ss(IR + 0.03, IR - 0.02, r);
       const ic = [iris[0] * (0.5 + 0.45 * fib), iris[1] * (0.5 + 0.45 * fib), iris[2] * (0.5 + 0.45 * fib)];
