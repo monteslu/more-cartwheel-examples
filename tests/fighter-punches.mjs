@@ -7,7 +7,7 @@ function punches() {
   const rows = [];
   return f => {
     const t = rows.length;
-    rows.push({state:f['sim.fstate'], pos:f['sim.pos'], pose:f['fighter.pair']});
+    rows.push({state:f['sim.fstate'], pos:f['sim.pos'], pose:f['fighter.pair'], grip:f['fighter.grip']});
     if (t === 106) return {stop:true, result:rows};
     const pad = {west:t===8 || t===40 || t===72, down:t===8, up:t===72};
     return {ports:[pad,pad], hold:1};
@@ -39,6 +39,33 @@ function check(rows, id, seat) {
   }
 }
 
+// Sample the two distal segments in stage space. Divide by index
+// length so a small hand and Grit's glove get the same clearance test.
+function checkDigits(rows, id) {
+  const distance = (a,b) => Math.hypot(...a.map((v,i)=>v-b[i]));
+  const point = (a,b,t) => a.map((v,i)=>v+(b[i]-v)*t);
+  let closest = Infinity, closed = 0;
+  for (const {grip} of rows) for (const offset of [0,13]) {
+    const part = n => grip.slice(offset+1+3*n,offset+4+3*n);
+    const [a,b,c,d] = [0,1,2,3].map(part);
+    const length = distance(a,b);
+    assert.ok(length>.025 && length<.09, 'missing index joint');
+    let gap = Infinity;
+    for (let i=0; i<=10; i++) {
+      const p = point(c,d,i/10);
+      const t = p.reduce((sum,v,j)=>sum+(v-a[j])*(b[j]-a[j]),0)/(length*length);
+      gap = Math.min(gap, distance(p,point(a,b,Math.max(0,Math.min(1,t))))/length);
+    }
+    closest = Math.min(closest,gap);
+    if (grip[offset]>.98) {
+      closed++;
+      assert.ok(gap<.55, `fighter ${id} thumb off fist ${gap}`);
+    }
+  }
+  assert.ok(closed>0, 'no closed fist for fighter '+id);
+  assert.ok(closest>.34, `fighter ${id} thumb crossed index ${closest}`);
+}
+
 const rd = romdev({session:'fighter-punches-'+process.pid});
 try {
   for (const gpu of process.argv.length > 2 ? process.argv.slice(2) : ['gl','webgpu']) {
@@ -49,8 +76,9 @@ try {
     for (let id=0; id<5; id++) {
       await rd.cmd(`match 0 ${id} ${id}`);
       await rd.step(175);
-      const {result} = await rd.policy(punches,{fields:['sim.fstate','sim.pos','fighter.pair'],every:1,maxFrames:110});
+      const {result} = await rd.policy(punches,{fields:['sim.fstate','sim.pos','fighter.pair','fighter.grip'],every:1,maxFrames:110});
       for (const seat of [0,1]) check(result,id,seat);
+      checkDigits(result,id);
       assert.equal(await rd.read('cw.three.undrawn'),0);
       console.log(gpu,id,await rd.read('sim.hash'));
     }

@@ -28,6 +28,9 @@ mkdirSync(OUT, { recursive: true });
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'];
 // [across the palm (z), knuckle below the wrist, first length, second length, radius]
 const FING = [[0.027, -0.090, 0.040, 0.046, 0.0098], [0.009, -0.094, 0.045, 0.050, 0.0102], [-0.009, -0.092, 0.042, 0.047, 0.0096], [-0.026, -0.086, 0.033, 0.037, 0.0086]];
+// The mobile thumb joint sits just beyond the fleshy pad. Keep mesh
+// and skeleton origins together as the hand changes scale.
+const thumbOffset = (sx,s,lod) => lod ? [-sx*.012*s,-.028*s,.03*s] : [-sx*.014*s,-.045*s,.033*s];
 const FINGER_BONES = [], FINGER_PARENT = {};
 for (const sd of ['L', 'R']) { for (const f of FINGERS) { FINGER_BONES.push(f + '1' + sd, f + '2' + sd); FINGER_PARENT[f + '1' + sd] = 'Hand' + sd; FINGER_PARENT[f + '2' + sd] = f + '1' + sd; } FINGER_BONES.push('Thumb' + sd, 'Thumb2' + sd); FINGER_PARENT['Thumb' + sd] = 'Hand' + sd; FINGER_PARENT['Thumb2' + sd] = 'Thumb' + sd; }
 const BONE_NAMES = ['Hips', 'Spine', 'Chest', 'Neck', 'Head', 'UpperArmL', 'LowerArmL', 'HandL', 'UpperArmR', 'LowerArmR', 'HandR',
@@ -73,7 +76,7 @@ function skeleton(sp) {
   for (const sd of ['L', 'R']) { // knuckles 9.5 cm below the wrist, the middle finger joint 4.5 cm further; the thumb root on the palm's front
     const sx = sd === 'L' ? 1 : -1, w = world['Hand' + sd];
     FINGERS.forEach((f, i) => { const [fz, ky, l1] = FING[i]; world[f + '1' + sd] = add(w, [-sx * 0.005 * hand, ky * hand, fz * hand]); world[f + '2' + sd] = add(world[f + '1' + sd], [0, -l1 * hand, 0.001 * hand]); });
-    world['Thumb' + sd] = add(w, [-sx * 0.012 * hand, -0.028 * hand, 0.03 * hand]);
+    world['Thumb' + sd] = add(w, thumbOffset(sx,hand,sp.lod));
     world['Thumb2' + sd] = add(world['Thumb' + sd], [-sx * 0.012 * hand, -0.03 * hand, 0.022 * hand]);
   }
   faceBones(world, sp);
@@ -1124,8 +1127,19 @@ function build(sp) {
         ru:(.026+.005*Math.sin(PI*t))*s,rv:(.036+.005*Math.sin(PI*t))*s,e:2.63
       })), {bone:H,n:16,tile:.2});
     }
+    // Give the bare hand the same four knuckle landmarks as the gloves,
+    // with shallow extensor tendons that fan out from the wrist.
+    if (!sp.lod && palmMat === 'skin') for (const [z,ky,,,r] of FING) {
+      const knuckle = [hx+sx*.013*s,hy+(ky+.009)*s,z*s];
+      m.ellipsoid('skin',knuckle,.008*s,.014*s,r*1.05*s,{bone:H,n:9,steps:5});
+      m.capsule('skin',[hx+sx*.016*s,hy-.012*s,z*.54*s],knuckle,
+        .003*s,.005*s,{bone:H,n:7,caps:2});
+    }
     // thenar pad under the thumb
-    m.ellipsoid(palmMat, [hx - sx * 0.008 * s, hy - 0.035 * s, 0.024 * s], 0.011 * s, 0.028 * s, 0.014 * s, { bone: H, steps: 5, n: 10 });
+    if (!sp.lod) {
+      m.ellipsoid(palmMat,[hx-sx*.011*s,hy-.039*s,.026*s],
+        .016*s,.032*s,.019*s,{bone:H,steps:8,n:14});
+    } else m.ellipsoid(palmMat, [hx - sx * 0.008 * s, hy - 0.035 * s, 0.024 * s], 0.011 * s, 0.028 * s, 0.014 * s, { bone: H, steps: 5, n: 10 });
     FING.forEach(([fz, ky, l1, l2, r], fi) => { // each finger on its own two bones; knuckles stand proud on the back of the hand
       const B1 = BI[FINGERS[fi] + 1 + sd], B2 = BI[FINGERS[fi] + 2 + sd];
       const k0 = [hx - sx * 0.003 * s, hy + ky * s, fz * s], tip = add(k0, [0, -(l1 + l2) * s, 0.002 * s]), tj = l1 / (l1 + l2);
@@ -1135,9 +1149,13 @@ function build(sp) {
       m.capsule(palmMat === 'skin' ? 'skin' : palmMat, k0, mid, r * s * 1.12, r * s, { weights: (t) => wf(t * tj), n: 10, caps: 3, rings: 4, ratio: 0.88, mod: joint(0) });
       m.capsule(tipMat, mid, tip, r * s * 1.02, r * s * 0.8, { weights: (t) => wf(tj + t * (1 - tj)), n: 10, caps: 3, rings: 4, ratio: 0.85 });
       m.ellipsoid(palmMat === 'skin' ? 'skin' : palmMat, add(k0, [sx * 0.006 * s, 0.004 * s, 0]), 0.0075 * s, 0.009 * s, 0.0085 * s, { weights: () => [[H, 0.5], [B1, 0.5]], steps: 5, n: 10 });
-      if (tipMat === 'skin') m.ellipsoid('nail', add(tip, [sx * 0.0062 * s, 0.009 * s, 0]), 0.0018 * s, 0.0085 * s, r * s * 0.62, { bone: B2, steps: 4, n: 8 });
+      if (tipMat === 'skin' && !sp.lod) {
+        // Short nail beds sit under the tip silhouette even on the little finger.
+        m.ellipsoid('nail',add(tip,[sx*r*.655*s,.007*s,0]),r*.16*s,.0062*s,r*.55*s,
+          {bone:B2,steps:5,n:10});
+      } else if (tipMat === 'skin') m.ellipsoid('nail', add(tip, [sx * 0.0062 * s, 0.009 * s, 0]), 0.0018 * s, 0.0085 * s, r * s * 0.62, { bone: B2, steps: 4, n: 8 });
     });
-    const t0 = [hx - sx * 0.012 * s, hy - 0.028 * s, 0.03 * s], t1 = add(t0, [-sx * 0.012 * s, -0.03 * s, 0.022 * s]), t2 = add(t1, [-sx * 0.006 * s, -0.026 * s, 0.012 * s]);
+    const t0 = add([sp.lod ? hx : ax,hy,0],thumbOffset(sx,s,sp.lod)), t1 = add(t0, [-sx * 0.012 * s, -0.03 * s, 0.022 * s]), t2 = add(t1, [-sx * 0.006 * s, -0.026 * s, 0.012 * s]);
     m.capsule(palmMat, t0, t1, 0.0125 * s, 0.0105 * s, { weights: (t) => [[H, 0.5 * (1 - t)], [TH, 1 - 0.5 * (1 - t)]], n: 10, caps: 3, rings: 3 }); // thumb
     m.capsule(tipMat, t1, t2, 0.0105 * s, 0.0085 * s, { weights: (t) => [[TH, 1 - ss(0, 0.3, t)], [TH2, ss(0, 0.3, t)]], n: 10, caps: 3, rings: 3 });
   }

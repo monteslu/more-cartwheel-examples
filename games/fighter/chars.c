@@ -340,6 +340,24 @@ void model_soles(const fighter_model *m, float out[4]) {
     out[2*i+1] = fminf(y+.198f*length*w[9]-.05f*side, y+.232f*length*w[9]+.010f*w[5]);
   }
 }
+/* Distal index and thumb centrelines in the rendered hand. Infer
+ * the character's hand scale from the 40 mm index segment. */
+void model_digits(const fighter_model *m, float out[26]) {
+  for (int h=0; h<2; h++, out+=13) {
+    if (!m->fing[h][0] || !m->fing[h][1] || !m->fing[h][9]) continue;
+    const float *base = m->fing[h][0]->matrix_world.e, *index = m->fing[h][1]->matrix_world.e;
+    const float *thumb = m->fing[h][9]->matrix_world.e;
+    float dx = index[12]-base[12], dy = index[13]-base[13], dz = index[14]-base[14];
+    float scale = sqrtf((dx*dx+dy*dy+dz*dz)/1601.f);
+    out[0] = m->fist[h];
+    for (int k=0; k<3; k++) {
+      out[1+k] = index[12+k];
+      out[4+k] = index[12+k]+scale*(-46*index[4+k]+index[8+k]);
+      out[7+k] = thumb[12+k];
+      out[10+k] = thumb[12+k]+scale*((h ? 6 : -6)*thumb[k]-26*thumb[4+k]+12*thumb[8+k]);
+    }
+  }
+}
 /* Measure the rendered optical axes, including all parent transforms. */
 void model_gaze(const fighter_model *m, float out[6]) {
   for (int i=0; i<2; i++) {
@@ -1789,15 +1807,24 @@ void hand_pose(t3_object *fing[NFING], int h, float fist, float claw) {
   float open = 1.0f - fist, spread = open * (0.45f + 0.55f * claw);
   t3_quat q;
   for (int f = 0; f < 4; f++) {
-    float k1 = 0.18f + LAG[f] + 1.35f * fist + 0.25f * claw * open, k2 = 0.22f + LAG[f] * 1.5f + 1.5f * fist + 1.2f * claw * open;
+    /* The shorter little finger reaches the heel sooner. Independent
+     * end angles keep all four pads against the palm at full closure. */
+    static const float CLOSED[4] = { 1.96f, 2.f, 1.94f, 1.68f };
+    float k1 = 0.18f + LAG[f] + 1.35f * fist + 0.25f * claw * open;
+    float k2 = (0.22f + LAG[f] * 1.5f + 1.2f * claw) * open + CLOSED[f] * fist
+             + .8f*fist*open*(1-claw);
     float r1[3] = { -FAN[f] * spread + 0.04f * fist, 0, sgn * k1 }, r2[3] = { 0, 0, sgn * k2 };
     if (fing[f * 2]) { quat_euler(r1, &q); fing[f * 2]->quaternion = q; }
     if (fing[f * 2 + 1]) { quat_euler(r2, &q); fing[f * 2 + 1]->quaternion = q; }
   }
-  /* the thumb: in a fist it swings down across the front of the curled fingers (mostly about the side axis), open it
-   * stands away from the palm */
-  float rt[3] = { 1.0f * fist - 0.15f * open, sgn * (0.15f * fist - 0.25f * open), sgn * (0.1f + 0.35f * fist + 0.2f * claw * open) };
-  float rt2[3] = { 0.3f * fist, 0, sgn * (0.15f + 0.5f * fist + 0.4f * claw * open) };
+  /* Oppose from the base first. The distal joint wraps over the
+   * index only after the fingers have cleared its path. */
+  float cube = fist*fist*fist, fold = cube*cube;
+  /* Rest the thumb beside the fingers. A grab needs the wider span. */
+  float rest = open*open*(1-claw);
+  float rt[3] = { -.15f+.05f*fist+.22f*fold+.25f*rest, sgn*(.17f*fist+.23f*fold-.25f*open+.25f*rest),
+                  sgn*(.1f+.54f*fist+.31f*fold+.2f*claw*open) };
+  float rt2[3] = { 1.04f*fold+.48f*rest, -sgn*.28f*fold, sgn*(.15f-.70f*fold+.4f*claw*open) };
   if (fing[8]) { quat_euler(rt, &q); fing[8]->quaternion = q; }
   if (fing[9]) { quat_euler(rt2, &q); fing[9]->quaternion = q; }
 }

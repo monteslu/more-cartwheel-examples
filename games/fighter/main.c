@@ -82,7 +82,7 @@ static struct {
   int no_slowmo; /* FIGHTER_NO_SLOWMO (test builds): the knockout at full speed, as before (the slow-motion gate's control) */
   float d_cam[3], d_spring;
 #ifdef FIGHTER_SCRIPTED
-  float d_pair[32], d_gaze[12], d_soles[4];
+  float d_pair[32], d_gaze[12], d_soles[4], d_grip[26];
   int32_t d_move[2];
 #endif
 } G;
@@ -1452,6 +1452,7 @@ static void render(void *u, double alpha) {
   for (int i=0; i<2; i++) if (G.mdl[i]) model_gaze(G.mdl[i],G.d_gaze+6*i);
   if (G.mdl[0]) {
     model_soles(G.mdl[0],G.d_soles);
+    model_digits(G.mdl[0],G.d_grip);
     const ft_fighter *actor = &G.sim.f[0];
     G.d_move[0] = actor->state == S_ATTACK ? actor->mv : -1;
     G.d_move[1] = actor->t;
@@ -1706,6 +1707,7 @@ static void init_rest(void) {
   cw_debug_i32("seat.wait", &G.wait_t); cw_debug_field("seat.cpu", G.cpu_seat, CW_DBG_I32, 2); /* the select screen's wait for a seat, the seats the computer plays */
 #ifdef FIGHTER_SCRIPTED
   cw_debug_field("fighter.move", G.d_move, CW_DBG_I32, 2);
+  cw_debug_f32_array("fighter.grip", G.d_grip, 26);
   cw_debug_f32_array("fighter.gaze", G.d_gaze, 12);
   cw_debug_f32_array("fighter.pair", G.d_pair, 32);
   cw_debug_f32_array("fighter.pose", G.d_pair, 12);

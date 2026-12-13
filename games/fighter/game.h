@@ -56,6 +56,7 @@ void model_set_visible(fighter_model *m, bool v);
 void model_set_showcase(fighter_model *m, float turn);
 #ifdef FIGHTER_SCRIPTED
 void model_soles(const fighter_model *m, float out[4]);
+void model_digits(const fighter_model *m, float out[26]);
 void model_gaze(const fighter_model *m, float out[6]);
 #endif
 void model_look_at(fighter_model *m, t3_vec3 p); /* where the eyes look (world) */
