@@ -783,7 +783,7 @@ function build(sp) {
     const depths = [.034,.078,.092,.102,.092,.085,.096,.109,.115,.098];
     for (let i=0; i<10; ++i) {
       PROF[i][1] = widths[i] * (compact ? .973 : broad ? 1.04 : 1);
-      PROF[i][2] = depths[i] * (compact ? lerp(.94, 1.06, ss(2,5,i)) : 1);
+      PROF[i][2] = depths[i] * (compact ? lerp(.98, 1.097, ss(2,5,i)) : 1);
       PROF[i][4] = 2.16;
     }
     PROF[10] = [ySh-.02, sw*.92/wkTop, .086,-.002,2.13];
@@ -925,24 +925,43 @@ function build(sp) {
         // the armhole and returns over the shoulder. Binding follows
         // the same arc as the main cloth, including the scoop neck.
         const binding = sp.name === 'dolly' ? 'pants' : 'band';
-        const scoopStart = front=>front ? shirtTop+.031 : ySh-.032;
+        const athletic = sp.name === 'mika';
+        const scoopStart = front=>front ? shirtTop+(athletic ? .049 : .031) : ySh-.032;
         const panel = (y, side, front, trim) => {
           const u = ss(shirtTop, ySh+.056, y);
           const outer = (.37 + .13*u)*ss(shirtTop-.016, ySh-.042, y);
           const edge = trim ? .002 : 0;
           const r = ringAt(y, 1.05, 1.06, .012+edge, torsoMod(y));
           const hw = sp.name === 'mika' ? .083 : .094;
-          const width = hw * Math.sqrt(ss(scoopStart(front),ySh+.04,y));
+          // A quarter ellipse leaves a horizontal tangent at centre front.
+          const t = Math.max(0,Math.min(1,(y-scoopStart(front))/(ySh+.04-scoopStart(front))));
+          const width = hw * Math.sqrt(athletic ? t*(2-t) : ss(scoopStart(front),ySh+.04,y));
           const inner = Math.acos(Math.min(.79,(width/r.ru)**(r.e*.5)));
           r.rv += .008*u;
           const a = side > 0 ? 0 : PI, d = side*(front ? 1 : -1);
-          const arc = [a+d*(trim ? inner-.070 : outer), a+d*inner].sort((a,b)=>a-b);
+          const band = athletic ? Math.min(.098,.21*(inner-outer)) : .070;
+          const arc = [a+d*(trim ? inner-band : outer), a+d*inner].sort((a,b)=>a-b);
           // Wrap both halves onto one shoulder seam. Use the same position
           // and skin weights at the ridge so it stays closed in a raised guard.
           const turn = ss(ySh-.024,ySh+.071,y);
           return {...r, arc, shape(p,theta) {
             const f = (inner-(theta-a)*d)/(inner-outer);
-            const x = lerp(hw+.005,sw*.83,f);
+            const x = lerp(hw+.005,sw*(athletic ? .92 : .83),f);
+            if (athletic && trim) {
+              // Drop the binding below the bottom of the scoop, keeping
+              // its two ends joined on the centreline.
+              const edgeT = (inner-(theta-a)*d)/band;
+              const drop = edgeT*(1-ss(0,.58,t));
+              if (drop > 0) {
+                const h = y-.013*drop, angle = theta+d*band*drop;
+                const under = ringAt(h,1.05,1.06,.012+edge,torsoMod(h));
+                const size = under.mod(angle);
+                const power = x=>Math.sign(x)*Math.abs(x)**(2/under.e);
+                p[0] = under.ru*size*power(Math.cos(angle));
+                p[1] = h;
+                p[2] = under.c[2]+(under.rv+.008*ss(shirtTop,ySh+.056,h))*size*power(Math.sin(angle));
+              }
+            }
             p[0] = lerp(p[0],side*x,turn);
             p[1] += turn*(.008-.032*f+edge);
             p[2] = lerp(p[2],-.015+(front ? 1 : -1)*(.071+ySh-y)*2.05,turn);
@@ -966,7 +985,14 @@ function build(sp) {
         for (const side of [-1,1]) for (const front of [true,false]) {
           for (const trim of [false,true]) {
             const start = trim ? scoopStart(front) : shirtTop-.024;
-            const rr = ys(start,ySh+.071,.009).map(y=>panel(y,side,front,trim));
+            const levels = ys(start,ySh+.071,.009);
+            if (athletic) {
+              const bottom = scoopStart(front);
+              levels.push(bottom+.001,bottom+.004);
+              if (!trim) levels.push(bottom);
+              levels.sort((a,b)=>a-b);
+            }
+            const rr = levels.map(y=>panel(y,side,front,trim));
             m.loft(trim ? binding : shirtMat,rr,{
               n:trim ? 5 : 19,arc:rr[0].arc,weights:(k,p,a)=>torsoW(p,a),uvFn:trim ? null : topUV
             });
@@ -2412,7 +2438,7 @@ export const SPECS = [
     scale: 1.13, width: 1.5, chest: 1.2, sw: 0.255, hw: 0.125, arm: 1.32, armLen:1.05, leg: 1.115, head: 1.03, hand: 1.2, jaw: 1.05, neck: 1.05, hair: 'bun', headband: true, boots: true, gloves: true, tiedSleeves: true,
     top: 'tank', shirtFab: 'cloth', bottom: 'cargo', pantsFab: 'cloth', temper: 'anger',
     colors: { skin: 0x8c5c3c, shirt: 0xb6b1a2, pants: 0x3f5a4c, shoes: 0x2a1c12, hair: 0x8f897e, accent: 0xc8601e, band: 0xc8601e, glove: 0x7a5a30, belt: 0x1a1510 } },
-  { name: 'mika', hero: true, fig: { waist: .88, hip: 1.025, bust: .76 }, neckShort: .026, neck: .86, hairlineH: .53, shoulders: 2.055, heads: 7.48, skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: 1.08, jaw:.98, cheek:.978 }, adam: false, face: { eyeR: .158, lidUp: .185, lidLow: -.297, browTilt: -.021, noseLen: 0.85, noseW: 0.82, noseProj: 0.85, tipUp: 1, lipU: .93, lipL: .94, mw: 0.23, cheek: .87, hollow:.15, ear:.85, jawAng: 0.6, chin: 0.8, chinW: 0.8, brow: 0.78, browThick: .048, browArch: .034, tilt: 0.08, socket: 0.9, naso: 0.4 }, paint: { freckles: 1, liner: .54, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: .16, iris: [0.25, 0.42, 0.22], hairline: true },
+  { name: 'mika', hero: true, fig: { waist: .939, hip: 1.04, bust: .76 }, neckShort: .026, neck: .86, hairlineH: .53, shoulders: 2.055, heads: 7.48, skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: 1.08, jaw:.98, cheek:.978 }, adam: false, face: { eyeR: .158, lidUp: .185, lidLow: -.297, browTilt: -.021, noseLen: 0.85, noseW: 0.82, noseProj: 0.85, tipUp: 1, lipU: .93, lipL: .94, mw: 0.23, cheek: .87, hollow:.15, ear:.85, jawAng: 0.6, chin: 0.8, chinW: 0.8, brow: 0.78, browThick: .048, browArch: .034, tilt: 0.08, socket: 0.9, naso: 0.4 }, paint: { freckles: 1, liner: .54, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: .16, iris: [0.25, 0.42, 0.22], hairline: true },
     scale: 0.97, width: .98, chest: .99, sw: 0.185, hw: .093, armLen:1.055, arm: 1.17, leg: 1.227, head: 1.14, hand: 1.10, jaw: 0.75, nose: 0.8, hair: 'ponytail', hairRoot: [0, 0.203, -0.1], hairB: [0, -0.13, -0.06], headband: true, wristband: true,
     top: 'tank', bottom: 'tight', pantsFab: 'cloth', lip: 0x9d3741,
     colors: { skin: 0xeab089, shirt: 0xf5a925, pants: 0x262836, shoes: 0xe8e8e8, hair: 0x8a2d1a, accent: 0xd03040, band: 0xd03040 } },
