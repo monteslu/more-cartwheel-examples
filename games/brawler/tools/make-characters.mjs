@@ -356,6 +356,7 @@ for (const [name,ticks] of [['dashkick',34],['stomp',30]])
 const FLY = G({ Hips: { p: [0, 0, 0], r: [-0.2, 0, 0] }, Spine: { r: [-0.35, 0, 0] }, Chest: { r: [-0.2, 0, 0] }, Head: { r: [0.3, 0, 0] },
   UpperLegR: { r: [-1.6, 0, -0.1] }, LowerLegR: { r: [0.05, 0, 0] }, FootR: { r: [0.5, 0, 0] }, UpperLegL: { r: [-0.3, 0, 0.1] }, LowerLegL: { r: [1.9, 0, 0] },
   UpperArmL: { r: [-0.6, 0, 1.0] }, UpperArmR: { r: [0.3, 0, -1.0] }, LowerArmL: { r: [-0.8, 0, 0] }, LowerArmR: { r: [-0.8, 0, 0] } });
+clip('land', 19/60, false, () => GUARD, ['rook','mika','jet','dolly']);
 clip('jumpkick', 0.8, false, keyed([
   [0, G({ Hips: { p: [0, -0.18, 0] }, UpperLegL: { r: [-0.7, 0, 0.1] }, LowerLegL: { r: [1.2, 0, 0] }, UpperLegR: { r: [-0.7, 0, -0.1] }, LowerLegR: { r: [1.2, 0, 0] } })],
   [0.1, G({ UpperLegL: { r: [-1.2, 0, 0.1] }, LowerLegL: { r: [2.0, 0, 0] }, UpperLegR: { r: [-1.3, 0, -0.1] }, LowerLegR: { r: [2.0, 0, 0] }, Spine: { r: [0.3, 0, 0] } }), 'out'],
@@ -1998,6 +1999,41 @@ function kickPose(sp, p, name, f) {
   p.LowerArmR = {r:[-2.25+1.54*pivot,0,0]};
 }
 
+// Street jumps last 47 ticks. The kick can begin anywhere on that arc,
+// so keep the strike extended until the game starts the landing clip.
+function aerialPose(sp, p, name, f) {
+  const [drop,lead,trail,reach,lean,turn] = styles[sp.name];
+  const agile = sp.name === 'mika' || sp.name === 'jet';
+  const kick = name === 'jumpkick', landing = name === 'land';
+  const spring = ss(0,8,f), tuck = ss(4,22,f)*ss(45,28,f);
+  const drive = kick ? ss(0,3,f) : 0;
+  const follow = kick ? ss(3,32,f) : 0;
+  const sink = landing ? ss(4,8,f)*ss(19,8,f) : 0;
+  const brace = landing ? ss(0,4,f) : 0;
+  const air = landing ? 1-brace : kick ? 1 : spring;
+  const fold = kick ? 1 : landing ? air*.42 : tuck;
+  const leanIn = lean + (agile ? .49 : .57)*sink + .11*fold - (agile ? .99 : .85)*drive + .17*follow;
+  const yaw = -.12*turn + .32*drive - .18*fold;
+  const dropY = landing ? drop + (agile ? .175 : .215)*sink : drop*(1-air)+.045*fold;
+  p.Hips = {p:[.023*fold,-dropY,.056*sink+.095*drive],r:[0,yaw,-.072*fold]};
+  const zL = lerp(lead,.38,fold) - .71*drive + .18*follow;
+  const zR = lerp(-trail,-.29,air) + .14*fold + 1.17*drive;
+  const rise = landing ? .08*air : .055*air;
+  legTo(sp,p,'L',1,zL,rise+.44*fold-.13*drive+.09*follow,.32*air,.061,.09+.16*air);
+  legTo(sp,p,'R',-1,zR,rise+.24*fold+.53*drive-.135*follow,.48*air-1.68*drive,.061,-.39*(1-air),true);
+  // The front arm leads takeoff, then guards the face as the rear arm
+  // swings back. Allow the ribs to follow the hips down after impact.
+  const lag = landing ? ss(4,10,f)*ss(19,10,f) : 0;
+  p.Spine = {r:[.66*leanIn,-turn*.46-.40*yaw,.075*fold]};
+  p.Chest = {r:[.34*leanIn+.095*lag,-turn*.41-.62*yaw,.045*fold]};
+  p.Neck = {r:[.18,.42*turn,0]};
+  p.Head = {r:[-.86*leanIn-.1+.14*fold,.52*turn,-.09*fold]};
+  p.UpperArmL = {r:[-.588-reach-.58*air+.61*drive+.14*lag,-.095,.28+.28*fold+.22*lag]};
+  p.LowerArmL = {r:[-2.27+1.4*reach+1.16*air-.49*fold,0,.21]};
+  p.UpperArmR = {r:[-.57+.76*air+.51*drive-.38*follow+.94*lag,.095,-.28-.44*fold-.37*lag]};
+  p.LowerArmR = {r:[-2.32+1.44*air+1.03*lag,0,-.21]};
+}
+
 function fighterPose(sp, clip, t, pose) {
   if (!sp.hero) return pose;
   // Wrap the thumb across the index and middle fingers in a closed
@@ -2049,6 +2085,7 @@ function fighterPose(sp, clip, t, pose) {
       }
     }
   }
+  if (name === 'jump' || name === 'jumpkick' || name === 'land') aerialPose(sp,p,name,t*60);
   if (name === 'kick' || name === 'dashkick' || name === 'stomp') kickPose(sp,p,name,t*60);
   if (name === 'punch1' || name === 'punch2') {
     // The shoulder leads the wrist. Protect the opposite cheek through
@@ -2118,7 +2155,7 @@ function emit(sp) {
   glb.sceneNodes.push(...meshNodes, jointNodes[0]);
   for (const c of CLIPS) {
     if (c.only && !c.only.includes(sp.name)) continue;
-    const samples = sp.hero && (c.name.startsWith('punch') || ['kick','dashkick','stomp'].includes(c.name)) ? 60 : 30;
+    const samples = sp.hero && (c.name.startsWith('punch') || ['kick','dashkick','stomp','land','jumpkick'].includes(c.name)) ? 60 : 30;
     // Fifty intervals put exact keys on both heel contacts and both toe-offs.
     const n = sp.hero && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
     const times = Array.from({ length: n }, (_, i) => (i / (n - 1)) * c.len);

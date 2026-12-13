@@ -63,7 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, walk: .44, run: .36 };
+const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, walk: .44, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -117,6 +117,12 @@ for (const name of names.length ? names : ALL) {
           // Check strike height through the active frames from sim.c.
           // Only the support leg plants, and a dash has a flight phase.
           const tick = t*60;
+          // Both soles settle on frame four and hold through compression.
+          if (an.name === 'land' && tick < 4) continue;
+          if (an.name === 'jumpkick') {
+            if (tick >= 4 && k && (sole < .60 || m[14] < .74)) badStrikes.add(an.name);
+            continue;
+          }
           if (an.name === 'stomp' || an.name === 'kick' || an.name === 'dashkick') {
             const dash = an.name === 'dashkick', stomp = an.name === 'stomp';
             if (k) {

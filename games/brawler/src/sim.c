@@ -1133,6 +1133,7 @@ static void player_start_attack_ground(ent *e, const inputs *in) {
 }
 
 static void player_update(int pi, const inputs *in) {
+  static const char land[] = "land";
   ent *e = &W.p[pi];
   if (!e->used) return;
   apply_invuln(e);
@@ -1184,7 +1185,10 @@ static void player_update(int pi, const inputs *in) {
     if (mx < -0.2f) e->face = -1;
     bool mv = mx * mx + mz * mz > 0.04f;
     e->st = mv ? S_WALK : S_IDLE;
-    char_play(e, mv ? (spd > 3.5f || e->dash ? "run" : "walk") : idle_clip(e), 0.12f);
+    /* Only an idle player finishes absorbing the landing. Any input can
+     * interrupt it on the first grounded tick. */
+    if (mv || e->clipname != land || cw_anim_player_position(e->anim) >= 16.0f / TPS)
+      char_play(e, mv ? (spd > 3.5f || e->dash ? "run" : "walk") : idle_clip(e), 0.12f);
     if (!mv) {
       e->stride_yaw *= 0.68f;
       if (fabsf(e->stride_yaw) < 0.001f) e->stride_yaw = 0;
@@ -1223,13 +1227,26 @@ static void player_update(int pi, const inputs *in) {
   case S_JUMP: {
     e->t++;
     e->x += e->vx / TPS, e->y += e->vy / TPS;
-    e->vy -= 18.0f / TPS;
+    const float fall = 18.0f / TPS;
+    e->vy -= fall;
     e->x += in->mx * 0.8f / TPS * 1.0f;
     if (e->atk == A_JKICK) {
       do_hits(e);
     } else if ((in->atk || in->kick) && e->y > 0.4f) {
       e->atk = A_JKICK, e->hitmask = 0;
       char_restart(e, "jumpkick", 0.04f);
+    }
+    /* The landing clip plants both feet on its fourth tick. Match the
+     * discrete fall, even after a late kick or a drop from above. */
+    if (e->vy < 0 && e->clipname != land && e->anim.id && e != g_pose_e &&
+        (e->def <= D_JET || e->def == D_DOLLY)) {
+      float y = e->y, vy = e->vy;
+      int left = 0;
+      while (left < 4 && y > 0) { y += vy / TPS; vy -= fall; left++; }
+      if (y <= 0 && (!left || e->atk != A_JKICK || cw_anim_player_position(e->anim) >= 3.0f / TPS)) {
+        char_play(e, land, (float)left / TPS);
+        if (left < 4) cw_anim_player_seek(e->anim, (float)(4 - left) / TPS, false);
+      }
     }
     if (e->y <= 0 && e->vy < 0) {
       e->y = 0;
