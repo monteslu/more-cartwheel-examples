@@ -1,4 +1,4 @@
-// Generates the four fighters as skinned glb files (one bone layout, per-fighter proportions and outfits) into
+// Generates the five fighters as skinned glb files (one bone layout, per-fighter proportions and outfits) into
 // assets/models/. Run after make-textures.mjs:
 //   node tools/make-characters.mjs [name ...]
 // Facing is +Z in the model, +X is the fighter's left. The game poses every bone itself from the simulation (chars.c),
@@ -126,7 +126,7 @@ function build(sp) {
     // the belly moves with its spring bone
     if (belly > 0) { const kb = 0.85 * gauss(y - (yS - 0.02), 0.12) * Math.pow(Math.max(0, Math.sin(a)), 2); w = w.map(([b, x]) => [b, x * (1 - kb)]); w.push([BI.Belly, kb]); }
     // shoulders follow the arm a little; the seat follows the thighs a little
-    const ka = 0.55 * ss(sw - 0.08, sw + 0.02, ax) * ss(ySh - 0.12, ySh - 0.02, y) * (1 - ss(ySh + 0.05, ySh + 0.1, y) * 0.5);
+    const ka = (sp.lod ? .55 : .29) * ss(sw - 0.08, sw + 0.02, ax) * ss(ySh - 0.12, ySh - 0.02, y) * (1 - ss(ySh + 0.05, ySh + 0.1, y) * 0.5);
     if (ka > 0) { w = w.map(([b, x]) => [b, x * (1 - ka)]); w.push([BI['UpperArm' + sd], ka]); }
     const kl = 0.45 * ss(yHip + 0.05, yHip - 0.08, y) * ss(0.02, 0.1, ax);
     if (kl > 0) { w = w.map(([b, x]) => [b, x * (1 - kl)]); w.push([BI['UpperLeg' + sd], kl]); }
@@ -137,7 +137,8 @@ function build(sp) {
     // Give the deltoid to the upper arm, with a small chest influence
     // only on its inner surface. Keep the point of the elbow on the ulna.
     const inside = ss(sw+.025,sw-.065,Math.abs(P[0]));
-    const socket = ss(ySh-.09,ySh+.06,y) * inside;
+    const socket = sp.lod ? ss(ySh-.09,ySh+.06,y)*inside :
+      ss(ySh-.102,ySh+.044,y) * (.39+.61*inside);
     const pivot = yEl + .028 * ss(0,-.048,P[2]);
     const a = contour ? 1-.66*socket : ss(ySh+.07,ySh-.05,y);
     const b = contour ? ss(pivot + .045, pivot - .045, y) : ss(yEl+.04,yEl-.04,y), c = ss(yWr + 0.03, yWr - 0.02, y);
@@ -169,7 +170,7 @@ function build(sp) {
   // flat shoulder line with the neck standing on it as a post
   const contour = {
     // rib width, chest depth, waist width, waist depth
-    bolt: [1.05, 1.09, .92, .94], grit: [1.09, 1.14, .99, 1.03],
+    bolt: [1.05, 1.09, .92, .94], grit: [1.045, 1.075, 1.063, 1.085],
     vex: [.98, 1.01, .87, .89], mara: [1.01, 1.02, .85, .91],
     tempo: [1.055, 1.045, .91, .91]
   }[sp.name] ?? (sp.lod ? [1.01,1,sp.bust ? .87 : .96,.96] : null);
@@ -184,6 +185,15 @@ function build(sp) {
   if (contour) {
     PROF[13][1] = .055 * (sp.neck ?? 1) / sws;
     PROF[13][2] = .051 * (sp.neck ?? 1) / bd;
+  }
+  if (sp.harness) {
+    // Stop the chest inside the shoulder socket. The upper arm forms
+    // the outside silhouette even when the guard pulls both arms up.
+    PROF[10][1] = .164;
+    PROF[11][1] = .139;
+    PROF[11][2] = .09;
+    PROF[12][1] = .097;
+    for (let i=8;i<=12;i++) PROF[i][4] = 2.25;
   }
   const prof = (y) => { // interpolate the profile at y
     let i = 0; while (i < PROF.length - 2 && PROF[i + 1][0] < y) i++;
@@ -241,21 +251,34 @@ function build(sp) {
   const shirtFolds = [[hemY + 0.06, 0.018, 0.012, FRONT, 1.2], [hemY + 0.12, 0.014, 0.012, FRONT + 0.6, 0.6], [hemY + 0.1, 0.012, 0.012, FRONT - 0.7, 0.6], [yC - 0.02, 0.01, 0.015, null]];
   const nr = 0.064 * (0.85 + 0.15 * W) * (sp.neck ?? 1);
   // up into the head, kept inside the jaw and the back of the skull (a thick neck must not swallow the face)
-  const LH = faceLayout(world.Head, sp), yNT = LH.yE - 0.075 * LH.HS * LH.Fl;
-  const neckR = (y) => { const S = headSection(LH, y), k = ss(LH.yE - 0.124 * LH.HS, LH.yE - 0.083 * LH.HS, y); return [Math.min(nr * (1 + (contour ? 0.08 : 0.25) * ss(yN + 0.03, yN - 0.02, y)), lerp(1, 0.9 * S.w / nr, k) * nr), Math.min(nr * 0.95, lerp(nr * 0.95, 0.72 * S.d, k)), lerp(-0.008, S.cz - 0.2 * S.d, k)]; };
+  const LH = faceLayout(world.Head, sp), yNT = LH.yE - (sp.lod ? .075 : .04) * LH.HS * LH.Fl;
+  const neckR = (y) => {
+    if (!sp.lod) {
+      // The lower skull narrows to the chin in front of the throat.
+      // Carry the nape behind the jaw all the way into the cranium.
+      const t = ss(yN-.014,yHd+.019,y), inset = ss(yHd+.016,yNT,y);
+      const r = nr * lerp(1.05,.84,t) * (1-.27*inset);
+      return [r,r*(.93+.09*t),lerp(-.017,-.004,t)];
+    }
+    const S = headSection(LH,y), k = ss(LH.yE-.124*LH.HS,LH.yE-.083*LH.HS,y);
+    return [Math.min(nr*(1+.08*ss(yN+.03,yN-.02,y)),lerp(1,.9*S.w/nr,k)*nr),
+      Math.min(nr*.95,lerp(nr*.95,.72*S.d,k)),lerp(-.008,S.cz-.2*S.d,k)];
+  };
   // On a bare chest the trapezius and neck share a continuous skin.
   // Intersecting cylinders left a dark collar when the head turned.
   const bareNeck = (sp.harness || sp.headband) && top === 'none';
+  const throat = (y) => {
+    const base = ringAt(yN-.017,1,1,0,torsoMod(yN-.017));
+    const t = 1 - (1 - Math.min(1,(y-base.c[1])/.081))**2;
+    const [width, depth, z] = neckR(y);
+    return { c:[0, y, lerp(base.c[2], z, t)], U:X, V:Z,
+      ru:lerp(base.ru, width, t), rv:lerp(base.rv, depth, t), e:lerp(base.e, 2.2, t),
+      mod:a => lerp(base.mod(a), 1 + .042 * gauss(wrapA(a-FRONT),.32) +
+        .074 * gauss(Math.abs(wrapA(a-FRONT))-.37-1.02*ss(yN,yNT,y),.23), t) };
+  };
   if (bareNeck) {
     const rings = ys(waist - .01, yN-.017, .009).map(y => ringAt(y, 1, 1, 0, torsoMod(y)));
-    const base = rings.at(-1);
-    for (const y of ys(base.c[1], yNT, .006).slice(1)) {
-      const t = 1 - (1 - Math.min(1,(y-base.c[1])/.068))**2;
-      const [width, depth, z] = neckR(y);
-      rings.push({ c:[0, y, lerp(base.c[2], z, t)], U:X, V:Z,
-        ru:lerp(base.ru, width, t), rv:lerp(base.rv, depth, t), e:lerp(base.e, 2.2, t),
-        mod:a => lerp(base.mod(a), 1 + .065 * gauss(wrapA(a-FRONT),.32) + .052 * gauss(Math.abs(wrapA(a-FRONT))-.67-t*.36,.17), t) });
-    }
+    rings.push(...ys(yN-.017,yNT,.006).slice(1).map(throat));
     m.loft('skin', rings, {n:32, weights:(k,p,a) => p[1] < yN+.04 ? torsoW(p,a) : headW(p), tile:.5});
   } else if (top === 'none') m.loft('skin', ys(waist - 0.01, yN + 0.035, contour ? .013 : .025).map((y) => ringAt(y, 1, 1, 0, torsoMod(y))), { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
   else {
@@ -321,15 +344,19 @@ function build(sp) {
     // the shoulder turns over. Trace the outside of the trapezius at each
     // vertex. The front and back meet on top with identical skin weights.
     const yc = lerp(ySh, waist, .5);
+    const fit = (y, offset) => {
+      const r = y < yN-.017 ? ringAt(y,1,1,0,torsoMod(y)) : throat(y);
+      return {...r,ru:r.ru+offset,rv:r.rv+offset};
+    };
     for (const sd of [-1, 1]) {
       const height = ySh + .006;
-      const offset = sd === 1 ? .015 : .011;
+      const offset = sd === 1 ? .013 : .009;
       for (const side of [FRONT, BACK]) {
         const rr = ys(waist, height, .009).map(y => {
           const u = (y - yc) / (ySh - yc);
-          const a = side - Math.sign(side) * sd * u * .445;
-          const w = .115 + .048 * Math.abs(u);
-          return { ...ringAt(y, 1, 1, offset, torsoMod(y)), arc: [a-w, a+w] };
+          const a = side - Math.sign(side) * sd * u * .524;
+          const w = .115 + .021 * Math.abs(u);
+          return { ...fit(y,offset), arc: [a-w, a+w] };
         });
         const last = rr.at(-1);
         const section = (r, a) => r.ru * Math.abs(Math.cos(a)) ** (2 / r.e) * r.mod(a);
@@ -342,12 +369,12 @@ function build(sp) {
             let lo = height, hi = yN + .035;
             for (let j = 0; j < 12; j++) {
               const y = (lo + hi) / 2;
-              if (section(ringAt(y, 1, 1, offset, torsoMod(y)), a) > x) lo = y;
+              if (section(fit(y,offset), a) > x) lo = y;
               else hi = y;
             }
-            const r = ringAt(lo, 1, 1, offset, torsoMod(lo));
+            const r = fit(lo,offset);
             const z = r.c[2] + Math.sign(side) * r.rv * Math.abs(Math.sin(a)) ** (2 / r.e) * r.mod(a);
-            return [sd*x, lo + .009*t, z];
+            return [sd*x, lo + .003*t, z];
           };
           rr.push({ ...last, arc, surface, c: [0, height + .10*t, 0] });
         }
@@ -377,9 +404,19 @@ function build(sp) {
     if (kind === 'gi') { // a wrapped jacket: closed at the belt, opening into a V up to the neck, skirt over the hips, a thick lapel band along the opening
       const gf = [...of, [waist + 0.03, 0.03, 0.012, null], [waist - 0.03, 0.025, 0.014, null], [yC + 0.02, 0.02, 0.02, FRONT + 1.4, 0.4], [yC + 0.02, 0.02, 0.02, FRONT - 1.4, 0.4]];
       // the gi hangs from the shoulders and sits close under the belt: a hand's width of ease, not a padded shell
-      const openAt = (y) => lerp(0.05, open, ss(waist, yC + 0.1, y)) + 0.1 * ss(yC + 0.05, yN, y);
+      const openAt = (y) => sp.lod ? lerp(0.05, open, ss(waist, yC + 0.1, y)) + 0.1 * ss(yC + 0.05, yN, y) :
+        lerp(.025,open,ss(yC-.12,ySh,y)) + .19*ss(ySh,yN,y);
       const rr = ys(y0, ySh + 0.04).map((y) => { const yy = Math.max(y, PROF[1][0] + 0.02), skirt = ss(waist - 0.02, y0, y); const r = ringAt(yy, 1.05 + 0.06 * skirt, 1.07 + 0.06 * skirt, 0.016 + 0.008 * ss(yC, y0, y), torsoMod(yy, 0, gf)); r.c = [0, y, r.c[2]]; shoulderSeam(r, y); r.arc = [FRONT + openAt(y), FRONT - openAt(y) + PI * 2]; if (y < waist) { const lr = 0.078 * LG * (0.8 + 0.2 * W) * 1.1 + 0.028; r.ru = Math.max(r.ru, (hw + lr) * (1 + 0.06 * skirt)); r.rv = Math.max(r.rv, lr * 1.15 + 0.01); } return r; });
       rr.push({ ...ringAt(yN + 0.005, 1.06, 1.06, 0.024), c: [0, yN + 0.005, prof(yN)[3] - 0.012], arc: [FRONT + openAt(yN) + 0.1, FRONT - openAt(yN) - 0.1 + PI * 2] });
+      if (!sp.lod) {
+        // Continue both lapels around the nape. Turn the outer edge
+        // inward to keep the white backing out of the opening.
+        for (const y of [yN+.019,yN+.028]) {
+          const r = ringAt(y,1.03,1.03,.016);
+          const cut = openAt(y)+.16;
+          rr.push({...r,arc:[FRONT+cut,FRONT+2*PI-cut]});
+        }
+      }
       m.loft('outer', rr, { n: 40, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
       for (const side of [1, -1]) { // the lapels: a strip on each edge of the opening, standing a little proud
         const lr = rr.map((r) => ({ ...r, ru: r.ru + 0.006, rv: r.rv + 0.006, arc: side > 0 ? [r.arc[0] - 0.02, r.arc[0] + 0.24] : [r.arc[1] - 0.24, r.arc[1] + 0.02] })).filter((r) => r.c[1] > waist - 0.03);
@@ -854,7 +891,8 @@ function build(sp) {
       + .12*G(y-ySh+.156,.052) - .12*G(y-yEl,.035)
       + .087*G(y-yEl+.078,.055) - .083*G(y-yWr-.032,.052) : 0;
     if (!contour) return [armR * k * 1.05, armR * k];
-    const taper = 1-.17*ss(yEl+.04,yEl-.08,y);
+    const taper = (1-.17*ss(yEl+.04,yEl-.08,y)) *
+      (sp.lod ? 1 : 1-.104*ss(ySh-.031,ySh-.139,y)*ss(yEl-.085,yEl+.04,y));
     return [armR * (k+form) * 1.015 * taper, armR * (k+1.2*form) * taper];
   };
   const armMod = (y) => (a) => 1 + 0.1 * gauss(y - (ySh - 0.13), 0.05) * gauss(wrapA(a - FRONT), 0.6) + 0.06 * gauss(y - (ySh - 0.12), 0.06) * gauss(wrapA(a - BACK), 0.8);
@@ -866,11 +904,21 @@ function build(sp) {
              .087 * tuckFold(y-yEl-.029,side-.82,-.039) +
              .079 * tuckFold(y-yEl+.033,side-1.15,.036);
     };
-    const ringA = (y, k = 1, add = 0, fl = null) => { const [ru, rv] = armRad(y); return { c: [ax + sx * 0.008 * gauss(y - ySh, 0.05), y, 0.004], U: X, V: Z, ru: ru * k + add, rv: rv * k + add, e: 2.15, mod: fl ? (a) => armMod(y)(a) + folds(y, a, fl) + (contour && outerSleeve ? sleeveFolds(y,a) : 0) : armMod(y) }; };
+    const ringA = (y, k = 1, add = 0, fl = null) => {
+      // Roll the upper-arm rings toward the clavicle. Cloth follows
+      // the same dome and loses its padding as it enters the torso.
+      if (!sp.lod && y > ySh-.024) {
+        const t = (y-ySh+.024)/(.024+ARM_TOP);
+        const w = Math.sqrt(Math.max(.002,1-t*t));
+        const [ru,rv] = armRad(ySh-.024);
+        return {c:[ax+sx*(.006-.068*t*t),y,.004-.008*t],U:X,V:Z,
+          ru:(ru*k+add)*w,rv:(rv*k+add)*w,e:2.1,mod:armMod(y)};
+      }
+      const [ru, rv] = armRad(y); return { c: [ax + sx * 0.008 * gauss(y - ySh, 0.05), y, 0.004], U: X, V: Z, ru: ru * k + add, rv: rv * k + add, e: 2.15, mod: fl ? (a) => armMod(y)(a) + folds(y, a, fl) + (contour && outerSleeve ? sleeveFolds(y,a) : 0) : armMod(y) }; };
     const yTop = ySh + ARM_TOP, yWristEnd = yWr - 0.005;
     const sleeveEnd = sleeve === 'cut' ? ySh - .097 : sleeve === 'three' ? yEl - 0.09 : outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
     const sFolds = [[yEl + 0.04, 0.05, 0.012, BACK, 0.9], [yEl - 0.0, 0.045, 0.012, FRONT, 0.6], [yEl - 0.035, 0.04, 0.012, BACK, 0.9], [yEl + 0.08, 0.03, 0.014, null], [yWr + 0.06, 0.035, 0.012, null]];
-    const skinY = ys(yWristEnd, Math.min(yTop, sleeveEnd + 0.02), 0.02).reverse();
+    const skinY = ys(yWristEnd, Math.min(yTop, sleeveEnd + 0.02), sp.lod ? .02 : .012).reverse();
     if (skinY.length > 1) m.loft('skin', skinY.map((y) => ringA(y)), { n: 20, weights: (k, P) => armW(P), tile: 0.3 });
     if (sleeveEnd < yTop) {
       const mat = outerSleeve ? 'outer' : shirtMat, th = outerSleeve ? 0.013 : 0.01;
@@ -880,9 +928,9 @@ function build(sp) {
       m.loft(mat, rr, { n: 22, weights: (k, P) => armW(P), tile: 0.4 });
       if (outerSleeve && sleeve !== 'long') { /* the jacket hides the shirt sleeve */ }
     }
-    { // the deltoid: a rounded cap over the shoulder joint so the arm grows out of the torso instead of a flat ledge
+    if (sp.lod) { // Bridge the coarser shoulder rings on spectators.
       const dm = top === 'none' || top === 'tank' ? (outerSleeve ? 'outer' : 'skin') : outerSleeve ? 'outer' : shirtMat, th = dm === 'skin' ? 0 : dm === 'outer' ? 0.004 : 0.004;
-      m.ellipsoid(dm, [ax + sx * (sp.lod ? -.024 : .012), ySh - .002, .004], armR * (sp.lod ? 1.43 : dm === 'skin' ? 1.04 : 0.96) + th, 0.052 + th, armR * (dm === 'skin' ? 1.06 : 0.96) + th, { weights: (k, P) => { const t = ss(ySh + 0.07, ySh - 0.03, P[1]) * ss(sw - 0.06, sw + 0.03, Math.abs(P[0])); return [[BI.Chest, 1 - 0.7 * t], [BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 0.7 * t]]; }, steps: 7, n: 16, e: 2.2 });
+      m.ellipsoid(dm, [ax - sx*.024, ySh - .002, .004], armR * 1.43 + th, 0.052 + th, armR * (dm === 'skin' ? 1.06 : 0.96) + th, { weights: (k, P) => { const t = ss(ySh + 0.07, ySh - 0.03, P[1]) * ss(sw - 0.06, sw + 0.03, Math.abs(P[0])); return [[BI.Chest, 1 - 0.7 * t], [BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 0.7 * t]]; }, steps: 7, n: 16, e: 2.2 });
     }
     if (contour && !sp.lod) {
       // Cuffs share the same bone blend as the sleeve they are sewn to.
@@ -892,7 +940,7 @@ function build(sp) {
         m.loft(mat,rings,{n:20,weights:(k,p)=>armW(p),tile:.22});
       };
       if (sp.name === 'bolt') {
-        binding('belt', sleeveEnd+.041,.048,.017);
+        binding('belt', sleeveEnd+.041,.048,.015);
         binding('band', sleeveEnd+.032,.017,.023);
         binding('band', yWr+.108,.102,.011);
         for (let j=0;j<3;j++) binding('wrap',yWr+.097-.025*j,.009,.016);
@@ -1136,7 +1184,7 @@ function shading(cls, tint, sp) {
   // degenerate, and one bad value blooms over the whole face)
   if (cls === 'fur') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((c) => 0.02 + 0.15 * c), sheenRoughnessFactor: 0.6 }; ext.KHR_materials_specular = { specularFactor: 0.15 }; }
   if (cls === 'leather') ext.KHR_materials_clearcoat = { clearcoatFactor: 0.35, clearcoatRoughnessFactor: 0.38 };
-  if (cls === 'eye') { ext.KHR_materials_clearcoat = { clearcoatFactor: 0.7, clearcoatRoughnessFactor: 0.09 }; /* a mirror coat put the sun into one blinding point that bloomed over the face */ ext.KHR_materials_ior = { ior: 1.376 }; }
+  if (cls === 'eye') { ext.KHR_materials_clearcoat = { clearcoatFactor: sp.lod ? .7 : .31, clearcoatRoughnessFactor: sp.lod ? .09 : .19 }; /* a mirror coat put the sun into one blinding point that bloomed over the face */ ext.KHR_materials_ior = { ior: 1.376 }; }
   if (cls === 'enamel') ext.KHR_materials_specular = { specularFactor: 0.6 };
   if (cls === 'rubber') ext.KHR_materials_specular = { specularFactor: 0.3 };
   return { ext };
@@ -1202,7 +1250,7 @@ function emit(sp) {
 }
 
 
-// The four fighters. scale, bulk and shoulder are the numbers the hitboxes were tuned with (height, hip width, shoulder
+// The five fighters. scale, bulk and shoulder are the numbers the hitboxes were tuned with (height, hip width, shoulder
 // width); everything else is the look. Silhouette first: a gi with a headband and spiky hair, a broad, muscular grappler
 // in trunks and a harness, a lean runner in a cropped jacket with a mohawk, a long coat with a ponytail.
 export const SPECS = [
@@ -1235,14 +1283,14 @@ export const SPECS = [
 const C = { lod: 0.4, scale: 1.0, bulk: 1.0, shoulder: 1.0 };
 export const CROWD = [
   { ...C, name: 'crowd0', stubble: true, hair: 'beanie', hatFab: 'knit', top: 'hoodie', hood: true, bottom: 'jeans', width: 1.1, colors: { skin: 0xc0906a, shirt: 0x2a3a5a, pants: 0x34384a, shoes: 0x1c1c1c, hair: 0x1a1410, accent: 0x2a2a2a, hat: 0x8a2a1a, band: 0xd8d8d8 } },
-  { ...C, name: 'crowd1', scale: 0.96, shoulder: 0.92, bulk: 0.9, hair: 'ponytail', hairRoot: [0, 0.2, -0.1], hairB: [0, -0.13, -0.06], bust: 0.8, hips: 1.06, jaw: 0.75, top: 'tee', outer: true, outerKind: 'jacket', outerFab: 'denim', openFront: 0.4, bottom: 'tight', pantsFab: 'cloth', lip: 0xa04050, colors: { skin: 0xe8c0a0, shirt: 0xe8e0d0, pants: 0x1a1a22, shoes: 0xe0e0e0, hair: 0x3a2010, accent: 0x5070a0, outer: 0x5a7aa8 } },
+  { ...C, name: 'crowd1', arm: 0.87, scale: 0.96, shoulder: 0.92, bulk: 0.9, hair: 'ponytail', hairRoot: [0, 0.2, -0.1], hairB: [0, -0.13, -0.06], bust: 0.8, hips: 1.06, jaw: 0.75, top: 'tee', outer: true, outerKind: 'jacket', outerFab: 'denim', openFront: 0.4, bottom: 'tight', pantsFab: 'cloth', lip: 0xa04050, colors: { skin: 0xe8c0a0, shirt: 0xe8e0d0, pants: 0x1a1a22, shoes: 0xe0e0e0, hair: 0x3a2010, accent: 0x5070a0, outer: 0x5a7aa8 } },
   { ...C, name: 'crowd2', scale: 1.03, bulk: 1.1, shoulder: 1.08, arm: 0.9, hair: 'capback', top: 'tee', bottom: 'cargo', pantsFab: 'cloth', width: 1.2, colors: { skin: 0x8a5838, shirt: 0xd8b020, pants: 0x55583a, shoes: 0x202020, hair: 0x101010, accent: 0x202020, hat: 0x1a1a1a } },
-  { ...C, name: 'crowd3', hair: 'crop', top: 'longsleeve', outer: true, outerKind: 'jacket', outerFab: 'leather', openFront: 0.35, bottom: 'jeans', beard: true, colors: { skin: 0xd8a882, shirt: 0x2a2a2a, pants: 0x2c4a80, shoes: 0x3b2618, hair: 0x5a3a20, accent: 0x202020, outer: 0x3a2418 } },
+  { ...C, name: 'crowd3', arm: 0.92, hair: 'crop', top: 'longsleeve', outer: true, outerKind: 'jacket', outerFab: 'leather', openFront: 0.35, bottom: 'jeans', beard: true, colors: { skin: 0xd8a882, shirt: 0x2a2a2a, pants: 0x2c4a80, shoes: 0x3b2618, hair: 0x5a3a20, accent: 0x202020, outer: 0x3a2418 } },
   { ...C, name: 'crowd4', scale: 0.95, shoulder: 0.9, bulk: 0.92, hair: 'long', hairRoot: [0, 0.08, -0.12], hairB: [0, -0.16, -0.02], bust: 0.9, hips: 1.08, jaw: 0.72, top: 'tank', bottom: 'jeans', lip: 0x902838, colors: { skin: 0x9a6a48, shirt: 0xc02858, pants: 0x202838, shoes: 0x101010, hair: 0x101010, accent: 0xc02858 } },
   { ...C, name: 'crowd5', scale: 1.05, bulk: 1.15, shoulder: 1.1, hair: 'mohawk', mohawk: 0.9, top: 'none', outer: true, outerKind: 'vest', outerFab: 'leather', openFront: 0.55, bottom: 'tight', pantsFab: 'cloth', boots: true, colors: { skin: 0xe0b890, shirt: 0x2a2a30, pants: 0x3a2a4a, shoes: 0x101010, hair: 0xd03060, accent: 0xa0a0b0, outer: 0x18181c } },
-  { ...C, name: 'crowd6', hair: 'crop', top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.1, sleeves: 'three', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xd09a70, outer: 0xe8e4d8, pants: 0xe4dfd2, shoes: 0x2a1a14, hair: 0x1a1410, accent: 0x202020, belt: 0x2a5a2a } },
-  { ...C, name: 'crowd7', scale: 0.95, shoulder: 0.9, bulk: 0.9, hair: 'ponytail', hairRoot: [0, 0.2, -0.1], hairB: [0, -0.13, -0.06], bust: 0.7, hips: 1.05, jaw: 0.75, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.08, sleeves: 'three', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xf0c8a8, outer: 0xe8e4d8, pants: 0xe4dfd2, shoes: 0x2a1a14, hair: 0x101010, accent: 0x202020, belt: 0x8a5a20 } },
-  { ...C, name: 'crowd8', scale: 1.02, hair: 'none', beard: true, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.1, sleeves: 'long', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xb07a52, outer: 0x2a2a34, pants: 0x2a2a34, shoes: 0x1a1a14, hair: 0xd0d0d0, accent: 0x202020, belt: 0x101010 } },
+  { ...C, name: 'crowd6', arm: 0.93, hair: 'crop', top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.1, sleeves: 'three', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xd09a70, outer: 0xe8e4d8, pants: 0xe4dfd2, shoes: 0x2a1a14, hair: 0x1a1410, accent: 0x202020, belt: 0x2a5a2a } },
+  { ...C, name: 'crowd7', arm: 0.88, scale: 0.95, shoulder: 0.9, bulk: 0.9, hair: 'ponytail', hairRoot: [0, 0.2, -0.1], hairB: [0, -0.13, -0.06], bust: 0.7, hips: 1.05, jaw: 0.75, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.08, sleeves: 'three', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xf0c8a8, outer: 0xe8e4d8, pants: 0xe4dfd2, shoes: 0x2a1a14, hair: 0x101010, accent: 0x202020, belt: 0x8a5a20 } },
+  { ...C, name: 'crowd8', arm: 0.91, scale: 1.02, hair: 'none', beard: true, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.1, sleeves: 'long', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xb07a52, outer: 0x2a2a34, pants: 0x2a2a34, shoes: 0x1a1a14, hair: 0xd0d0d0, accent: 0x202020, belt: 0x101010 } },
 ];
 const only = process.argv.slice(2);
 for (const s of [...SPECS, ...CROWD]) if ((!only.length && !s.lod) || only.includes(s.name) || (only.includes('crowd') && s.lod)) emit(s);

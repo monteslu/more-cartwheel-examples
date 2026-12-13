@@ -241,14 +241,17 @@ export function buildHead(ctx) {
 
   // ── the head surface: rows (heights) by columns (angles), a slit along the mouth ──
   const ys = [];
-  const segs = hi ? [[-0.127, -0.116, 0.0028], [-0.116, -0.096, 0.0017], [-0.096, -0.038, 0.00105], [-0.038, 0.036, 0.0014], [0.036, 0.07, 0.0028], [0.07, CROWN, 0.004]]
+  // Keep fine rows at the mouth, nostrils and eyes, opening the spacing
+  // toward the jaw and forehead. Every row carries all facial morphs.
+  const segs = hi ? [[-.127,-.116,.003],[-.116,-.096,.0025],[-.096,-.078,.002],
+    [-.078,-.038,.0013],[-.038,.036,.00185],[.036,.07,.004],[.07,CROWN,.005]]
     : [[-0.127, -0.096, 0.007], [-0.096, -0.038, 0.004], [-0.038, 0.036, 0.005], [0.036, CROWN, 0.009]];
   for (const [a, b, st] of segs) { const n = Math.max(1, Math.round((b - a) / st)); for (let i = 0; i < n; i++) ys.push(a + ((b - a) * i) / n); }
   ys.push(CROWN - 0.0002);
   // the mouth line gets its own row
   let im = 0; for (let i = 0; i < ys.length; i++) if (Math.abs(ys[i] - L.mouthY) < Math.abs(ys[im] - L.mouthY)) im = i;
   ys[im] = L.mouthY;
-  const n = hi ? 176 : 56, a = 0.4;
+  const n = hi ? 136 : 56, a = hi ? .32 : .4;
   const phis = []; for (let j = 0; j <= n; j++) { const s = -1 + (2 * j) / n; phis.push(PI * (a * s + (1 - a) * s * s * s)); }
   // rows near the mouth bend with the mouth line
   const warp = (y, x) => y + (mouthLine(x, L) - L.mouthY) * G((y - L.mouthY) / 0.011, 1);
@@ -296,7 +299,7 @@ export function buildHead(ctx) {
     const rings = [];
     for (let k = 0; k <= 14; k++) { const th = (k / 14) * PI, r = er * (1 + 0.075 * Math.pow(Math.max(0, Math.cos(th)), 6)); rings.push({ c: add(ec, [0, 0, -Math.cos(th) * r]), U: [1, 0, 0], V: [0, 1, 0], ru: Math.max(0.0004, r * Math.sin(th)), rv: Math.max(0.0004, r * Math.sin(th)) }); }
     rings.reverse();
-    m.loft('eye_' + sp.name, rings, { n: hi ? 24 : 10, bone: eyeB, tag: 'eye', uvFn: (p) => [0.5 + (p[0] - ec[0]) / (2.2 * er), 0.5 - (p[1] - ec[1]) / (2.2 * er)] });
+    m.loft('eye_' + sp.name, rings, { n: hi ? 24 : 10, bone: eyeB, tag: 'eye', uvFn: (p) => [0.5 + (p[0] - ec[0]) / ((hi ? 2.52 : 2.2) * er), 0.5 - (p[1] - ec[1]) / ((hi ? 2.52 : 2.2) * er)] });
     // upper lid: a shell over the eyeball with a rounded margin just over the iris; blink turns it down (morph)
     // Set the lash line on the rounded margin. The pupil needs to stay
     // visible under brow pinch and squint, including in three-quarter view.
@@ -338,7 +341,7 @@ export function buildHead(ctx) {
         const len = (0.0062 + 0.003 * rnd()) * (u < 0.15 ? 0.8 : 1);
         const lift = 0.0005 + 0.0012 * rnd(), s0 = surfAt(sx * xb, yb, L, lift * 0.5), s1 = surfAt(sx * (xb + Math.cos(ang) * len), yb + Math.sin(ang) * len, L, lift + 0.0006);
         const a = W(s0.p), b = W(s1.p), up = norm(cross(norm(sub(b, a)), s0.n));
-        m.cone('brow', a, b, (0.00065 + 0.00029 * rnd()) * L.HS, { ratio: 0.55, U: up, V: s0.n, bone: headB, n: 4, rings: 2, tag: 'brow' + sd, pow: 1 });
+        m.cone('brow', a, b, (0.00065 + 0.00029 * rnd()) * L.HS, { ratio: 0.55, U: up, V: s0.n, bone: headB, n: 3, rings: 1, tag: 'brow' + sd, pow: 1 });
       }
     }
   }
@@ -360,11 +363,28 @@ export function buildHead(ctx) {
   // ── ears: a cupped shell with a rolled rim (helix), a lobe, set behind the jaw hinge ──
   for (const sx of [1, -1]) {
     const S = section(-0.016, L), ec = W([sx * S.w * 0.93, -0.016, S.cz - 0.016]);
+    if (hi) {
+      // A continuous helix, recessed bowl and inner ridge. The back
+      // returns into the skull so head turns never expose a loose rim.
+      const bowl = [[.05,-.006],[.68,-.004],[1,.006],[.94,.012],
+        [.76,.013],[.66,.008],[.47,.0095],[.35,.0065],[.04,.005]];
+      m.loft('skin',bowl.map(([r,x])=>({
+        c:add(ec,[sx*x*L.HS,0,0]),U:[0,1,0],V:[0,0,1],
+        ru:.032*r*L.HS,rv:.018*r*L.HS,
+        surface:a=>{
+          const y = Math.cos(a)*r*.032, z = Math.sin(a)*r*(.016+.11*y);
+          return add(ec,mul([sx*(x-.31*z),y+.16*z,z-.16*y],L.HS));
+        }
+      })),{bone:headB,n:17,tag:'ear'});
+      m.ellipsoid('skin',add(ec,mul([sx*.008,-.007,.011],L.HS)),.004,.007,.005,
+        {bone:headB,steps:4,n:8,tag:'ear'});
+      continue;
+    }
     const tilt = 0.18, R = (v) => [v[0], v[1] * Math.cos(tilt) - v[2] * Math.sin(tilt), v[1] * Math.sin(tilt) + v[2] * Math.cos(tilt)];
-    m.ellipsoid('skin', ec, 0.0075 * L.HS, 0.029 * L.HS, 0.018 * L.HS, { bone: headB, steps: hi ? 8 : 4, n: hi ? 14 : 6, tag: 'ear' });
+    m.ellipsoid('skin', ec, 0.0075 * L.HS, 0.029 * L.HS, 0.018 * L.HS, { bone: headB, steps: 4, n: 6, tag: 'ear' });
     const rim = []; for (let i = 0; i <= 14; i++) { const a = -1.0 + (i / 14) * 3.8; rim.push(add(ec, R([sx * 0.0085 * L.HS, Math.sin(a) * 0.031 * L.HS, -Math.cos(a) * 0.019 * L.HS - 0.002 * L.HS]))); }
-    for (let i = 0; i < 14; i++) m.capsule('skin', rim[i], rim[i + 1], 0.0042 * L.HS, 0.0042 * L.HS, { bone: headB, n: hi ? 7 : 4, caps: 1, rings: 1, tag: 'ear' });
-    m.ellipsoid('skin', add(ec, [sx * 0.004 * L.HS, -0.031 * L.HS, 0.004 * L.HS]), 0.0055 * L.HS, 0.0085 * L.HS, 0.0075 * L.HS, { bone: headB, steps: 5, n: hi ? 10 : 6, tag: 'ear' }); // lobe
+    for (let i = 0; i < 14; i++) m.capsule('skin', rim[i], rim[i + 1], 0.0042 * L.HS, 0.0042 * L.HS, { bone: headB, n: 4, caps: 1, rings: 1, tag: 'ear' });
+    m.ellipsoid('skin', add(ec, [sx * 0.004 * L.HS, -0.031 * L.HS, 0.004 * L.HS]), 0.0055 * L.HS, 0.0085 * L.HS, 0.0075 * L.HS, { bone: headB, steps: 5, n: 6, tag: 'ear' }); // lobe
     m.ellipsoid('skin', add(ec, [sx * 0.002 * L.HS, 0.004 * L.HS, 0.016 * L.HS]), 0.005 * L.HS, 0.007 * L.HS, 0.004 * L.HS, { bone: headB, steps: 4, n: 8, tag: 'ear' }); // tragus
   }
 

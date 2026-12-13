@@ -25,6 +25,30 @@ for (const [dir, names] of Object.entries(rosters)) for (const name of names) {
     const ArrayType = width === 4 ? Float32Array : Uint8Array
     return new ArrayType(bytes.buffer, offset, a.count * size)
   }
+  // chars.c drives these expressions by name. A retopologized head must
+  // still move for every target, including targets limited to the brows.
+  if (dir === 'fighter/assets' && !name.startsWith('crowd')) {
+    const expressions = ['blink', 'browUp', 'browDown', 'browPinch', 'squint', 'smile', 'snarl', 'shout', 'wince', 'ko', 'jawOpen']
+    const head = gltf.meshes.find(m => m.extras?.targetNames)
+    assert.ok(head, name + ' missing facial morphs')
+    const labels = head.extras.targetNames
+    for (const expression of expressions) {
+      const index = labels.indexOf(expression)
+      const context = name + ' ' + expression
+      assert.ok(index >= 0, context)
+      let moves = false
+      for (const primitive of head.primitives) {
+        const target = primitive.targets[index]
+        for (const channel of ['POSITION', 'NORMAL']) {
+          const delta = data(target[channel], 5126, 3)
+          assert.equal(delta.length, gltf.accessors[primitive.attributes.POSITION].count * 3, context)
+          assert.ok(delta.every(Number.isFinite), context)
+          if (channel === 'POSITION' && delta.some(v => Math.abs(v) > 1e-6)) moves = true
+        }
+      }
+      assert.ok(moves, context + ' is empty')
+    }
+  }
   let vertices = 0, blended = 0
   for (const node of gltf.nodes) {
     if (node.mesh == null) continue

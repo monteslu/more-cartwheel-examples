@@ -1132,6 +1132,16 @@ static float select_motion(const ft_def *d, int k, int side, float x, float y, f
   return width;
 }
 
+/* Interpolate the tint across the portraits without stair steps on skin. */
+static void select_tint(float W, float y0, float y1, cw_color top, cw_color bottom) {
+  const cw_vertex2d v[] = {
+    {{0,y0}, {0,0}, top}, {{W,y0}, {0,0}, top},
+    {{W,y1}, {0,0}, bottom}, {{0,y1}, {0,0}, bottom}
+  };
+  static const uint32_t idx[] = {0,1,2, 0,2,3};
+  cw_r2d_triangles((cw_texture){0}, v, 4, idx, 6);
+}
+
 static void draw_select_wings(float W, float H, float s, float y0) {
   int n = G.roster.n;
   for (int j = 0; j < 32; j++) {
@@ -1183,10 +1193,9 @@ static void draw_select_wings(float W, float H, float s, float y0) {
 
 static void draw_select(float W, float H, float s) {
   /* the two picked fighters stand on the stage behind this, framed on their faces (update_camera) */
-  for (int i = 0; i < 32; i++) { /* a darkening toward the cards: bands that touch but never overlap (overlaps show as stripes) */
-    float y0b = floorf(H * (0.6f + 0.4f * (float)i / 32.0f)), y1b = floorf(H * (0.6f + 0.4f * (float)(i + 1) / 32.0f));
-    cw_r2d_rect(cw_rect_make(0, y0b, W, y1b - y0b), rgba(0.02f, 0.025f, 0.05f, 0.92f * fminf(1, (float)i / 12)));
-  }
+  cw_color backing = rgba(.02f, .025f, .05f, .92f);
+  select_tint(W, H*.60f, H*.75f, rgba(.02f, .025f, .05f, 0), backing);
+  cw_r2d_rect(cw_rect_make(0, H*.75f, W, H*.25f), backing);
   /* everything is laid out from the drawn text, top down and bottom up: at 100% it sits where it always did, at a
    * bigger text size the lines move apart, the long hints wrap to the screen and the cards grow round their words.
    * When the screen cannot hold it all (200% on a short screen) the cards put each special's name under its input, and
@@ -1313,10 +1322,7 @@ static void draw_select(float W, float H, float s) {
     draw_select_wings(W, H, s, y0);
   }
   /* Feather the top of the stage into the typography. */
-  for (int i=0; i<32; i++) {
-    float a = floorf(band*i/32), b = floorf(band*(i+1)/32);
-    cw_r2d_rect(cw_rect_make(0,a,W,b-a), rgba(.013f,.017f,.04f,.93f-.56f*i/31));
-  }
+  select_tint(W, 0, band, rgba(.013f,.017f,.04f,.93f), rgba(.013f,.017f,.04f,.37f));
   text(G.font_score, "CHOOSE YOUR FIGHTER", wings ? 24*s : W * 0.5f, y_title, 34 * s, rgba(1, 0.9f, 0.5f, 1), wings ? CW_ALIGN_LEFT : CW_ALIGN_CENTER);
   ptext(G.font_ui, stage, 0, wings ? W-24*s : W * 0.5f, y_stage, 19 * s, rgba(1, 1, 1, 1), wings ? CW_ALIGN_RIGHT : CW_ALIGN_CENTER);
   ptext(G.font_ui, mode, 0, wings ? W-24*s : W * 0.5f, y_mode, 17 * s, rgba(1, 0.9f, 0.6f, 1), wings ? CW_ALIGN_RIGHT : CW_ALIGN_CENTER);
