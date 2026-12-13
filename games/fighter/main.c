@@ -843,6 +843,26 @@ static void ribbon(float x, float y, float w, float h, float cut, cw_color c) {
   cw_r2d_polygon(v, 4, c);
 }
 
+static void shaded_ribbon(float x, float y, float w, float h, float cut, cw_color top, cw_color bottom) {
+  if (w <= 0) return;
+  const cw_vertex2d v[] = {
+    {{x,y}, {0,0}, top}, {{x+w,y}, {0,0}, top},
+    {{x+w+cut,y+h}, {0,0}, bottom}, {{x+cut,y+h}, {0,0}, bottom}
+  };
+  static const uint32_t idx[] = {0,1,2, 0,2,3};
+  cw_r2d_triangles((cw_texture){0}, v, 4, idx, 6);
+}
+
+static void round_mark(float x, float y, float s, bool won) {
+  for (int layer = 0; layer < 3; layer++) {
+    float r = (10 - 2*layer)*s;
+    cw_vec2 v[] = {{x,y-r}, {x+r,y}, {x,y+r}, {x-r,y}};
+    cw_color rim = won ? rgba(1,.93f,.58f,1) : rgba(.65f,.71f,.82f,1);
+    cw_color face = won ? rgba(1,.62f,.06f,1) : rgba(.12f,.14f,.21f,1);
+    cw_r2d_polygon(v,4,layer == 0 ? rgba(.01f,.02f,.04f,.96f) : layer == 1 ? rim : face);
+  }
+}
+
 static void bar(float x, float y, float w, float h, float fill, float lag, cw_color c, bool right_to_left) {
   float d = (right_to_left ? 1 : -1) * h * .5f;
   float edge = h * .12f, a = x - d * .5f;
@@ -851,7 +871,11 @@ static void bar(float x, float y, float w, float h, float fill, float lag, cw_co
   ribbon(a - edge - d * .12f, y - edge, w + 2 * edge, h + 2 * edge, d * 1.24f, rgba(.012f,.018f,.035f,.96f));
   ribbon(a, y, w, h, d, rgba(.17f,.11f,.14f,1));
   ribbon(right_to_left ? a + w - lw : a, y, lw, h, d, rgba(1,.8f,.29f,1));
-  ribbon(fx, y, fw, h, d, c);
+  shaded_ribbon(fx, y, fw, h, d, rgba(.30f+.70f*c.r,.30f+.70f*c.g,.30f+.70f*c.b,1),
+                rgba(.75f*c.r,.72f*c.g,.81f*c.b,1));
+  /* The bright cut tracks current health ahead of the delayed damage fill. */
+  float seam = fminf(fw, .16f*h);
+  ribbon(right_to_left ? fx : fx+fw-seam, y, seam, h, d, rgba(1,1,1,.86f));
   ribbon(fx, y, fw, h * .12f, d * .12f, rgba(1,1,1,.54f));
   ribbon(fx + d * .73f, y + h * .73f, fw, h * .27f, d * .27f, rgba(.03f,.02f,.12f,.23f));
   for (int i = 1; i < 10; i++)
@@ -1030,19 +1054,34 @@ static void draw_hud(float W, float H, float s) {
       cw_r2d_rect(cw_rect_make(gx, by + bh + 4 * s, gw, 5 * s), rgba(0.05f, 0.05f, 0.06f, 0.8f));
       cw_r2d_rect(cw_rect_make(i == 0 ? gx + gw * (1 - gf) : gx, by + bh + 4 * s, gw * gf, 5 * s), gf > 0.75f ? rgba(1, 0.3f, 0.2f, 1) : rgba(0.85f, 0.88f, 0.95f, 1));
     }
-    text(G.font_bold, d->name, i == 0 ? x : x + bw, by + bh + 10 * s, 20 * s, rgba(1, 1, 1, 1), i == 0 ? CW_ALIGN_LEFT : CW_ALIGN_RIGHT);
+    float dir = i == 0 ? 1 : -1, outer = i == 0 ? x : x + bw;
+    float plate = text_w(G.font_bold,d->name,20*s) + 34*s;
+    float depth = 27*s*grow(G.font_bold,20*s);
+    float left = i == 0 ? outer : outer-plate;
+    shaded_ribbon(left,by+bh+2*s,plate,depth,dir*9*s,
+                  rgba(.018f,.024f,.06f,.96f),rgba(.036f,.045f,.085f,.76f));
+    ribbon(outer-(i ? 4*s : 0),by+bh+2*s,4*s,depth,dir*9*s,rgba(fc[0],fc[1],fc[2],1));
+    text(G.font_bold,d->name,outer+dir*17*s,by+bh+4*s,20*s,rgba(1,1,1,1),i == 0 ? CW_ALIGN_LEFT : CW_ALIGN_RIGHT);
     /* round pips */
     for (int w = 0; w < 2; w++) {
       float px = i == 0 ? W * 0.5f - gap - 10 * s - (float)w * 22 * s : W * 0.5f + gap + 10 * s + (float)w * 22 * s;
-      cw_r2d_circle((cw_vec2){ px, pip_y(s) }, 7 * s, 12, w < f->wins ? rgba(1, 0.85f, 0.2f, 1) : rgba(0.2f, 0.2f, 0.2f, 0.8f));
+      round_mark(px,pip_y(s),s,w < f->wins);
     }
     /* meter */
     float mw = W * 0.30f, mh = 14 * s, my = H - 34 * s, mx = i == 0 ? 28 * s : W - 28 * s - mw;
-    cw_r2d_round_rect(cw_rect_make(mx - 3, my - 3, mw + 6, mh + 6), mh * 0.4f, 6, rgba(0.02f, 0.02f, 0.03f, 0.85f));
+    float cut = dir*mh*.5f;
+    shaded_ribbon(mx-3*s-.2f*cut,my-3*s,mw+6*s,mh+6*s,1.4f*cut,
+                  rgba(.44f,.5f,.62f,1),rgba(.08f,.10f,.17f,1));
+    ribbon(mx-s,my-s,mw+2*s,mh+2*s,cut,rgba(.014f,.019f,.046f,.98f));
     float mf = (float)f->meter / (float)FT_METER_MAX;
     bool full = f->meter >= FT_METER_MAX;
     float pulse = full ? 0.75f + 0.25f * (float)cw_sin((float)g->tick * 0.2f) : 1;
-    cw_r2d_rect(cw_rect_make(i == 0 ? mx : mx + mw * (1 - mf), my, mw * mf, mh), full ? rgba(1 * pulse, 0.85f * pulse, 0.2f * pulse, 1) : rgba(0.25f, 0.6f, 1, 1));
+    float start = i == 0 ? mx : mx+mw*(1-mf);
+    shaded_ribbon(start,my,mw*mf,mh,cut,
+                  full ? rgba(1,pulse,.46f,1) : rgba(.56f,.93f,1,1),
+                  full ? rgba(pulse,.44f,.04f,1) : rgba(.08f,.36f,.98f,1));
+    for (int mark = 1; mark < 4; mark++)
+      ribbon(mx+mw*.25f*mark-s,my,2*s,mh,cut,rgba(.02f,.03f,.09f,.78f));
     text(G.font_ui, full ? "SUPER READY" : "SUPER", i == 0 ? mx : mx + mw, my - 3 * s - 19 * s * grow(G.font_ui, 15 * s), 15 * s, rgba(1, 1, 1, 0.9f), i == 0 ? CW_ALIGN_LEFT : CW_ALIGN_RIGHT);
     /* combo */
     const ft_fighter *o = &g->f[1 - i];
@@ -1149,14 +1188,8 @@ static float select_motion(const ft_def *d, int k, int side, float x, float y, f
   return width;
 }
 
-/* Interpolate the tint across the portraits without stair steps on skin. */
 static void select_tint(float W, float y0, float y1, cw_color top, cw_color bottom) {
-  const cw_vertex2d v[] = {
-    {{0,y0}, {0,0}, top}, {{W,y0}, {0,0}, top},
-    {{W,y1}, {0,0}, bottom}, {{0,y1}, {0,0}, bottom}
-  };
-  static const uint32_t idx[] = {0,1,2, 0,2,3};
-  cw_r2d_triangles((cw_texture){0}, v, 4, idx, 6);
+  shaded_ribbon(0, y0, W, y1-y0, 0, top, bottom);
 }
 
 static void draw_select_wings(float W, float H, float s, float y0) {
