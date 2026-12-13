@@ -43,10 +43,19 @@ def image(index):
 
 images = {k: image(k) for k in (0, 3, 6, 8, 11)}
 parts = {}
-# The original faces -X. Keep wheel centres fixed and shorten the long
-# overhang behind the rear axle to fit Arena's collision envelope.
+# The original faces -X. Use the single-cab Hilux as a size reference.
+# Bumpers span 5.325 m, wheelbase 3.085 m and roof height 1.795 m.
 scale = np.array([-2.94/118.62, .026, -.0275])
 origin = np.array([2.1, -80.59, -.21])
+
+
+def reshape_axis(pos, norm, axis, old, new):
+    # Apply the inverse transpose of the local scale to panel normals.
+    v = pos[:, axis]
+    segment = np.searchsorted(old, v) - 1
+    assert segment.min() >= 0 and segment.max() < len(old)-1
+    norm[:, axis] /= (np.diff(new) / np.diff(old))[segment]
+    v[:] = np.interp(v, old, new)
 
 
 def bake(i, matrix):
@@ -72,9 +81,6 @@ def bake(i, matrix):
     else:
         pos = (pos - origin) * scale
         norm /= scale
-        rear = pos[:, 0] < -1.47
-        pos[rear, 0] = -1.47 + (pos[rear, 0]+1.47)*.76
-        norm[rear, 0] /= .76
         if i == 15:
             # Tuck the utility frame against the cab to clear the rear seat.
             pos[:, 0] = -.56 + (pos[:, 0]+.56)*.4
@@ -82,7 +88,20 @@ def bake(i, matrix):
             norm[:, 0] /= .4
             norm[:, 1] /= .8
         if i == 96:
-            pos += np.array([.388, 1.239, -.38]) - (pos.min(0)+pos.max(0))/2
+            pos += np.array([.418, 1.155, -.38]) - (pos.min(0)+pos.max(0))/2
+        else:
+            # Move the axle arches as units. Extend the bed ahead of the
+            # rear wheel and the nose beyond the front wheel.
+            reshape_axis(pos, norm, 0,
+                         [-3, -2.777, -1.94, -1, -.54, 0, .78, 1.04, 1.9, 2.31, 2.5],
+                         [-3.02, -2.798, -2.0125, -1.0725, -.425, .035, .75, 1.1125,
+                          1.9725, 2.527, 2.717])
+            if i == 99:
+                pos[:, 1] -= .1  # Seat cushion follows the driver's hips.
+            else:
+                # Add depth to the bedsides and lower the roof above the beltline.
+                reshape_axis(pos, norm, 1, [0, .82, 1.21, 1.919, 2.2],
+                             [0, .82, 1.265, 1.795, 2.076])
     norm /= np.maximum(np.linalg.norm(norm, axis=1, keepdims=True), 1e-8)
     x, y, z = pos.T
     idx = read(prim['indices']).reshape(-1, 3)
@@ -95,7 +114,7 @@ def bake(i, matrix):
     elif mat == 4:
         name = 'Windows'
         color[:] = [.139, .32, .418]
-        color *= (.23+1.13*np.clip((y-1.22)/.56, 0, 1))[:, None]
+        color *= (.23+1.13*np.clip((y-1.27)/.43, 0, 1))[:, None]
     else:
         tex = images[src['materials'][mat]['pbrMetallicRoughness']['baseColorTexture']['index']]
         u, v = (read(attr['TEXCOORD_0']) % 1).T
@@ -135,7 +154,7 @@ def bake(i, matrix):
         ids, inverse = np.unique(selected.ravel(), return_inverse=True)
         c = color[ids].copy()
         if kind == 'spray':
-            uv = np.column_stack((.5+.2*x, .04+.2*(y-.28)))
+            uv = np.column_stack((.5+x/6, .04+.2*(y-.28)))
             c *= (.99-.32*np.clip(.96-y[ids], 0, 1))[:, None]
         elif kind == 'hub':
             uv = np.column_stack((.15+.45*x, .52+.45*y))
@@ -150,7 +169,7 @@ def bake(i, matrix):
             c = np.full((len(ids),3), [.065,.061,.055])
         else:
             band, step = (.52,.15) if kind == 'coat' else (.78,.035)
-            uv = np.column_stack((.66+.124*(x+z*.14), band+step*(.62*z+.68*(y-.85))))
+            uv = np.column_stack((.66+.111*(x+z*.14), band+step*(.62*z+.68*(y-.85))))
         if kind != 'tread':
             uv = uv[ids]
         parts.setdefault(name, []).append((pos[ids], norm[ids], uv, c, inverse))
@@ -158,6 +177,10 @@ def bake(i, matrix):
 
 for root in src['scenes'][0]['nodes']:
     bake(root, np.eye(4))
+# Check the standard body without the utility variant's extra front guard.
+body = np.vstack([chunk[0] for group in ('Enamel', 'Trim') for chunk in parts[group]])
+np.testing.assert_allclose([np.ptp(body[:, 0]), body[:, 1].max()], [5.325, 1.795], atol=.005)
+
 doc = dict(asset=dict(version='2.0', extras=src['asset']['extras']), scene=0,
            scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[])
 doc['asset']['extras']['changes'] = 'Arena adaptation. Reframed, regrouped, recolored and retextured. See CREDITS.'
@@ -169,7 +192,8 @@ def store(array, typ):
         blob.append(0)
     index = len(doc['accessors'])
     raw = array.astype('<H' if typ == 'SCALAR' else '<f').tobytes()
-    doc['bufferViews'].append(dict(buffer=0, byteOffset=len(blob), byteLength=len(raw)))
+    doc['bufferViews'].append(dict(buffer=0, byteOffset=len(blob), byteLength=len(raw),
+                                    target=34963 if typ == 'SCALAR' else 34962))
     blob.extend(raw)
     doc['accessors'].append(dict(bufferView=index, componentType=5123 if typ=='SCALAR' else 5126,
                                  count=len(array), type=typ, min=np.atleast_1d(array.min(0)).tolist(),

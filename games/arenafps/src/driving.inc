@@ -16,14 +16,19 @@ static bool road_clear(const road_vehicle *t,t3_vec3 p) {
   return !cw_world3d_raycast(A.world,door,v3sub(p,door),&filter,&hit);
 }
 static road_vehicle *near_truck(const fighter *f) {
-  float best=3.15f;
+  float best=2.3f;
   road_vehicle *result=NULL;
   for(int i=0;i<A.ntrucks;i++){
     road_vehicle *t=&A.trucks[i];
     if((t->driver>=0 && t->gunner>=0) || fabsf(t->car.speed)>3) continue;
     int other=t->driver>=0 ? t->driver : t->gunner;
     if(other>=0 && G.mode!=MODE_DM && enemies(f,F(other))) continue;
-    float d=v3len(v3sub(t->pose.p,f->mv.position));
+    /* Measure from the truck centreline. Both bumper exits must still
+     * be in boarding range without extending reach across the street. */
+    t3_vec3 delta=v3sub(f->mv.position,t->pose.p);
+    t3_vec3 axis=t3_vec3_apply_quat(v3(1,0,0),t->pose.q);
+    float along=cw_clampf(delta.x*axis.x+delta.y*axis.y+delta.z*axis.z,-TRUCK_AXLE,TRUCK_AXLE);
+    float d=v3len(v3sub(f->mv.position,road_point(t,along,0,0)));
     if(d<best && road_clear(t,chest_pos(f))) best=d,result=t;
   }
   return result;
@@ -31,7 +36,7 @@ static road_vehicle *near_truck(const fighter *f) {
 /* Prefer a door, then the ends. Never place a person inside a wall,
  * above a drop, or in a teammate's capsule. */
 static bool road_exit(const road_vehicle *t,int who,t3_vec3 *out) {
-  static const float spots[][2]={{0,-1.77f},{0,1.77f},{-3,0},{3,0},{-1.6f,-1.8f},{-1.6f,1.8f}};
+  static const float spots[][2]={{0,-1.77f},{0,1.77f},{-3.4f,0},{3.15f,0},{-1.6f,-1.8f},{-1.6f,1.8f}};
   for(int j=0;j<6;j++){
     t3_vec3 p=road_point(t,spots[j][0],0,spots[j][1]),n;
     p.y=t->pose.p.y;

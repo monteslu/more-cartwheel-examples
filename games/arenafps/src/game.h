@@ -158,12 +158,14 @@ typedef struct road_vehicle {
   cw_voice motor;
 } road_vehicle;
 
+#define TRUCK_AXLE 1.5425f
+
 /* The wheel plane tilts back towards the seat at the top. Both the
  * leather rim and the driver's wrist targets use this truck-local frame. */
 #define DRIVER_Z (-.38f)
 static inline t3_vec3 steering_rim(float angle) {
   float up=.184f*sinf(angle);
-  return v3(.388f-.36f*up,1.239f+.933f*up,DRIVER_Z+.184f*cosf(angle));
+  return v3(.418f-.36f*up,1.155f+.933f*up,DRIVER_Z+.184f*cosf(angle));
 }
 static inline void truck_pose(road_vehicle *t) {
   cw_node3d_set_position(t->body,t->pose.p);
@@ -172,7 +174,7 @@ static inline void truck_pose(road_vehicle *t) {
   cw_node3d_set_quaternion(t->windows,t->pose.q);
 }
 
-#define BED_X (-1.39f)
+#define BED_X (-1.59f)
 #define BED_Y .94f
 /* The bed pod has its own orientation so the second view stays
  * level over uneven terrain. Local +X is its forward direction. */

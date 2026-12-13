@@ -635,11 +635,11 @@ static void g_truck(float u,float v,texel *t) {
   if(v<.32f){
     /* Door sills collect a film of dust, with fans of dried spray
      * trailing each wheel opening. The clean top meets the hood. */
-    float x=(u-.5f)*5, y=(v-.04f)*5;
-    float arch=fabsf(fabsf(x)-1.47f);
+    float x=(u-.5f)*6, y=(v-.04f)*5;
+    float arch=fabsf(fabsf(x)-TRUCK_AXLE);
     float arch_height=sqrtf(arch*arch+(y-.18f)*(y-.18f));
     float lip=clamp01(1-4*fabsf(arch_height-.59f));
-    float fan=clamp01(1-1.6f*fabsf(x+.64f+.65f*y-1.47f));
+    float fan=clamp01(1-1.6f*fabsf(x+.64f+.65f*y-TRUCK_AXLE));
     float spray=fbm(u+v*.59f,v,41,3,943);
     float film=clamp01(.95f-y*1.6f+.4f*lip+.26f*fan+.48f*(cloud-.5f));
     float mud=clamp01((film*.65f+spray*.6f+.24f*grit-.71f)*5);
