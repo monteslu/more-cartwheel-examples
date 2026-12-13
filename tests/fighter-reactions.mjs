@@ -10,6 +10,7 @@ function strike(level) {
     const t = rows.length;
     const p = f['fighter.pair'].slice(16);
     rows.push({ state:f['sim.fstate'][1], x:f['sim.pos'][2], head:p[0], hip:p[9],
+      wristY:f['fighter.pair'][level===0 ? 5 : 3],
       rear:p[12], rearY:p[13], lead:p[14], leadY:p[15] });
     if (t === 48) return { stop:true, result:rows };
     return { ports:[{west:t===10, up:t===10 && level===0, down:t===10 && level===2},{}], hold:1 };
@@ -31,6 +32,8 @@ try {
       const hit = rows.findIndex(r=>r.state===9);
       const before = rows[hit-1];
       assert.ok(hit>10 && before.state===1);
+      const [bottom,top] = [[1.15,1.65],[.9,1.35],[0,.45]][level];
+      assert.ok(rows[hit].wristY>=bottom && rows[hit].wristY<=top,'close punch height '+rows[hit].wristY);
       const step = rows.findIndex((r,i)=>i>hit && r.x>before.x);
       assert.ok(step-hit>=6);
       const drift = Math.max(...rows.slice(hit,step).flatMap(r=>[Math.abs(r.rear-before.rear),Math.abs(r.lead-before.lead)]));

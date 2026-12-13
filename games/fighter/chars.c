@@ -566,15 +566,66 @@ static void standing_kick(pose *out, const pose *base, const spec *s, int nr, bo
   }
 }
 
+/* Standing and crouching punches. The low jab needs the pelvis down
+ * before the arm unfolds. Keep both legs in the fighter's stance and
+ * let the ankle solver take the change in hip height. */
+static void punch_pose(pose *out, const pose *guard, const spec *s, int nr, const ft_fighter *f, const ft_move *mv, float gap) {
+  pose load = *guard, contact = *guard, fold;
+  bool high = f->mv == M_8P, low = f->mv == M_2P;
+  bool hammer = high && s->kind == GRIT, palm = s->kind == MARA && !high;
+  int lead = !high;
+  float side = (nr ? 1 : -1)*(lead ? 1 : -1);
+  /* At the push limit sit back over the heel. At reach, roll the
+   * shoulder forward to bring the knuckles to the end of the range. */
+  float close = 1-sm(.55f,1.02f,gap);
+  float turn = high ? .68f : low ? .46f : .43f;
+  load.off[1] = low ? -.36f : high ? -.185f : -.115f;
+  load.off[2] = -.032f;
+  load.r[SPINE][0] = low ? .31f : .15f;
+  load.r[SPINE][1] = -.28f*side;
+  load.r[CHEST][1] = -.18f*side;
+  load.r[HEAD][1] = .41f*side;
+  load.r[HEAD][0] = low ? -.26f : -.15f;
+  arm(&load,lead,nr,hammer ? 1.72f : .44f,hammer ? .81f : .27f,hammer ? 1.42f : 1.94f,.13f);
+  arm(&load,!lead,nr,.97f,.2f,1.87f,-.12f);
+  contact.off[1] = low ? -.49f : high ? -.11f : -.14f;
+  contact.off[2] = low ? .065f-.214f*close : (high ? .126f : .091f)-.127f*close;
+  contact.r[SPINE][0] = low ? .48f-.224f*close : high ? .09f : .21f;
+  contact.r[CHEST][0] = low ? .18f : .064f;
+  contact.r[SPINE][1] = side*.58f*turn;
+  contact.r[CHEST][1] = side*.42f*turn;
+  contact.r[HEAD][1] = -side*turn;
+  contact.r[HEAD][0] = low ? -.51f+.21f*close : -.19f;
+  arm(&contact,lead,nr,low ? 1.29f : high ? 1.81f : 1.44f,.13f,.25f,-.14f);
+  arm(&contact,!lead,nr,low ? .84f : 1.02f,.18f,low ? 2.15f : 1.92f,-.16f);
+  int glove = (lead == nr) ? HAND_R : HAND_L;
+  load.r[glove][0] = contact.r[glove][0] = 0;
+  hand(&load,lead,nr,.94f);
+  hand(&contact,lead,nr,1);
+  if (palm) {
+    hand(&load,lead,nr,.16f);
+    hand(&contact,lead,nr,.06f);
+    contact.r[nr ? HAND_R : HAND_L][0] = -.82f;
+  }
+  if (f->t <= mv->su) {
+    float u = (float)f->t/(mv->su+1);
+    blend(out,guard,&load,sm(0,.46f,u));
+    blend(out,out,&contact,sm(.43f,1,u));
+  } else {
+    float u = (float)(f->t-mv->su-mv->ac)/(mv->rc ? mv->rc : 1);
+    fold = contact;
+    fold.off[2] -= .042f;
+    fold.r[CHEST][1] += .09f*side;
+    arm(&fold,lead,nr,high ? 1.34f : .75f,.29f,1.47f,.04f);
+    blend(out,&contact,&fold,sm(0,.45f,u));
+    blend(out,out,guard,sm(.28f,1,u));
+  }
+}
+
 /* the extended pose of each move slot, in the same terms as the stance */
 static void strike(pose *p, const spec *s, int nr, int slot, int strength) {
   (void)strength;
   switch (slot) {
-  /* punches: mid straight, high (a rising elbow or hook), low jab, the forward lunge */
-  case M_5P: arm(p, 1, nr, 1.4f, 0.1f, 0.15f, 0); p->r[SPINE][0] = 0.12f; p->r[SPINE][1] = 0.0f; p->r[CHEST][1] = -0.2f; p->off[2] = 0.06f; break;
-  case M_8P: arm(p, 0, nr, 2.25f, 0.2f, 0.7f, 0); arm(p, 1, nr, 1.1f, 0.3f, 1.6f, 0); p->r[SPINE][0] = -0.12f; p->r[SPINE][1] = -0.5f; p->r[CHEST][1] = -0.3f;
-             p->off[1] += 0.04f; p->off[2] = 0.1f; leg(p, 0, nr, -0.1f, s->stance, 0.2f); break;
-  case M_2P: arm(p, 1, nr, 1.4f, 0.1f, 0.2f, 0); p->off[1] = -0.35f; leg(p, 1, nr, 1.1f, 0.1f, 1.1f); leg(p, 0, nr, 0.7f, 0.2f, 1.9f); p->r[SPINE][0] = 0.25f; break;
   case M_6P: arm(p, 0, nr, 1.5f, 0.1f, 0.1f, 0); p->r[SPINE][0] = 0.25f; p->r[SPINE][1] = -0.6f; p->r[CHEST][1] = -0.35f; p->off[2] = 0.3f; p->off[1] -= 0.08f;
              leg(p, 1, nr, 0.95f, s->stance, 1.1f); leg(p, 0, nr, -0.55f, s->stance, 0.15f); break;
   /* low sweep and stepping kick */
@@ -605,9 +656,8 @@ static void strike(pose *p, const spec *s, int nr, int slot, int strength) {
  * back. It is reached by 45% of the startup, and the strike unwinds out of it. */
 static void windup(pose *p, const spec *s, int nr, int slot) {
   switch (slot) {
-  case M_5P: case M_2P: case M_JP: arm(p, 1, nr, 0.65f, 0.3f, 2.15f, 0); p->r[SPINE][1] = 0.45f; p->r[CHEST][1] = 0.25f; p->off[2] = -0.04f; break;
+  case M_JP: arm(p, 1, nr, 0.65f, 0.3f, 2.15f, 0); p->r[SPINE][1] = 0.45f; p->r[CHEST][1] = 0.25f; p->off[2] = -0.04f; break;
   case M_6P: arm(p, 0, nr, 0.45f, 0.35f, 2.2f, 0); p->r[SPINE][1] = 0.55f; p->r[CHEST][1] = 0.3f; p->off[2] = -0.06f; p->off[1] -= 0.04f; break;
-  case M_8P: arm(p, 0, nr, 0.25f, 0.3f, 1.9f, 0); p->r[SPINE][1] = 0.4f; p->r[SPINE][0] = 0.2f; p->off[1] -= 0.1f; break;
   case M_6K: case M_JK: leg(p, 1, nr, 1.25f, 0.08f, 2.1f); p->r[SPINE][0] = -0.12f; p->off[2] = -0.04f; break;
   case M_2K: p->off[1] = -0.32f; leg(p, 1, nr, 0.9f, 0.1f, 1.6f); leg(p, 0, nr, 0.8f, 0.3f, 1.9f); p->r[SPINE][1] = 0.35f; break;
   default: /* specials, the super, the throw: a low coil, both hands drawn back */
@@ -1455,6 +1505,11 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       signature(out,&base,s->kind,nr,f->mv,mv,f->t);
       break;
     }
+    if (f->mv <= M_2P) {
+      guard_motion(&base,s,nr,t);
+      punch_pose(out,&base,s,nr,f,mv,(g->f[1-who].x-f->x)*f->facing*.001f);
+      break;
+    }
     if (f->mv == M_5K || f->mv == M_8K) {
       standing_kick(out, &base, s, nr, f->mv == M_8K, mv, f->t);
       break;
@@ -1783,6 +1838,36 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
   }
 }
 
+/* Aim the wrist just short of the surface. At close range the elbow
+ * folds out instead of the hand travelling through the other torso.
+ * Blend out on recovery even when the blow misses. */
+static void punch_contact(fighter_model *m, const ft_game *g, int who) {
+  const ft_fighter *f = &g->f[who], *other = &g->f[1-who];
+  const ft_move *mv = &g->roster->d[f->def].mv[f->mv];
+  float weight = sm(mv->su-2,mv->su+1,f->t)*(1-sm(mv->su+mv->ac,mv->su+mv->ac+4,f->t));
+  if (weight <= 0) return;
+  bool high = f->mv == M_8P, low = f->mv == M_2P;
+  bool right = (f->facing>0) != high;
+  float side = right ? -1 : 1;
+  cw_pose *p = &m->grip;
+  if (!p->count && !cw_pose_bind(p,m->root)) return;
+  int hand = cw_pose_find(p,right ? "HandR" : "HandL");
+  if (hand < 0 || p->parent[hand] < 0) return;
+  int elbow = p->parent[hand], upper = p->parent[elbow];
+  if (upper < 0) return;
+  float gap = (other->x-f->x)*f->facing*.001f;
+  float reach = cw_clampf(gap-.14f, .435f, mv->hit.x1*.001f-.12f);
+  float y = low ? .304f : high ? 1.44f : f->def == GRIT ? 1.035f : 1.15f;
+  bool hook = high && (f->def == VEX || f->def == MARA);
+  cw_ik2_opts opt = CW_IK2_OPTS_DEFAULT;
+  opt.weight = weight;
+  opt.use_pole = true;
+  opt.pole = (t3_vec3){ side*(hook ? .76f : .41f), hook ? 1.48f : low ? .46f : .74f, .16f };
+  cw_pose_capture(p);
+  cw_ik_two_bone(p,upper,elbow,hand,(t3_vec3){side*(low ? .195f : .074f),y,reach},&opt);
+  cw_pose_flush(p);
+}
+
 /* Sample both rigs after posing, so the grip follows the other
  * fighter's ribs in the same frame regardless of seat or stature. */
 void model_grip(fighter_model *a, fighter_model *b, const ft_game *g, int who) {
@@ -1984,7 +2069,9 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
   quat_euler(yaw, &yq);
   t3_vec3 pos = { (float)f->x / 1000.0f, (float)f->y / 1000.0f, 0 };
   bool kick = f->state == S_ATTACK && (f->mv == M_5K || f->mv == M_8K);
-  bool brace = f->state == S_ATTACK && ((f->def == GRIT && f->mv == M_SP3) ||
+  bool punch = f->state == S_ATTACK && f->mv <= M_2P;
+  if (punch) punch_contact(m,g,who);
+  bool brace = f->state == S_ATTACK && (punch || (f->def == GRIT && f->mv == M_SP3) ||
       (g->roster->d[f->def].mv[f->mv].flags & FM_PROJ));
   bool grip = f->state == S_ATTACK && (g->roster->d[f->def].mv[f->mv].flags & FM_THROW);
   plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1, brace, grip, f);
