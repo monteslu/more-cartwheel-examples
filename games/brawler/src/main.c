@@ -174,6 +174,8 @@ static void pick_update(void) {
   }
   level_camera(1.0f / TPS);
   if (g_pick.on) { /* the select's camera: close on the fighters, who turn toward it */
+    if (W.players == 1 && W.p[0].used)
+      char_play(&W.p[0], ui_pick_portrait() ? "idle_portrait" : "idle", 0.08f);
     chars_secondary(); /* keep the faces and hair moving while the match clock is stopped */
     float cx = 0, cz = 0; int k = 0;
     for (int i = 0; i < W.players; i++) if (W.p[i].used) cx += W.p[i].x, cz += W.p[i].z, k++;

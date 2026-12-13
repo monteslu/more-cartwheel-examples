@@ -63,7 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const sharedPlants = { grab: 1, knee: 1, throw: 1, idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
+const sharedPlants = { grab: 1, knee: 1, throw: 1, idle: 1, idle2: 1, idle3: 1, idle_portrait: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -77,6 +77,17 @@ for (const name of names.length ? names : ALL) {
   const prims = [];
   for (const node of json.nodes) if (node.mesh != null && node.skin != null) for (const p of json.meshes[node.mesh].primitives)
     prims.push({ mat: json.materials[p.material].name, P: acc(p.attributes.POSITION), J: acc(p.attributes.JOINTS_0), W: acc(p.attributes.WEIGHTS_0), I: acc(p.indices) });
+  if (speed[name]) for (const eye of ['EyeL','EyeR']) {
+    const id = jname.indexOf(eye);
+    if (id < 0 || !prims.some(p => p.J.some((j,i) => j === id && p.W[i] === 1)))
+      throw new Error(name+' has no weighted '+eye);
+    for (const clip of json.animations) {
+      if (clip.name === 'idle_portrait') continue;
+      const c = clip.channels.find(c => c.target.node === joints[id] && c.target.path === 'rotation');
+      if (!c || acc(clip.samplers[c.sampler].output).some((v,i) => v !== (i%4 === 3 ? 1 : 0)))
+        throw new Error(name+' keeps portrait gaze in '+clip.name);
+    }
+  }
   // vertices weighted to the same limb on both sides
   let cross = 0; const crossMats = new Map();
   for (const p of prims) for (let v = 0; v < p.P.length / 3; v++) {
@@ -112,6 +123,20 @@ for (const name of names.length ? names : ALL) {
         contacts.add(an.name);
         const tick = t*60;
         const joint = id => W(joints[jname.indexOf(id)]);
+        if (an.name === 'idle_portrait' && t >= .64 && t <= 3.17) {
+          // Aim along the exported eyeball's local +Z. Convert the camera
+          // from pick_update into the unrotated rig's coordinate system.
+          const scale = {rook:1.08, mika:.98, jet:1, dolly:1.15}[name];
+          const s = Math.sin(.78), c = Math.cos(.78);
+          const lens = [.57*c-2.12*s, 1.45, .57*s+2.12*c];
+          for (const side of ['EyeL','EyeR']) {
+            const eye = joint(side);
+            const to = lens.map((x,i) => scale*x-eye[12+i]);
+            const forward = eye.slice(8,11);
+            const cos = forward.reduce((p,x,i) => p+x*to[i],0)/(Math.hypot(...to)*Math.hypot(...forward));
+            if (!(cos > Math.cos(.01))) throw new Error(name+' '+side+' missed the lens at '+t+'s by '+Math.acos(cos));
+          }
+        }
         // Opposite trajectories through the same 20–28 tick contact window.
         if (an.name === 'finisher' && tick >= 20 && tick <= 28) {
           const fist = joint('HandR');

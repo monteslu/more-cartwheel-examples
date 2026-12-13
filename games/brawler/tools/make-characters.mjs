@@ -28,14 +28,15 @@ mkdirSync(OUT, { recursive: true });
 
 // ── the skeleton: names and parents are fixed; translations come from each character's proportions ──
 const COAT_BONES = ['L', 'R'].flatMap((sd) => ['Upper', 'Waist', 'Skirt', 'Grip', 'Hem'].map((n) => 'Coat' + n + sd));
-const bonesOf = (sp) => [...BONE_NAMES.filter((n) => sp.flashCoat || !COAT_BONES.includes(n)), ...(SKIRT_AT.has(sp.name) ? SKIRT_NAMES : sp.flashCoat || sp.outerKind === 'tailcoat' ? TAIL_ENDS : [])];
+const EYES = ['EyeL', 'EyeR'];
+const bonesOf = (sp) => [...BONE_NAMES.filter((n) => sp.flashCoat || !COAT_BONES.includes(n)), ...(SKIRT_AT.has(sp.name) ? SKIRT_NAMES : sp.flashCoat || sp.outerKind === 'tailcoat' ? TAIL_ENDS : []), ...(sp.hero ? EYES : [])];
 const BONE_NAMES = ['Hips', 'Spine', 'Chest', 'Neck', 'Head', 'UpperArmL', 'LowerArmL', 'HandL', 'UpperArmR', 'LowerArmR', 'HandR',
   'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR', 'Belly', 'HairA', 'HairB', 'CoatL', 'CoatR',
   // the face (expressions; the game blinks the lids) and the hands (two finger bones curl all four fingers, and the thumb)
   ...FACE_BONES, 'FingL1', 'FingL2', 'ThumbL', 'FingR1', 'FingR2', 'ThumbR',
   // the creep's coat fronts, last so no other figure's joint numbers move and only he carries them (see coatPose)
   ...COAT_BONES];
-const PARENT = { Hips: -1, Spine: 'Hips', Chest: 'Spine', Neck: 'Chest', Head: 'Neck', UpperArmL: 'Chest', LowerArmL: 'UpperArmL', HandL: 'LowerArmL',
+const PARENT = { EyeL: 'Head', EyeR: 'Head', Hips: -1, Spine: 'Hips', Chest: 'Spine', Neck: 'Chest', Head: 'Neck', UpperArmL: 'Chest', LowerArmL: 'UpperArmL', HandL: 'LowerArmL',
   UpperArmR: 'Chest', LowerArmR: 'UpperArmR', HandR: 'LowerArmR', UpperLegL: 'Hips', LowerLegL: 'UpperLegL', FootL: 'LowerLegL',
   UpperLegR: 'Hips', LowerLegR: 'UpperLegR', FootR: 'LowerLegR', Belly: 'Spine', HairA: 'Head', HairB: 'HairA', CoatL: 'Hips', CoatR: 'Hips',
   ...Object.fromEntries(FACE_BONES.map((n) => [n, 'Head'])), FingL1: 'HandL', FingL2: 'FingL1', ThumbL: 'HandL', FingR1: 'HandR', FingR2: 'FingR1', ThumbR: 'HandR',
@@ -84,6 +85,10 @@ function skeleton(sp) {
   // the face bones sit where the sculpted head puts its features; the hand bones at the knuckles and the thumb
   const M = headOf(sp, world);
   for (const n of FACE_BONES) world[n] = M.bones[n];
+  if (sp.hero) for (const side of ['L','R']) {
+    world['Eye'+side] = M.E[side].c;
+    T['Eye'+side] = sub(M.E[side].c, world.Head);
+  }
   for (const sx of [1, -1]) {
     const sd = sx > 0 ? 'L' : 'R', h = handGeom(sp, sx, world);
     world['Fing' + sd + '1'] = h.k1; world['Fing' + sd + '2'] = h.k2; world['Thumb' + sd] = h.tb;
@@ -255,6 +260,8 @@ clip('idle', 2.4, true, (t) => {
     UpperLegL: { r: [-0.38, -0.1, 0.1 - sh * 0.03] }, UpperLegR: { r: [0.22, -0.2, -0.12 - sh * 0.03] },
   });
 });
+// Solo character select. The first glance lands before the head catches up.
+clip('idle_portrait', 3.6, true, () => G({}), ['rook','mika','jet','dolly']);
 clip('idle2', 2.0, true, keyed([
   [0, GUARD],
   [0.4, G({ Chest: { r: [-0.12, -0.1, 0] }, Head: { r: [0.1, 0, 0.35] }, UpperArmL: { r: [-0.35, -0.15, 0.45] }, UpperArmR: { r: [-0.4, 0.15, -0.45] }, LowerArmL: { r: [-1.7, 0, 0] }, LowerArmR: { r: [-1.7, 0, 0] } })],
@@ -1123,7 +1130,8 @@ function build(sp) {
 
   // ── head: a sculpted face (sockets, eyes and lids, nose, lips and a mouth that opens, teeth, ears) on the head envelope ──
   const M = headOf(sp, world), { hc, R, RZ, HY } = M.H, headRing = M.H.ring, F = M.F;
-  buildHead(m, M, BI, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
+  const faceJoints = hero ? Object.fromEntries(bonesOf(sp).map((name,i) => [name,i])) : BI;
+  buildHead(m, M, faceJoints, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
   if (sp.shades && hero) {
     // Close-fitting wraparounds with small brass hinges. Carry the
     // temples back to the ears, leaving daylight below the frame.
@@ -2266,7 +2274,7 @@ function grapplePose(sp,p,name,f) {
     .18*lift+.39*drive,.29*lift+.33*drive,.061+.048*lift,-.39+.32*lift);
 }
 
-function fighterPose(sp, clip, t, pose) {
+function fighterPose(sp, clip, t, pose, T) {
   if (!sp.hero) return pose;
   // Wrap the thumb across the index and middle fingers in a closed
   // guard. Keep the tip outside the padded knuckles.
@@ -2321,6 +2329,31 @@ function fighterPose(sp, clip, t, pose) {
         p['Fing'+side+'2'] = { r:[0,0,-s*1.68] };
         p['Thumb'+side] = { r:[.84,s*.36,-s*.5] };
       }
+    }
+  }
+  if (name === 'idle_portrait') {
+    // The camera is offset to the right of a three-quarter guard.
+    // Split the turn over the neck and skull. Keep the eyes on the lens
+    // as the head catches up and glance back before the loop closes.
+    const [delay, tilt, nod] = {rook:[.09,-.025,.06], mika:[.04,.068,.035],
+      jet:[.02,-.082,-.052], dolly:[.115,.033,.08]}[sp.name];
+    const look = ss(delay,delay+.10,t)*ss(3.36,3.22,t);
+    const turnIn = ss(delay+.085,delay+.49,t)*ss(3.6,3.19,t);
+    const dip = ss(.47,.69,t)*ss(1.02,.69,t);
+    const yaw = -.33*turnIn;
+    p.Neck.r[1] += .4*yaw;
+    p.Head.r = add(p.Head.r,[nod*dip,.6*yaw,tilt*turnIn]);
+    // Express the solo camera in head space at each key, including
+    // the guard's weight shift. Both eyes converge on the same point.
+    const scale = {rook:1.08, mika:.98, jet:1, dolly:1.15}[sp.name] / sp.scale;
+    const lens = qrot3(quat([0,-.78,0]), mul([.57,1.45,2.12],scale));
+    const head = fkOf(T,p,'Head');
+    const target = qrot3(qconj(head.q),sub(lens,head.p));
+    for (const eye of EYES) {
+      const [x,y,z] = sub(target,T[eye]);
+      const pitch = Math.atan2(-y,Math.hypot(x,z));
+      const gaze = Math.max(-.32,Math.min(.32,Math.atan2(x,z)));
+      p[eye] = {r:[pitch*look,gaze*look,0]};
     }
   }
   if (name === 'backfist') backfistPose(sp,p,t*60);
@@ -2422,7 +2455,7 @@ function emit(sp) {
     const n = sp.hero && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
     const times = Array.from({ length: n }, (_, i) => (i / (n - 1)) * c.len);
     const poses = times.map((t) => {
-      const pose = fighterPose(sp, c, t, { ...c.pose(t), ...faceHands(c.name, t / c.len, sp.hero) });
+      const pose = fighterPose(sp, c, t, { ...c.pose(t), ...faceHands(c.name, t / c.len, sp.hero) }, T);
       return coatPose(sp, T, c.name, t, armsOut(sp, shieldArm(sp, c.name, t, pose)));
     }), chans = [];
     for (const name of BONES) {
@@ -2439,7 +2472,7 @@ function emit(sp) {
         if (c.loop && i === n - 1) o = (poses[0][name] && poses[0][name].p) || [0, 0, 0];
         if (name === 'Hips') pos.push(T.Hips[0] + o[0] * s, T.Hips[1] * s + o[1] * s, T.Hips[2] + o[2] * s);
       });
-      const node = jointNodes[BI[name]];
+      const node = jointNodes[JI[name]];
       // face and hand bones are keyed in every clip (the game layers blinks over the lids and reads the clip's value back)
       const always = FACE_BONES.includes(name) || HAND_BONES.includes(name) || COAT_BONES.includes(name);
       if (always || rot.some((v, i) => Math.abs(v - [0, 0, 0, 1][i % 4]) > 1e-6)) chans.push({ node, path: 'rotation', times, values: rot });
@@ -2458,6 +2491,19 @@ function emit(sp) {
       const {step, contact} = stride[c.name];
       const duration = 2*step*s / (contact*travelSpeed[sp.name]);
       for (let i=0; i<n; i++) times[i] = duration*i/(n-1);
+    }
+    // Pooled rigs can leave select at any point. Restore neutral eyes
+    // on every other clip, using the final duration after stride retiming.
+    if (sp.hero && c.name !== 'idle_portrait') for (const eye of EYES) {
+      chans.push({node:jointNodes[JI[eye]], path:'rotation', times:[0,times[n-1]],
+        values:[0,0,0,1,0,0,0,1]});
+    }
+    if (c.name === 'idle_portrait') for (const channel of chans) {
+      const width = channel.path === 'rotation' ? 4 : 3;
+      if (channel.values.every((v,i) => v === channel.values[i%width])) {
+        channel.times = [0,c.len];
+        channel.values = channel.values.slice(0,2*width);
+      }
     }
     glb.anim(c.name, chans);
   }
