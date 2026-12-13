@@ -84,7 +84,8 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
   }
   road_vehicle *t=&A.trucks[A.ntrucks++];
   t->home=t->pose=(cw_xform3){v3(x,a.y,z),a.q};
-  t->driver=-1;
+  t->driver=t->gunner=t->cpu_target=-1;
+  t->aim_yaw=yaw-1.57079633f;
   t->van=van;
   cw_body3d_def bd=cw_body3d_default_def();
   bd.type=CW_BODY_STATIC; /* parked until the first driver gets in */
@@ -211,7 +212,35 @@ static void truck(float x,float z,float yaw,const float *paint,bool van) {
   m->roughness=.59f;
   m->metalness=.2f;
   tex_apply(m,KM[K_PAINT].tex,1,KM[K_PAINT].normal*tune("normal",1),1);
+  /* A low, faceted pulse pod, with luminous cyan insets. */
+  a.moving=&shell;
+  coachwork(a,(section){1.88f,-.56f,.20f,.37f,.11f},
+              (section){2.03f,-.48f,.12f,.31f,.10f},navy,true);
+  panel_box(a,-.18f,2.127f,0,.34f,.22f,.36f,alloy);
+  mesh_build pod={0};
+  vehicle localpod=vehicle_at(0,0,0,0);
+  localpod.moving=&pod;
+  static const float aqua[]={.12f,1.7f,2.2f};
+  coachwork(localpod,(section){-.24f,-.37f,.35f,.31f,.085f},
+                     (section){.063f,-.45f,.43f,.36f,.12f},tyre,false);
+  coachwork(localpod,(section){.063f,-.45f,.43f,.36f,.12f},
+                     (section){.21f,-.33f,.25f,.27f,.084f},paint,true);
+  for(int side=-1;side<=1;side+=2){
+    panel_box(localpod,.304f,.014f,side*.303f,.79f,.137f,.158f,ivory);
+    panel_box(localpod,.71f,.014f,side*.303f,.042f,.096f,.12f,aqua);
+    panel_box(localpod,-.24f,.004f,side*.35f,.201f,.074f,.074f,alloy);
+  }
+  panel_box(localpod,-.034f,.213f,0,.524f,.029f,.415f,navy);
+  for(int i=-2;i<=2;i++)
+    panel_box(localpod,.007f,.229f,i*.063f,.315f,.014f,.031f,i ? alloy : aqua);
+  panel_box(localpod,-.226f,.232f,0,.038f,.021f,.292f,aqua);
+  panel_box(localpod,-.443f,-.01f,0,.048f,.049f,.32f,aqua);
+  panel_box(localpod,.445f,.004f,0,.112f,.137f,.32f,lagoon);
+  panel_box(localpod,.509f,.004f,0,.03f,.079f,.25f,aqua);
   int left;
+  mb_separate_coplanar(&pod,1,.005f,&left);
+  t->pod=ab_draw_mesh(&pod,m);
+  pod_pose(t);
   mb_separate_coplanar(&shell,1,.005f,&left);
   t->body=ab_draw_mesh(&shell,m);
   cw_node3d_set_position(t->body,t->pose.p);

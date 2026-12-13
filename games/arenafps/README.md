@@ -66,10 +66,21 @@ accelerate, back to brake and reverse, and sideways to steer. Hold South to brak
 Use the right stick to look around. Click it again to get out by a clear door.
 If no exit is clear, move away from the obstruction and try again.
 
-Each truck carries one player. Split-screen players can drive separate vehicles.
+Each pickup and van carries a driver and a gunner. A second player can click the
+right stick beside a slow or stopped vehicle to join. In team modes the seats
+are reserved for teammates. In free-for-all two players can share a ride.
+The gunner aims the roof pulse pod with the right stick and fires with the right
+trigger or right shoulder button. Click the right stick to leave either seat.
+If the driver leaves first, the gunner can press North to take the wheel.
+
+Drivers can press North to toggle a CPU gunner when the second seat is empty.
+The CPU is built into the pod and earns points for the driver. A human joining
+takes priority and switches off the CPU. The driver can turn it back on after
+the passenger leaves. Split-screen players can also drive separate vehicles.
+
 The trucks use Cartwheel’s four-wheel suspension and tire physics. Parked trucks
 stop simulating when they settle. The navigation mesh uses their starting positions.
-Bots stay on foot and the skiffs on Terraces remain scenery.
+Regular match bots stay on foot and the skiffs on Terraces remain scenery.
 
 Run the controller test after building `arenafps_auto` with
 `node deps/cartwheel-engine/tools/with-gpu-suite.mjs driving node tests/arenafps-driving.mjs`.

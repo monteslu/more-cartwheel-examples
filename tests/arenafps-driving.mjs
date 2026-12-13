@@ -9,9 +9,9 @@ const rd = romdev({session:'arena-driving-'+process.pid});
 const use = {r3:true}, forward = {axes:{ly:-1}}, brake = {south:true};
 const read = (i=0,h=0) => rd.cmd(`truck ${i} ${h}`);
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
-async function match(map,players) {
+async function match(map,players,mode=0) {
   await rd.set({},{});
-  assert.equal((await rd.cmd(`match ${map} 0 0 ${players}`)).ok,true);
+  assert.equal((await rd.cmd(`match ${map} ${mode} 0 ${players}`)).ok,true);
   await rd.step(20);
   assert.equal(await rd.read('game.arena'),map);
   assert.equal((await read()).driver,-1);
@@ -60,6 +60,63 @@ try {
       await rd.seq([[brake,50,brake],[use,2,{}],[{},4,{}]]);
       assert.equal((await read()).driver,-1);
       assert.equal((await read(1,1)).driver,b.seat);
+      await checkDraws();
+    }
+    // Board the same truck. A human takes over from the CPU without
+    // interrupting the driver, then keeps the seat through a driver exit.
+    const change={north:true}, pulse={axes:{rt:1,rx:.49}};
+    for(const map of [3,1]){
+      await match(map,2);
+      const a=await rd.cmd('truck 0 0 place'), b=await rd.cmd('truck 0 1 place');
+      await rd.seq([[{},4,{}],[use,2,{}],[{},3,{}],[change,2,{}],[{},3,{}]]);
+      const cpu=await read();
+      assert.equal(cpu.cpu,1);
+      await rd.seq([[{},2,use],[forward,45,pulse]]);
+      const crew=await read(0,1);
+      console.log(gpu,map,'crew',crew);
+      assert.equal(crew.driver,a.seat);
+      assert.equal(crew.gunner,b.seat);
+      assert.equal(crew.cpu,0);
+      assert.ok(distance(a,crew)>.5 && crew.gap<1);
+      assert.ok(crew.pulses>=6 && Math.abs(crew.aim-cpu.aim)>.25);
+      assert.ok(Math.abs(crew.yaw-crew.aim)<.001);
+      await rd.seq([[brake,60,{}],[use,2,{}],[{},8,{}]]);
+      const parked=await read();
+      assert.equal(parked.driver,-1);
+      assert.equal(parked.gunner,b.seat);
+      await rd.seq([[{},2,change],[{},12,forward]]);
+      const takeover=await read();
+      assert.equal(takeover.driver,b.seat);
+      assert.equal(takeover.gunner,-1);
+      assert.ok(takeover.speed>0);
+      await rd.seq([[{},30,brake],[{},2,use],[{},5,{}]]);
+      assert.equal((await read()).driver,-1);
+      await checkDraws();
+    }
+    // P2 moves into the open and stays there through spawn protection.
+    await match(3,2);
+    for(const h of [0,1]) await rd.cmd(`truck 0 ${h} place`);
+    await rd.seq([[{},4,{}],[use,2,{}],[{},3,{}],[change,2,{}],
+                  [{},64,{axes:{ly:1}}],[{},92,{}]]);
+    const auto=await read(), hp=await rd.read('fighters.hp');
+    console.log(gpu,'CPU',auto.pulses,hp.slice(0,2));
+    assert.ok(auto.cpu && auto.pulses>0 && hp[1]<100 && hp[0]===100);
+    await rd.seq([[change,2,{}],[{},25,{}]]);
+    const off=await read();
+    assert.ok(!off.cpu && off.pulses===auto.pulses);
+    await checkDraws();
+    // The same two players are opponents in TDM and allies in co-op.
+    for(const mode of [1,2]){
+      await match(1,2,mode);
+      const a=await rd.cmd('truck 0 0 place'), b=await rd.cmd('truck 0 1 place');
+      await rd.seq([[{},4,{}],[use,2,{}],[{},3,{}],[{},2,use],[{},30,{}]]);
+      const seats=await read();
+      assert.equal(seats.driver,a.seat);
+      assert.equal(seats.gunner,mode===1 ? -1 : b.seat);
+      await rd.seq([[{},2,use],[{},5,{}]]);
+      const single=await read();
+      assert.equal(single.driver,a.seat);
+      assert.equal(single.gunner,-1);
       await checkDraws();
     }
     await match(3,1);

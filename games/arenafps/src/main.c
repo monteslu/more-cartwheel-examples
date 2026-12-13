@@ -733,7 +733,7 @@ static t3_vec3 spread_dir(const fighter *f, float spread, float ay, float ap) {
 }
 
 /* one hitscan ray from the muzzle; rail pierces fighters */
-static void trace(fighter *f, int self_i, t3_vec3 o, t3_vec3 d, const weapon *w, bool pierce) {
+static void trace(fighter *f, int self_i, t3_vec3 o, t3_vec3 d, const weapon *w, bool pierce, int crew) {
   const float RANGE = 120;
   t3_vec3 wp, wn;
   float tw = RANGE;
@@ -745,7 +745,7 @@ static void trace(fighter *f, int self_i, t3_vec3 o, t3_vec3 d, const weapon *w,
   bool heads[MAXF];
   for (int i = 0; i < G.nf; i++) {
     fighter *o2 = F(i);
-    if (i == self_i || !o2->active || !o2->alive) continue;
+    if (i == self_i || i == crew || !o2->active || !o2->alive) continue;
     bool head = false;
     float t = ray_fighter(o2, o, d, tw, &head);
     if (t < 0) continue;
@@ -765,7 +765,7 @@ static void trace(fighter *f, int self_i, t3_vec3 o, t3_vec3 d, const weapon *w,
     t3_vec3 hp = v3add(o, v3scale(d, ts[k]));
     if (!enemies(f, v)) { if (!pierce) { best = ts[k]; hit_world = false; } continue; }
     fx_spark(hp, v3scale(d, -1), 1);
-    damage(v, f, w->damage, d, w->knock, f->weapon, heads[k]);
+    damage(v, f, w->damage, d, w->knock, (int)(w-W), heads[k]);
     if (!pierce) { best = ts[k]; hit_world = false; }
   }
   t3_vec3 end = v3add(o, v3scale(d, pierce ? tw : best));
@@ -1049,7 +1049,7 @@ static void do_fire(fighter *f, int idx) {
     bullet_assist(f, idx, &ay, &ap);
     for (int k = 0; k < w->pellets; k++) {
       t3_vec3 d = spread_dir(f, w->spread, ay, ap);
-      trace(f, idx, k == 0 ? muzzle : muzzle, d, w, w->kind == 2);
+      trace(f, idx, muzzle, d, w, w->kind == 2, -1);
     }
     fx_play(f->weapon == 0 ? SND_RIFLE : f->weapon == 1 ? SND_SCATTER : SND_RAIL, e, 0.8f, 0.97f + cw_rng_float(&G.rng) * 0.06f);
     /* a person's own casing leaves the gun's port, low on the right of the view: from the eye's muzzle point it filled the screen */
@@ -3518,7 +3518,10 @@ static void sync_nodes(void) {
       last_yaw[h] = yaw;
     }
     road_vehicle *truck=driving(f);
-    if(truck && f->alive) road_camera(truck,&e,&yaw,&pitch);
+    if(truck && f->alive){
+      if(truck->gunner==SEAT[h]) e=pod_eye(truck),yaw=truck->aim_yaw,pitch=truck->aim_pitch;
+      else road_camera(truck,&e,&yaw,&pitch);
+    }
     KC.eye[h] = e, KC.yaw_now[h] = yaw, KC.pitch_now[h] = pitch;
     t3_vec3 d = look_dir(yaw, pitch);
     t3_vec3 right = v3norm(v3cross(d, v3(0, 1, 0))), up = v3cross(right, d);
@@ -4268,6 +4271,16 @@ static void hud_view(int h) {
     cw_r2d_rect(cw_rect_make(r.x + r.w - u * 0.5f, r.y, u * 0.5f, r.h), c);
   }
   road_vehicle *ride=driving(f);
+  bool gunner=ride && ride->gunner==SEAT[h];
+  if (f->alive && gunner) {
+    float radius=u*(.48f+.024f*ride->pulse_wait);
+    cw_color cyan=cw_rgba(.32f,1,1,.97f);
+    cw_r2d_rect(cw_rect_make(cx-2,cy-2,4,4),cyan);
+    for(int i=-1;i<=1;i+=2){
+      cw_r2d_line(cw_v2(cx+i*radius,cy),cw_v2(cx+i*(radius+.54f*u),cy),2,cyan);
+      cw_r2d_line(cw_v2(cx,cy+i*radius),cw_v2(cx,cy+i*(radius+.54f*u)),2,cyan);
+    }
+  }
   if (f->alive && !ride) {
     /* crosshair, a gap that opens with the weapon's spread, a hit marker in red */
     float gap = u * (0.35f + (f->weapon == 1 ? 1.2f : 0.25f) + f->kick * 20 + (f->weapon == 0 ? f->recoil_p * 40 : 0)), len = u * 0.7f, th = CW_MAX(2.0f, u * 0.12f);
@@ -4277,6 +4290,9 @@ static void hud_view(int h) {
     cw_r2d_rect(cw_rect_make(cx - th / 2, cy - gap - len, th, len), cc);
     cw_r2d_rect(cw_rect_make(cx - th / 2, cy + gap, th, len), cc);
     cw_r2d_rect(cw_rect_make(cx - th / 2, cy - th / 2, th, th), cw_rgba(1, 1, 1, 1));
+  }
+  if (f->alive && (!ride || gunner || ride->cpu)) {
+    float th = CW_MAX(2.0f, u * 0.12f);
     if (G.hit_marker[h] > 0.05f) {
       float a = G.hit_marker[h], d = u * 0.9f;
       cw_color hc = cw_rgba(1, 0.2f, 0.15f, a);
@@ -4355,7 +4371,7 @@ static void hud_view(int h) {
       cw_r2d_rect(cw_rect_make(bar+bw*j*.25f,y,.065f*u,bh),cw_rgba(.025f,.057f,.092f,.92f));
   }
   if(ride){
-    snprintf(s,sizeof s,"%s %d km/h",ride->car.speed<-.5f ? "R" : "D",(int)(fabsf(ride->car.speed)*3.6f+.5f));
+    snprintf(s,sizeof s,"%s%s %d km/h",gunner ? "PULSE   " : ride->cpu ? "CPU   " : ride->gunner>=0 ? "CREW   " : "",ride->car.speed<-.5f ? "R" : "D",(int)(fabsf(ride->car.speed)*3.6f+.5f));
     hud_label(s,right-measure(s,wsz,0).width-2*pad,mid-.5f*name_h,wsz,u,mint,false);
   }else{
     snprintf(s,sizeof s,"%d",f->ammo[f->weapon]);
@@ -4466,7 +4482,11 @@ static void hud_view(int h) {
   bool hints = !ride && !nearby && cw_shell_prompts_shown() && cw_shell_screen_now() != CW_SHELL_PAUSE && G.state == ST_PLAY && G.match_ticks < 60 * 9 && f->alive && f->deaths == 0 && f->score == 0;
   float free_bottom = block_top;
   if((ride || nearby) && cw_shell_prompts_shown() && G.state==ST_PLAY){
-    const char *msg=ride ? "{move_forward|move_back} drive   {move_left|move_right} steer   {jump} brake   {vehicle} exit" :
+    const char *msg=gunner ? (ride->driver<0 ? "{fire} pulse   {weapon_next} drive   {vehicle} exit" :
+        "{look_left|look_right} aim   {fire} pulse   {vehicle} exit") :
+        ride && ride->gunner<0 ? "{move_forward|move_back} drive   {jump} brake   {weapon_next} CPU gunner   {vehicle} exit" :
+        ride ? "{move_forward|move_back} drive   {move_left|move_right} steer   {jump} brake   {vehicle} exit" :
+        nearby->driver>=0 ? "{vehicle} Join as gunner" :
         nearby->van ? "{vehicle} Drive van" : "{vehicle} Drive pickup";
     float size=body(.63f*u);
     cw_vec2 dim=cw_prompt_text_size(G.font,msg,h,size);

@@ -143,12 +143,27 @@ extern const arena_info ARENA_INFO[ARENAS];
 typedef struct road_vehicle {
   cw_vehicle3d car;
   cw_xform3 home, pose;
-  cw_node body, wheels[4];
-  int driver, tipped, parked;
+  cw_node body, wheels[4], pod;
+  int driver, gunner, tipped, parked;
+  int pulse_wait, pulses, cpu_target;
+  bool cpu, trigger;
+  float aim_yaw, aim_pitch;
   bool van, rolling, brake;
   float steering, throttle, orbit, tilt, rpm, camera_yaw, arm;
   cw_voice motor;
 } road_vehicle;
+
+/* The roof pod has its own orientation so the second view stays
+ * level over uneven terrain. Local +X is its forward direction. */
+static inline t3_vec3 pod_origin(const road_vehicle *t) {
+  return v3add(t->pose.p,t3_vec3_apply_quat(v3(-.18f,2.44f,0),t->pose.q));
+}
+static inline void pod_pose(road_vehicle *t) {
+  t3_quat yaw=t3_quat_from_axis_angle(v3(0,1,0),t->aim_yaw+1.57079633f);
+  t3_quat pitch=t3_quat_from_axis_angle(v3(0,0,1),t->aim_pitch);
+  cw_node3d_set_position(t->pod,pod_origin(t));
+  cw_node3d_set_quaternion(t->pod,t3_quat_multiply(yaw,pitch));
+}
 
 typedef struct arena {
   road_vehicle trucks[5];

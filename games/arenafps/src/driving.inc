@@ -1,8 +1,8 @@
-/* Each truck owns its seat. Fighter indices survive split-screen camera
+/* Each truck owns both seats. Fighter indices survive split-screen camera
  * changes and are released when the player leaves that fighter. */
 static road_vehicle *driving(const fighter *f) {
   for(int i=0;i<A.ntrucks;i++)
-    if(A.trucks[i].driver==f-G.f) return &A.trucks[i];
+    if(A.trucks[i].driver==f-G.f || A.trucks[i].gunner==f-G.f) return &A.trucks[i];
   return NULL;
 }
 static t3_vec3 road_point(const road_vehicle *t,float x,float y,float z) {
@@ -20,7 +20,9 @@ static road_vehicle *near_truck(const fighter *f) {
   road_vehicle *result=NULL;
   for(int i=0;i<A.ntrucks;i++){
     road_vehicle *t=&A.trucks[i];
-    if(t->driver>=0 || fabsf(t->car.speed)>3) continue;
+    if((t->driver>=0 && t->gunner>=0) || fabsf(t->car.speed)>3) continue;
+    int other=t->driver>=0 ? t->driver : t->gunner;
+    if(other>=0 && G.mode!=MODE_DM && enemies(f,F(other))) continue;
     float d=v3len(v3sub(t->pose.p,f->mv.position));
     if(d<best && road_clear(t,chest_pos(f))) best=d,result=t;
   }
@@ -46,18 +48,32 @@ static bool road_exit(const road_vehicle *t,int who,t3_vec3 *out) {
   return false;
 }
 static void road_release(road_vehicle *t,fighter *f) {
-  t->driver=-1;
-  t->throttle=t->steering=t->tilt=t->orbit=0;
-  t->brake=true;
+  if(t->gunner==f-G.f){
+    t->gunner=-1;
+    t->trigger=false;
+  }else{
+    t->driver=-1;
+    t->cpu=false;
+    t->throttle=t->steering=t->tilt=t->orbit=0;
+    t->brake=true;
+  }
   cw_mover3d_teleport(&f->mv,f->mv.position);
   f->mv.velocity=v3(0,0,0);
   f->pitch=0;
   if(cw_node_valid(f->body)) cw_node_set(f->body,"visible",cw_val_bool(true));
 }
+static void road_take_wheel(road_vehicle *t,int idx) {
+  t->driver=idx;
+  t->parked=0;
+  t->arm=1;
+  t3_vec3 nose=t3_vec3_apply_quat(v3(1,0,0),t->pose.q);
+  t->camera_yaw=cw_atan2(-nose.x,-nose.z);
+}
 static bool road_input(fighter *f,int idx,cw_vec2 mv,cw_vec2 look) {
   road_vehicle *t=driving(f);
   int h=f->human;
   bool use=G.ticks>=A.use_after[h] && cw_action_just_pressed(h,G.vehicle);
+  bool change=cw_action_just_pressed(h,G.w_next);
   if(!t){
     if(!use || !(t=near_truck(f))) return false;
     if(!t->rolling){
@@ -65,17 +81,35 @@ static bool road_input(fighter *f,int idx,cw_vec2 mv,cw_vec2 look) {
       t->rolling=true;
     }
     A.use_after[h]=G.ticks+24;
-    t->driver=idx;
-    t->parked=0;
-    t->arm=1;
-    t3_vec3 nose=t3_vec3_apply_quat(v3(1,0,0),t->pose.q);
-    t->camera_yaw=cw_atan2(-nose.x,-nose.z);
+    if(t->driver<0) road_take_wheel(t,idx);
+    else {
+      t->gunner=idx;
+      t->cpu=false;
+    }
     f->sprint=f->mv.on_floor=false;
     if(cw_node_valid(f->body)) cw_node_set(f->body,"visible",cw_val_bool(false));
   }else if(use && road_exit(t,idx,&f->mv.position)){
     A.use_after[h]=G.ticks+24;
     road_release(t,f);
     return true;
+  }
+  if(t->gunner==idx){
+    if(change && t->driver<0){
+      t->gunner=-1;
+      t->trigger=false;
+      road_take_wheel(t,idx);
+      change=false;
+    }else{
+      float turn=3.1f*TICK_DT;
+      t->aim_yaw=cw_wrap_angle(t->aim_yaw-turn*look.x*fabsf(look.x));
+      t->aim_pitch=cw_clampf(t->aim_pitch-turn*look.y*fabsf(look.y),-.55f,.94f);
+      t->trigger=cw_action_pressed(h,G.fire);
+      return true;
+    }
+  }
+  if(change && t->gunner<0){
+    t->cpu=!t->cpu;
+    t->cpu_target=-1;
   }
   float speed=fabsf(t->car.speed);
   t->throttle=-mv.y;
@@ -86,6 +120,66 @@ static bool road_input(fighter *f,int idx,cw_vec2 mv,cw_vec2 look) {
   t->tilt+=(-look.y*.41f-t->tilt)*.12f;
   return true;
 }
+static t3_vec3 pod_eye(const road_vehicle *t) {
+  /* Keep the camera above the pod in its own frame, even looking up. */
+  t3_vec3 d=look_dir(t->aim_yaw,t->aim_pitch);
+  t3_vec3 up=v3cross(v3norm(v3cross(d,v3(0,1,0))),d);
+  return v3add(pod_origin(t),v3add(v3scale(up,.43f),v3scale(d,-.09f)));
+}
+static bool cpu_pod(road_vehicle *t,t3_vec3 eye) {
+  fighter *driver=F(t->driver);
+  if(G.ticks%12==0){
+    float best=42;
+    t->cpu_target=-1;
+    for(int i=0;i<G.nf;i++){
+      fighter *o=F(i);
+      if(!o->active || !o->alive || !enemies(driver,o)) continue;
+      float dist=v3len(v3sub(chest_pos(o),eye));
+      if(dist<best && !arena_ray(eye,chest_pos(o),NULL,NULL)) best=dist,t->cpu_target=i;
+    }
+  }
+  if(t->cpu_target<0 || t->cpu_target>=G.nf) return false;
+  fighter *o=F(t->cpu_target);
+  if(!o->active || !o->alive || !enemies(driver,o)) return false;
+  t3_vec3 d=v3sub(chest_pos(o),eye);
+  float dy=cw_wrap_angle(cw_atan2(-d.x,-d.z)-t->aim_yaw);
+  float dp=cw_atan2(d.y,sqrtf(d.x*d.x+d.z*d.z))-t->aim_pitch;
+  t->aim_yaw=cw_wrap_angle(t->aim_yaw+cw_clampf(dy,-.04f,.04f));
+  t->aim_pitch=cw_clampf(t->aim_pitch+cw_clampf(dp,-.03f,.03f),-.55f,.94f);
+  return fabsf(dy)+fabsf(dp)<.045f && !t->pulse_wait && !arena_ray(eye,chest_pos(o),NULL,NULL);
+}
+static void pod_tick(road_vehicle *t) {
+  t3_vec3 eye=pod_eye(t);
+  if(t->pulse_wait>0) t->pulse_wait--;
+  bool pulse=false;
+  int owner=t->gunner;
+  if(owner>=0){
+    fighter *f=F(owner);
+    f->mv.position=road_point(t,-.45f,.58f,0);
+    f->mv.velocity=cw_body3d_velocity(t->car.chassis);
+    f->yaw=t->aim_yaw;
+    f->pitch=t->aim_pitch;
+    pulse=t->trigger;
+  }else if(t->cpu && t->driver>=0){
+    owner=t->driver;
+    pulse=cpu_pod(t,eye);
+    eye=pod_eye(t);
+  }else{
+    t3_vec3 nose=t3_vec3_apply_quat(v3(1,0,0),t->pose.q);
+    t->aim_yaw=cw_atan2(-nose.x,-nose.z);
+    t->aim_pitch=0;
+  }
+  pod_pose(t);
+  if(pulse && !t->pulse_wait){
+    fighter *f=F(owner);
+    f->spawn_guard=0;
+    t->pulse_wait=t->cpu ? 15 : W[0].cooldown;
+    t->pulses++;
+    if(f->human==0) G.p1[0]++;
+    trace(f,owner,eye,look_dir(t->aim_yaw,t->aim_pitch),&W[0],false,t->driver);
+    fx_play(SND_RAIL,eye,.48f,1.43f);
+  }
+}
 static bool trucks_active(void) {
   for(int i=0;i<A.ntrucks;i++) if(A.trucks[i].rolling) return true;
   return false;
@@ -94,10 +188,12 @@ static void road_tick(void) {
   for(int i=0;i<A.ntrucks;i++){
     road_vehicle *t=&A.trucks[i];
     if(!t->rolling) continue;
-    if(t->driver>=0){
-      fighter *f=F(t->driver);
+    for(int seat=0;seat<2;seat++){
+      int who=seat ? t->gunner : t->driver;
+      if(who<0) continue;
+      fighter *f=F(who);
       if(!f->active || !f->alive || f->human<0 || f->human>=G.players || SF(f->human)!=f){
-        if(f->alive) road_exit(t,t->driver,&f->mv.position);
+        if(f->alive) road_exit(t,who,&f->mv.position);
         road_release(t,f);
       }
     }
@@ -131,6 +227,7 @@ static void road_tick(void) {
       t->tipped=0;
     }
     fx_motor(t);
+    pod_tick(t);
     cw_node3d_set_position(t->body,t->pose.p);
     cw_node3d_set_quaternion(t->body,t->pose.q);
     for(int k=0;k<4;k++){
@@ -145,7 +242,7 @@ static void road_tick(void) {
       t3_vec3 dir=t3_vec3_apply_quat(v3(1,0,0),t->pose.q);
       f->yaw=cw_atan2(-dir.x,-dir.z);
       t->camera_yaw=cw_wrap_angle(t->camera_yaw+CW_CLAMP(cw_wrap_angle(f->yaw-t->camera_yaw)*.2f,-.058f,.058f));
-    }else{
+    }else if(t->gunner<0){
       /* Once the parking brake has settled the truck, stop casting four
        * suspension rays per tick until another player takes this seat. */
       bool still=c->contacts>=3 && v3len(cw_body3d_velocity(c->chassis))<.12f &&
@@ -163,7 +260,7 @@ static void road_camera(road_vehicle *t,t3_vec3 *eye,float *yaw,float *pitch) {
   *pitch=-.24f+t->tilt;
   /* Arm starts above the roof, so even a rear bumper against a wall
    * leaves a view over the cab. Retract immediately, extend gradually. */
-  t3_vec3 pivot=v3add(t->pose.p,v3(0,t->van ? 2.48f : 2.2f,0));
+  t3_vec3 pivot=v3add(t->pose.p,v3(0,2.72f,0));
   t3_vec3 arm=v3scale(look_dir(*yaw,*pitch),-6.6f);
   cw_phys_filter filter=cw_phys_filter_layers(~(1u<<2));
   filter.ignore_body=t->car.chassis.id;
@@ -197,7 +294,7 @@ static void cmd_truck(int argc,const char **argv,cw_reply *r) {
     f->pitch=-.21f;
     A.test_pads |= 1u<<h;
   }
-  cw_reply_printf(r,"{\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
-      t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
+  cw_reply_printf(r,"{\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
+      t->gunner,t->cpu,t->pulses,t->aim_yaw,t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
 }
 #endif
