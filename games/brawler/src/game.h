@@ -199,6 +199,7 @@ void level_apply_bake(void); /* the scenery's bake now, not at the next level_up
 void level_free(void);
 void level_update(void);
 void level_camera(float dt);
+void level_portrait_light(int stage, bool portrait);
 int stage_wave_count(int stage);
 void stage_wave_load(int stage, int wave);
 const char *stage_name(int stage);
@@ -262,7 +263,7 @@ bool rig_bone_xf(const spring_rig *s, const char *bone, t3_vec3 *p, t3_quat *q);
 t3_vec3 rig_bone_point(const spring_rig *s, const char *bone, t3_vec3 local);
 void sb_jolt(spring_rig *s, float x, float y, float z);
 void sb_step(spring_rig *s, t3_vec3 pos, float yaw, float dt);
-void face_express(spring_rig *s, const char *clip, float u);
+void face_express(spring_rig *s, const char *clip, float u, int portrait);
 enum { FACE_PLAIN, FACE_FEAR, FACE_ANGER, FACE_BLISS };
 void face_temper(spring_rig *s, int temper);
 int temper_of(int def); /* sim.c: FACE_FEAR, FACE_ANGER, FACE_BLISS or FACE_PLAIN by character */ /* how a face takes a hit (secondary.c clip_face) */

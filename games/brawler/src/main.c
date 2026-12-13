@@ -131,8 +131,9 @@ static bool hero_taken(int seat, int def) {
 static void pick_open(void) {
   memset(&g_pick, 0, sizeof g_pick);
   g_pick.on = true;
+  if (ui_pick_portrait()) level_portrait_light(W.stage, true);
   g_freeze = true; /* the fighters stand and turn to the camera (sim.c ent_yaw) */
-  { extern float g_freeze_yaw; g_freeze_yaw = ui_pick_portrait() ? 0.96f : 0.3f; }
+  { extern float g_freeze_yaw; g_freeze_yaw = ui_pick_portrait() ? 0.78f : 0.3f; }
   for (int i = 0; i < W.players; i++) /* each seat starts on a hero nobody else holds */
     if (hero_taken(i, g_heroes[i]))
       for (int k = 0; k < NHEROES; k++) if (!hero_taken(i, HEROES[k])) { sim_set_hero(i, HEROES[k]); break; }
@@ -166,12 +167,14 @@ static void pick_update(void) {
   g_pick.left = ready == n ? 0 : want - g_pick.wait;
   if (ready == n || (ready > 0 && !sw_pick_wait && g_pick.wait >= want)) {
     for (int i = 0; i < n; i++) g_absent[i] = !g_pick.ready[i] && !g_pick.touched[i];
+    level_portrait_light(W.stage, false);
     sim_pick_done();
     g_pick.on = false;
     g_freeze = false;
   }
   level_camera(1.0f / TPS);
   if (g_pick.on) { /* the select's camera: close on the fighters, who turn toward it */
+    chars_secondary(); /* keep the faces and hair moving while the match clock is stopped */
     float cx = 0, cz = 0; int k = 0;
     for (int i = 0; i < W.players; i++) if (W.p[i].used) cx += W.p[i].x, cz += W.p[i].z, k++;
     if (k) cx /= (float)k, cz /= (float)k;

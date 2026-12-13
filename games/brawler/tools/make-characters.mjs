@@ -143,7 +143,24 @@ function headOf(sp, world) {
     const zf = front(t) * HY, zb = rear(t) * HY, cz = hc[2] + (zf + zb) / 2 * (K.d), rz = Math.abs(zf - zb) / 2 * K.d;
     return { c: [0, hc[1] + HY * t, cz], U: [1, 0, 0], V: [0, 0, 1], ru: Math.max(0.002, R * wide(t) * cap * k + add2), rv: Math.max(0.002, rz * k + add2), e: lerp(2.2, 2.5 + 0.5 * (K.jaw - 1), ss(0.3, -0.3, t)) };
   };
-  const M = headModel({ hc, R, RZ, HY, HS, ring }, faceParams(sp.face));
+  const features = faceParams(sp.face);
+  if (sp.hero) {
+    // The lids, eyeball and underlying bone all follow the same landmarks.
+    // Keep the opening within the 0.74 rad travel of the blink morph.
+    features.eyeR *= sp.shades ? 1 : 1.09;
+    features.lidUp += .026;
+    features.lidLow -= .011;
+    features.prot += .017;
+    features.eyeX -= .01;
+    features.browTilt *= .87;
+    features.browThick *= .9;
+    features.socket *= .84;
+    features.tm = -.555;
+    features.mw *= sp.name === 'mika' ? 1.16 : 1.045;
+    features.relax = .96;
+    features.naso *= .8;
+  }
+  const M = headModel({ hc, R, RZ, HY, HS, ring }, features);
   HEADS.set(sp.name, M);
   return M;
 }
@@ -885,7 +902,7 @@ function build(sp) {
     }
     }
     if (top === 'tank') { // straps over the shoulders and skin above
-      skinUpper(shirtTop - 0.02);
+      if (!hero) skinUpper(shirtTop - .02);
       if (hero) {
         // Each half of the yoke climbs from the ribcage, opens at
         // the armhole and returns over the shoulder. Binding follows
@@ -894,7 +911,7 @@ function build(sp) {
         const scoopStart = front=>front ? shirtTop+.031 : ySh-.032;
         const panel = (y, side, front, trim) => {
           const u = ss(shirtTop, ySh+.056, y);
-          const outer = (.48 + .18*u)*ss(shirtTop-.016, ySh-.042, y) - .68*ss(ySh+.017,ySh+.057,y);
+          const outer = (.37 + .13*u)*ss(shirtTop-.016, ySh-.042, y) - .51*ss(ySh-.01,ySh+.061,y);
 
           const edge = trim ? .005 : 0;
           const r = ringAt(y, 1.05, 1.06, .012+edge, torsoMod(y));
@@ -1019,13 +1036,42 @@ function build(sp) {
   // a thick neck grows sideways more than forward. Its top stays inside the skull so turning the head never opens a gap.
   const hcN = hN.hc, hyN = hN.HY, yTop = hcN[1] - 0.12 * hyN, nd = NECKR * 0.9;
   m.lod = 0.75;
-  m.loft('skin', ys(yN - 0.02, yTop, 0.012).map((y) => { const u = ss(yN - 0.02, yTop, y); return { c: [0, y, lerp(-0.2, -0.13, u) * hyN], U: X, V: Z, ru: NECKR * (1 + 0.42 * ss(yN + 0.045, yN - 0.01, y)), rv: nd * (1 + 0.1 * ss(yN + 0.04, yN - 0.02, y)), e: 2.2,
+  // Carry the throat forward into the back of the jaw. The paired muscles
+  // run from behind the ears to the notch between the collarbones.
+  if (hero) {
+    // A single continuous surface from the exposed chest to the nape
+    // prevents a hard seam across the throat when the guard twists.
+    const open = top === 'tank';
+    const rings = ys(open ? shirtTop - .02 : yN - .02, yTop, .009).map(y => {
+      const torso = ringAt(y, 1, 1, 0, a => torsoMod(y)(a) + clavicle(y, a));
+      if (open && y < yN - .011) return torso;
+      const u = ss(yN, yHd + .052, y);
+      const root = ss(yN + .042, yN - .014, y);
+      const tendon = .38 + .95*u;
+      const neck = {
+        c: [0, y, (-.19 + .29*u) * hyN], U: X, V: Z,
+        ru: NECKR * (.92 + .53*root + .09*u), rv: nd * (.95 + .15*root + .23*u), e: 2,
+        mod: a => {
+          const t = Math.abs(wrapA(a - FRONT));
+          return 1 + .076*gauss(t - tendon, .25) + .054*gauss(t, .34)*gauss(y - yHd + .019, .021);
+        }
+      };
+      if (!open) return neck;
+      const w = ss(yN - .011, yN + .034, y);
+      for (const key of ['ru', 'rv', 'e']) neck[key] = lerp(torso[key], neck[key], w);
+      neck.c[2] = lerp(torso.c[2], neck.c[2], w);
+      const shape = neck.mod;
+      neck.mod = a => lerp(torso.mod(a), shape(a), w);
+      return neck;
+    });
+    m.loft('skin', rings, { n: 40, weights: (k, P, a) => P[1] < yN + .01 ? torsoW(P, a) : headW(P), tile: .3 });
+  } else m.loft('skin', ys(yN - 0.02, yTop, 0.012).map((y) => { const u = ss(yN - 0.02, yTop, y); return { c: [0, y, lerp(-0.2, -0.13, u) * hyN], U: X, V: Z, ru: NECKR * (1 + 0.42 * ss(yN + 0.045, yN - 0.01, y)), rv: nd * (1 + 0.1 * ss(yN + 0.04, yN - 0.02, y)), e: 2.2,
     mod: (a) => 1 + 0.035 * (sp.adam === false ? 0 : 1) * gauss(wrapA(a - FRONT), 0.26) * gauss(y - (yN + 0.04), 0.018) + 0.05 * (gauss(wrapA(a - FRONT - 0.95), 0.35) + gauss(wrapA(a - FRONT + 0.95), 0.35)) * ss(yTop, yN, y) }; }), { n: 24, weights: (k, P) => (P[1] < yN + 0.01 ? torsoW(P, 0) : headW(P)), tile: 0.3 });
   m.lod = hero ? .82 : .5;
 
   // ── head: a sculpted face (sockets, eyes and lids, nose, lips and a mouth that opens, teeth, ears) on the head envelope ──
   const M = headOf(sp, world), { hc, R, RZ, HY } = M.H, headRing = M.H.ring, F = M.F;
-  buildHead(m, M, BI, { mouthInset: hero ? .12 : 0, gazeLift: hero ? .042 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
+  buildHead(m, M, BI, { mouthInset: hero ? .12 : 0, gazeLift: hero ? .016 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
   if (sp.shades && hero) {
     // Close-fitting wraparounds with small brass hinges. Carry the
     // temples back to the ears, leaving daylight below the frame.
@@ -1198,7 +1244,7 @@ function build(sp) {
   if (hairCut === 'ponytail') { // swept back over the scalp to a tie at the crown, the tail on its spring bones
     slick();
     if (hero) for (const s of [-1,1]) {
-      const p=add(hc,[s*.77*R,.49*HY,.50*RZ]);
+      const p=add(hc,[s*.76*R,.49*HY,.50*RZ]);
       // The loose hair at the temples curves back under each ear.
       const strands = Array.from({length:8}, (_,j)=>{
         const t = j/7;
@@ -1207,6 +1253,16 @@ function build(sp) {
       m.loft('hair',strands.map((q,j)=>({c:q,U:X,V:Z,ru:.012*(1-j/8),rv:.019*(1-j/8)})),
         {bone:BI.Head,n:10,tile:.14});
       card(strands,.025,.004,0,onHead);
+      // Wisps leave the main lock at different heights and sweep behind
+      // the cheek, breaking the straight silhouette at the temple.
+      for (let j = 0; j < 6; j++) {
+        const lock = strands.map((q,k) => {
+          const u = k/7;
+          return add(q,[s*(.004*j+.008*Math.sin(u*PI+j)), u*(.013*j-.009),
+            .009*Math.cos(j+u*4)-.004*j*u*u]);
+        });
+        card(lock, .009, .0015, .07*j, onHead);
+      }
     }
     const tie = add(hc, [0, HY * 0.5, -RZ * 1.03]);
     m.capsule('band', add(tie, [0, 0.008, 0.012]), add(tie, [0, -0.006, -0.01]), 0.02 * HS, 0.02 * HS, { bone: BI.Head, n: 12, caps: 2 });
@@ -1233,7 +1289,7 @@ function build(sp) {
   if (hairCut === 'bun') { // pulled tight up the head to a bun on the crown, wisps left at the nape
     slick();
     const bun = add(hc, [0, HY * 1.02, -RZ * 0.42]);
-    m.ellipsoid('hair', bun, 0.058 * HS, 0.05 * HS, 0.058 * HS, { bone: BI.Head, steps: 7, n: 18, e: 2.1, tile: 0.2, mod: (a) => 1 + 0.05 * Math.sin(a * 5) });
+    m.ellipsoid('hair', bun, 0.058 * HS, 0.05 * HS, 0.058 * HS, { bone: BI.Head, steps: hero ? 12 : 7, n: hero ? 24 : 18, e: 2.1, tile: 0.2, mod: (a) => 1 + 0.05 * Math.sin(a * 5) });
     for (let i = 0; i < 110; i++) { // strands drawn up over the scalp to the bun
       const t = lerp(0.3, 0.98, Math.pow(rnd(), 0.7)), a = PI / 2 + (rnd() * 2 - 1) * PI * 0.97, [p] = scalpPt(t, a, 0.0012 + 0.003 * rnd());
       if (t < hairEdge(((a % (2 * PI)) + 2 * PI) % (2 * PI)) + 0.06) continue;
@@ -1397,7 +1453,7 @@ function build(sp) {
   for (const sx of [1, -1]) {
     const ax = sx * sw; const sd = sx > 0 ? 'L' : 'R';
     const ringA = (y, k = 1, add = 0, fl = null) => { const [ru, rv] = armRad(y); return { c: [ax + sx * 0.008 * gauss(y - ySh, 0.05), y, 0.004], U: X, V: Z, ru: ru * k + add, rv: rv * k + add, e: 2.15, mod: fl ? (a) => armMod(y)(a) + folds(y, a, fl) : armMod(y) }; };
-    const yTop = ySh + (hero ? (cutoff ? -.041 : -.026) : cutoff ? 0 : .02), yWristEnd = yWr - 0.005; // a cut-off shirt keeps the cloth over the top of the shoulder
+    const yTop = ySh + (hero ? -.026 : cutoff ? 0 : .02), yWristEnd = yWr - 0.005; // a cut-off shirt keeps the cloth over the top of the shoulder
     const sleeveEnd = outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
     const sFolds = [[yEl + 0.04, 0.05, 0.012, BACK, 0.9], [yEl - 0.0, 0.045, 0.012, FRONT, 0.6], [yEl - 0.035, 0.04, 0.012, BACK, 0.9], [yEl + 0.08, 0.03, 0.014, null], [yWr + 0.06, 0.035, 0.012, null]];
     const skinY = ys(yWristEnd, Math.min(yTop, sleeveEnd + 0.02), 0.02).reverse();
@@ -1411,12 +1467,24 @@ function build(sp) {
         const w = Math.cos(theta), pull = 1-w;
         const r = ringA(yTop,w*k,add*w);
         r.c[0] -= sx*.046*pull*pull;
-        r.c[1] += Math.sin(theta)*(cutoff ? .046 : .079);
+        r.c[1] += Math.sin(theta)*(cutoff ? .074 : .079);
         return r;
       })
       : [{ ...ringA(yTop + 0.02, 0.1, add * 0.3), mod: null, c: [ax - sx * 0.022, yTop + 0.02, 0.0] }, { ...ringA(yTop + 0.012, 0.8 * k, add * 0.7), mod: null, c: [ax - sx * 0.01, yTop + 0.012, 0.002] }];
     if (skinY.length > 1) m.loft('skin', [...(sleeveEnd >= yTop ? dome(1, 0) : []), ...skinY.map((y) => ringA(y))], { n: 20, weights: (k, P) => armW(P, sd), tile: 0.3 });
-    if (cutoff) { // where the sleeve was cut off: a rough lip of the shirt round the arm hole, frayed by hand, nothing over the top of the shoulder
+    if (cutoff && hero) {
+      // Continue the knit over the inside of the same rounded shoulder.
+      // Cut each arc at the armhole so lifting the arm retains the sleeve line.
+      const inside = sx > 0 ? PI : 0;
+      const shell = [...dome(1.042, .008), ...ys(ySh-.104, yTop, .012).reverse().map(y => ringA(y, 1.042, .008))];
+      const cap = shell.map(r => {
+        const edge = sw + .002 - .026*ss(ySh, ySh-.105, r.c[1]);
+        const p = (Math.abs(r.c[0]) - edge) / r.ru;
+        const half = Math.acos(Math.max(-1, Math.min(.998, p)));
+        return {...r, arc:[inside-half, inside+half]};
+      });
+      m.loft(shirtMat, cap, {n:20, arc:cap[0].arc, weights:(k,P)=>armW(P,sd), uvFn:spareUV});
+    } else if (cutoff) { // where the sleeve was cut off: a rough lip of the shirt round the arm hole, frayed by hand, nothing over the top of the shoulder
       const inA = sx > 0 ? PI : 0, l0 = m.lod, yy = ys(ySh - 0.08, ySh + 0.012, 0.0065).reverse(); m.lod = 1;
       m.loft(shirtMat, yy.map((y, i) => { const t = (y - (ySh - 0.08)) / 0.092, w = (0.3 + 1.35 * Math.pow(Math.max(0, Math.sin(t * PI)), 0.8)) + 0.2 * (noise1(i * 1.7, 31 + sx) - 0.5) + 0.12 * (noise1(i * 4.1, 37 + sx) - 0.5), r = ringA(y, 1.03, 0.006); return { ...r, arc: [inA - w, inA + w] }; }), { n: 8, arc: [inA - 1.6, inA + 1.6], weights: (k, P) => armW(P, sd), tile: shirtTile,uvFn:spareUV });
       m.lod = l0;
@@ -1628,7 +1696,7 @@ function writeFace(sp) {
   const { M } = skeleton(sp), p = sp.paint ?? {};
   const skin = skinOf(sp.colors.skin), hair = hexRaw(sp.colors.hair), col = (h) => (h == null ? undefined : Array.isArray(h) ? h : hexRaw(h));
   const t = paintFace(M, {
-    seed: seedLen(sp) * 7 + seedChar(sp), skin, hair: col(p.beardColor) ?? hair, brow: col(p.browColor) ?? hair.map((c) => c * 0.75),
+    hero: sp.hero, seed: seedLen(sp) * 7 + seedChar(sp), skin, hair: col(p.beardColor) ?? hair, brow: col(p.browColor) ?? hair.map((c) => c * 0.75),
     stubble: p.stubble ?? (sp.stubble ? 1 : 0), shadow: p.shadow ?? (sp.stubble ? 0.6 : 0), goatee: sp.goatee, chinstrap: p.chinstrap,
     frown: sp.frown, age: p.age ?? 0, freckles: p.freckles, ruddy: p.ruddy, lipstick: col(sp.lip), shadowCol: col(p.eyeShadow), shadowAmt: p.eyeShadowAmt,
     liner: p.liner, rouge: col(p.rouge), war: col(sp.war), scars: p.scars ?? (sp.scar ? [[0.3, 0.32, 0.5, -0.12, 0.012, true]] : []), tattoos: p.tattoos,
@@ -1636,7 +1704,7 @@ function writeFace(sp) {
     hairEdge: sp.hair === 'pompadour' ? pompEdge : ['crop', 'long', 'ponytail', 'bun', 'cap', 'capback', 'foamcap', 'hardhat', 'tophat', 'spiky'].includes(sp.hair) ? (a) => hairlineEdge(a, sp.hairlineH ?? 0.56, sp.recede ?? 0.08) : undefined, hairFade: sp.hair === 'pompadour' ? 0.14 : 0.09,
   }, 512);
   writeSet(TEX, 'face_' + sp.name, t, 2.2);
-  writeSet(TEX, 'eye_' + sp.name, paintEye(sp.eyes ? hexRaw(sp.eyes) : col(p.iris) ?? [0.3, 0.19, 0.1], 128, seedLen(sp)), 1.0);
+  writeSet(TEX, 'eye_' + sp.name, paintEye(sp.eyes ? hexRaw(sp.eyes) : col(p.iris) ?? [0.3, 0.19, 0.1], 128, seedLen(sp), false, sp.hero), 1.0);
 }
 // The file carries the shading (glTF material extensions, read by the engine's glTF loading), so the game converts
 // nothing: ordinary cloth is matte with a soft grazing sheen and little specular; leather a thin clear coat; skin a
@@ -1651,7 +1719,7 @@ function shading(cls, t, sp) {
     const sk = hexRaw(sp.colors.skin), dark = 1 - (sk[0] + sk[1] + sk[2]) / 3;
     ext.KHR_materials_sheen = { sheenColorFactor: [0.1 * (0.1 + 0.35 * t[0]), 0.1 * (0.05 + 0.2 * t[1]), 0.1 * (0.04 + 0.15 * t[2])], sheenRoughnessFactor: 0.7 };
     ext.KHR_materials_specular = { specularFactor: 0.2 }; ext.KHR_materials_ior = { ior: 1.4 };
-    return { ext, extras: { skin_shading: { scatter: [lerp(0.62, 0.55, dark), lerp(0.38, 0.32, dark), lerp(0.3, 0.24, dark)], wrap: sp.hero ? .17 : .28, translucency: lerp(0.12, 0.08, dark) } } };
+    return { ext, extras: { skin_shading: { scatter: [lerp(0.62, 0.55, dark), lerp(0.38, 0.32, dark), lerp(0.3, 0.24, dark)], wrap: sp.hero ? .14 : .28, translucency: sp.hero ? .087 : lerp(0.12, 0.08, dark) } } };
   }
   if (cls === 'hair') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((x) => 0.4 * (0.05 + 0.4 * x)), sheenRoughnessFactor: 0.5 }; ext.KHR_materials_specular = { specularFactor: 0.12 }; }
   if (cls === 'card') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((x) => 0.01 + 0.08 * x), sheenRoughnessFactor: 0.7 }; ext.KHR_materials_specular = { specularFactor: 0.08 }; ext.KHR_materials_anisotropy = { anisotropyStrength: 0.2, anisotropyRotation: PI / 2 }; }
@@ -1677,7 +1745,7 @@ function materials(glb, sp) {
     P('face', 'skin', 'face_' + sp.name, { rough: 1, normal: 1 }),
     // eyes are wet (the game gives them a glossy clear coat), lashes are hair, teeth and the mouth are their own surfaces
     P('eye', 'eye', 'eye_' + sp.name, { rough: 1, normal: 0.6 }), P('lash', 'fur', 'fab_hair', { tint: c.hair.map((x) => x * 0.35 + 0.004), rough: 1 }),
-    P('teeth', 'gloss', 'fab_skin', { tint: [0.78, 0.74, 0.64], rough: 0.62, normal: 0.2 }), P('mouth', 'gloss', 'fab_skin', { tint: [0.2, 0.035, 0.035], rough: 0.75, normal: 0.3 }),
+    P('teeth', 'gloss', 'fab_skin', { tint: sp.hero ? [.53, .49, .42] : [0.78, 0.74, 0.64], rough: 0.62, normal: 0.2 }), P('mouth', 'gloss', 'fab_skin', { tint: [0.2, 0.035, 0.035], rough: 0.75, normal: 0.3 }),
     P('nail', 'skin', 'fab_skin', { tint: c.skin.map((x, i) => x * [1.05, 0.92, 0.92][i] + 0.04), rough: 0.7, normal: 0.3 }),
     P('shirt', sp.shirtFab === 'leather' ? 'leather' : 'cloth', sp.hero ? 'top_'+sp.name : fab(sp.shirtFab ?? 'cloth'), { tint: sp.hero ? [1,1,1] : c.shirt, rough: 1, normal: sp.hero ? .85 : .45 }),
     P('pants', sp.pantsFab === 'leather' ? 'leather' : 'cloth', sp.hero ? 'trouser_'+sp.name : fab(sp.pantsFab ?? 'denim'), { tint: sp.hero ? [1,1,1] : c.pants, rough: 1, normal: sp.hero ? .82 : .5 }),

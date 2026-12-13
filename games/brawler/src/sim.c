@@ -425,7 +425,7 @@ void chars_secondary(void) {
         u = L > 0 ? (float)(cw_anim_player_position(e->anim) / L) : 0;
         if (u > 1) u = 1;
       }
-      face_express(sr, e->clipname, u);
+      face_express(sr, e->clipname, u, g_pick.on && i < W.players ? g_heroes[i] : -1);
     }
     for (int k = 0; k < SB_MAX; k++) if (sr->b[k].bone) g_spring_motion += fabsf(sr->b[k].V.x) + fabsf(sr->b[k].V.y) + fabsf(sr->b[k].V.z);
     rig *rg = &RIGS[rig_of[i]];

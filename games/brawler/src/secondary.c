@@ -162,12 +162,23 @@ static void clip_face(const char *c, float u, float *o, int temper) {
 #undef IS
 }
 void face_temper(spring_rig *s, int temper) { face_rig *f = face_of(s); if (f) f->temper = temper; }
-void face_express(spring_rig *s, const char *clip, float u) {
+void face_express(spring_rig *s, const char *clip, float u, int portrait) {
   face_rig *f = face_of(s);
   if (!f || !f->root) return;
   if (--f->next <= 0) { f->t = 0; f->next = 120 + (int)(fr_rand(f) % 210); }
   float b = blink_at(f->t++), want[NT];
   clip_face(clip, u, want, f->temper);
+  /* Let the guard settle into a different expression for each portrait.
+   * The normal lid mixer below still has the full blink available. */
+  if (portrait >= 0) {
+    float beat = sinf(g_pick.t * .042f);
+    switch (portrait) {
+      case D_ROOK: want[T_EFFORT] = .29f + .075f*beat; break;
+      case D_DOLLY: want[T_EFFORT] = .21f; want[T_GRIN] = .12f + .06f*beat; break;
+      case D_JET: want[T_GRIN] = .26f + .11f*beat; break;
+      case D_MIKA: want[T_EFFORT] = .13f; want[T_GRIN] = .11f + .07f*beat; break;
+    }
+  }
   if (f->temper != FACE_PLAIN && f->react > 0) { /* the temper's face on every blow: in at once, held half a second, eased back */
     int t = f->react_t++;
     float env = t < 4 ? (float)(t + 1) / 4.0f : t < 46 ? 1.0f : 1.0f - (float)(t - 46) / 20.0f; /* held most of a second: it has to read */
