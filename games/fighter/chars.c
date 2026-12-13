@@ -885,7 +885,8 @@ static void step_motion(fighter_model *m, const ft_game *g, int who) {
   } else m->settling = 0;
   m->last_x = f->x;
   m->step_tick = f->t;
-  bool charge = f->state == S_ATTACK && f->def == GRIT && f->mv == M_SP2;
+  bool charge = f->state == S_ATTACK && ((f->def == GRIT && f->mv == M_SP2) ||
+      (f->def == VEX && (f->mv == M_SUPER || f->mv == M_SP3)));
   if (f->state != S_DASHF && f->state != S_DASHB && !charge) return;
 
   bool forward = charge || f->state == S_DASHF;
@@ -894,7 +895,7 @@ static void step_motion(fighter_model *m, const ft_game *g, int who) {
   int full = ft_dash_distance(speed, FT_DASH_TRAVEL);
   int done = ft_dash_distance(speed, f->t);
   if (charge) {
-    const ft_move *mv = &d->mv[M_SP2];
+    const ft_move *mv = &d->mv[f->mv];
     full = mv->mv * (mv->mvto-mv->mvfrom+1);
     done = CW_CLAMP(mv->mv*(f->t-mv->mvfrom+1),0,full);
   }
@@ -910,9 +911,97 @@ static void step_motion(fighter_model *m, const ft_game *g, int who) {
     if (gap < left + FT_PUSH_GAP) left = (left + gap - FT_PUSH_GAP)/2;
   }
   int target = travelled + CW_MAX(0, CW_MIN(room, left));
-  if (start || f->t <= (charge ? d->mv[M_SP2].mvto : 9)) m->dash_span = cw_clampf(target, 0, full);
+  if (start || f->t <= (charge ? d->mv[f->mv].mvto : 9)) m->dash_span = cw_clampf(target, 0, full);
   m->dash_offset = travelled;
   m->dash_weight = sm(0, .64f*full, m->dash_span);
+}
+
+/* Five alternating contacts. Turn the ribs with the shoulder, keeping
+ * the eyes level and the other fist near the cheek. */
+static void flurry_hit(pose *p, int nr, int beat) {
+  int lead = !(beat & 1);
+  float side = (nr ? 1 : -1)*(lead ? 1 : -1);
+  bool body = beat == 1 || beat == 2, finish = beat == 4;
+  float turn = finish ? .62f : .48f;
+  p->off[1] = body ? -.22f : finish ? -.13f : -.16f;
+  p->off[2] = finish ? .145f : .06f;
+  p->r[SPINE][0] = body ? .34f : .18f;
+  p->r[SPINE][1] = side*turn*.43f;
+  p->r[CHEST][1] = side*turn*.57f;
+  p->r[CHEST][2] = side*(body ? .15f : -.075f);
+  p->r[HEAD][0] = body ? -.32f : -.14f;
+  p->r[HEAD][1] = -side*turn*.85f;
+  arm(p,lead,nr,finish ? 2.07f : body ? 1.55f : 1.81f,.12f,.11f,turn*.83f);
+  arm(p,!lead,nr,.66f,.36f,2.06f,-.25f);
+}
+
+static void flurry(pose *out, const pose *base, int nr, const ft_move *mv, int t) {
+  pose a = *base, b = *base;
+  int first = mv->su+1, last = mv->su+mv->ac;
+  int beat = CW_CLAMP((t-first)/mv->rehit,0,mv->hits-1);
+  int start = first+beat*mv->rehit;
+  flurry_hit(&b,nr,beat);
+  if (t < first) {
+    a.off[1] = -.23f;
+    a.off[2] = -.09f;
+    a.r[SPINE][1] = nr ? -.41f : .41f;
+    arm(&a,1,nr,.32f,.44f,1.87f,0);
+    blend(out,base,&a,sm(0,first*.55f,t));
+    blend(out,out,&b,sm(first*.55f,first,t));
+  } else if (beat+1 < mv->hits) {
+    flurry_hit(&a,nr,beat+1);
+    blend(out,&b,&a,sm(start,start+mv->rehit,t));
+  } else {
+    /* Let the last shoulder carry through, then pull the fist back
+     * while the rear foot catches the body. */
+    a = b;
+    a.off[1] = -.23f;
+    a.off[2] = .07f;
+    a.r[SPINE][0] = .38f;
+    arm(&a,1,nr,.93f,.46f,1.62f,-.18f);
+    blend(out,&b,&a,sm(last,last+7,t));
+    blend(out,out,base,sm(last+6,last+mv->rc,t));
+  }
+}
+
+static void leap(pose *out, const pose *base, int nr, const ft_move *mv, int t) {
+  int first = mv->su+1, last = mv->su+mv->ac;
+  pose load = *base, tuck = *base, kick, land = *base;
+  load.off[1] = -.245f;
+  load.r[SPINE][0] = .40f;
+  arm(&load,1,nr,-.61f,.42f,1.15f,0);
+  arm(&load,0,nr,.83f,.32f,1.79f,0);
+  tuck.off[1] = .28f;
+  tuck.r[SPINE][0] = .13f;
+  leg(&tuck,1,nr,2.25f,.14f,2.41f);
+  leg(&tuck,0,nr,.18f,.19f,1.41f);
+  arm(&tuck,1,nr,1.52f,.42f,1.28f,-.21f);
+  arm(&tuck,0,nr,-.65f,.51f,.71f,0);
+  kick = tuck;
+  kick.off[1] = .26f - .12f*sm(first,last,t);
+  kick.off[2] = .085f;
+  kick.r[SPINE][0] = -.32f;
+  kick.r[HEAD][0] = .23f;
+  leg(&kick,1,nr,1.66f,.12f,.18f);
+  leg(&kick,0,nr,.46f,.23f,1.83f);
+  arm(&kick,1,nr,-.84f,.68f,.54f,.12f);
+  arm(&kick,0,nr,1.22f,.28f,1.57f,-.3f);
+  land.off[1] = -.24f;
+  land.r[SPINE][0] = .48f;
+  land.r[HEAD][0] = -.35f;
+  arm(&land,1,nr,.71f,.59f,.92f,0);
+  arm(&land,0,nr,-.48f,.45f,.83f,0);
+  blend(out,base,&load,sm(0,4,t));
+  blend(out,out,&tuck,sm(4,first-5,t));
+  blend(out,out,&kick,sm(first-5,first,t));
+  /* Fold the shin under the knee before the shoe takes weight. */
+  tuck.off[1] = -.055f;
+  tuck.off[2] = .04f;
+  leg(&tuck,1,nr,1.28f,.16f,2.03f);
+  leg(&tuck,0,nr,.41f,.19f,1.05f);
+  blend(out,out,&tuck,sm(last,last+4,t));
+  blend(out,out,&land,sm(last+3,last+7,t));
+  blend(out,out,base,sm(last+7,last+mv->rc,t));
 }
 
 static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
@@ -1119,6 +1208,14 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   }
   case S_ATTACK: {
     const ft_move *mv = &d->mv[f->mv];
+    if (s->kind == VEX && f->mv == M_SUPER) {
+      flurry(out,&base,nr,mv,f->t);
+      break;
+    }
+    if (s->kind == VEX && f->mv == M_SP3) {
+      leap(out,&base,nr,mv,f->t);
+      break;
+    }
     if (s->kind == TEMPO && f->mv >= M_SP1) {
       tempo_special(out, &base, nr, f->mv, mv, f->t);
       break;
@@ -1154,8 +1251,6 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
        * second turn without rewinding through recovery. */
       float turns = cw_clampf((float)(f->t-mv->su-1)/(mv->rehit ? mv->rehit : mv->ac),0,2);
       out->yaw = (nr ? 1 : -1)*6.2831853f*turns;
-    } else if (f->mv == M_SP3) { /* the overhead leap */
-      out->off[1] += 0.3f * (float)cw_sin(cw_clampf((float)f->t / 24.0f, 0, 1) * 3.14159265f);
     }
     if (mv->flags & FM_SUPER) out->r[HEAD][0] -= 0.1f;
     bool grab = f->mv == M_THROW || (s->kind == 1 && (f->mv == M_SP1 || f->mv == M_SUPER));
@@ -1350,6 +1445,39 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
       drop -= .17f*arc;
       shoe_pitch = (lead ? -.22f : .4f)*arc;
       plant = 1;
+    }
+    if (f->state == S_ATTACK && f->def == VEX && f->mv == M_SUPER) {
+      /* Two short shuffles. Alternate support and measure travel
+       * from the body, so a cornered opponent shortens the steps. */
+      bool lead = i == (f->facing > 0);
+      float a = lead ? sm(5,12,f->t) : sm(10,18,f->t);
+      float b = lead ? sm(17,24,f->t) : sm(21,31,f->t);
+      float arc = 4*(a*(1-a)+b*(1-b))*m->dash_weight;
+      float travel = .5f*(a+b)*m->dash_span - m->dash_offset;
+      reach.z += (m->start_z[i]-reach.z)*(1-a) - hip.z + .001f*travel*(1-sm(30,38,f->t));
+      drop -= .095f*arc;
+      shoe_pitch = (lead ? -.18f : .28f)*arc;
+      plant = 1;
+    }
+    if (f->state == S_ATTACK && f->def == VEX && f->mv == M_SP3 && f->t < 9) {
+      /* The move travels from tick one. Roll off the back toe
+       * before the front foot leaves its takeoff spot. */
+      bool lead = i == (f->facing > 0);
+      float u = sm(lead ? 5 : 3,9,f->t);
+      float anchor = m->start_z[i] - .001f*m->dash_offset - hip.z;
+      reach.z += (1-u)*(anchor-reach.z);
+      drop -= (lead ? .48f : .32f)*u;
+      shoe_pitch = lead ? -.15f*u : .48f*u;
+      plant = 1-u;
+    }
+    if (f->state == S_ATTACK && f->def == VEX && f->mv == M_SP3 && f->t >= 22) {
+      /* Catch on the rear foot, then flex both knees over fixed
+       * ankles as the hips descend. Ease into IK while still aloft. */
+      bool lead = i == (f->facing > 0);
+      float u = sm(22,lead ? 26 : 24,f->t);
+      reach.z += u*((lead ? .166f : -.272f)*sc - hip.z - reach.z);
+      drop -= (lead ? .48f : .27f)*(1-u);
+      plant = u;
     }
     if (i == support || (f->state == S_ATTACK && f->mv == M_SP3 && (f->def == GRIT || f->def == MARA))) {
       /* Stance legs keep their anchors as the hips drive forward.
