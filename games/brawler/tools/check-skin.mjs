@@ -100,6 +100,7 @@ for (const name of names.length ? names : ALL) {
   const plant = name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
   const contacts = new Set();
   let drift = 0, gap = 0;
+  const badStrides = new Set();
   const badStrikes = new Set();
   let worst = { r: 0 }; const hot = new Map();
   for (const an of json.animations) {
@@ -123,6 +124,19 @@ for (const name of names.length ? names : ALL) {
         contacts.add(an.name);
         const tick = t*60;
         const joint = id => W(joints[jname.indexOf(id)]);
+        // At each foot plant, the opposite elbow leads. A run also
+        // takes the trailing elbow behind the pelvis and turns the chest.
+        if ((an.name === 'run' || an.name === 'walk') && (f === 0 || f === steps/2)) {
+          const plantSide = f === 0 ? 'L' : 'R';
+          const other = f === 0 ? 'R' : 'L';
+          const z = (bone, side) => joint(bone + side)[14] - joint('Hips')[14];
+          const rear = z('LowerArm', plantSide);
+          if (z('LowerArm', other) - rear < .08 ||
+              (an.name === 'run' && (rear > -.06 || z('Hand', other) < .20 ||
+               z('UpperArm', other) <= z('UpperArm', plantSide)))) {
+            badStrides.add(an.name + '/' + plantSide);
+          }
+        }
         if (an.name === 'idle_portrait' && t >= .64 && t <= 3.17) {
           // Aim along the exported eyeball's local +Z. Convert the camera
           // from pick_update into the unrotated rig's coordinate system.
@@ -268,7 +282,8 @@ for (const name of names.length ? names : ALL) {
   }
   const missing = speed[name] ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
   if (badStrikes.size) console.log(name, "missed strike height or reach", [...badStrikes]);
-  const fail = badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
+  if (badStrides.size) console.log(name, "missing arm swing at foot plant", [...badStrides]);
+  const fail = badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
   if (contacts.size) console.log(name, 'plant drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
   if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;

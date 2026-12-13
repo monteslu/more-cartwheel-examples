@@ -2303,21 +2303,38 @@ function fighterPose(sp, clip, t, pose, T) {
         legTo(sp,p,side,s,s > 0 ? lead : -trail,0,0,.061,s > 0 ? .09 : -.39);
       }
     } else travelPose(sp,p,u,name);
-    const curl = idle || shuffle ? lean : walk ? lean*.58 : lean+.15;
-    p.Spine = {r:[curl*.68+.024*spring,-turn*.46,-roll*.035]};
-    p.Chest = {r:[curl*.32+.024*roll,-turn*.41-(idle ? .044 : .21)*rock,.042*roll]};
+    // Turn the upper body against the advancing hip on a full stride.
+    // At low speed leave the guard staggered, ready to strike.
+    const strideOut = run || name === 'walk';
+    const curl = run ? .163+lean*.52 : strideOut ? lean*.58 : lean;
+    const twist = strideOut ? (run ? .19 : .106)*rock - turn*(run ? .08 : .22) - p.Hips.r[1] : 0;
+    p.Spine = {r:[curl*.68+.024*spring,strideOut ? twist*.43 : -turn*.46,-roll*.035]};
+    p.Chest = {r:[curl*.32+.024*roll,strideOut ? twist*.57 : -turn*.41-(idle ? .044 : .21)*rock,.042*roll]};
     const toss = name === 'idle2' ? pose.Head.r[2]*.55 : 0;
-    p.Neck = {r:[.19,turn*.42,-.018*roll]};
-    p.Head = {r:[-curl-.123-.022*spring,turn*.52+(idle ? .052 : .29)*rock,toss]};
+    const steady = -twist-p.Hips.r[1];
+    p.Neck = {r:[.19,strideOut ? steady*.42 : turn*.42,-.018*roll]};
+    p.Head = {r:[-curl-.123-.022*spring,strideOut ? steady*.58 : turn*.52+(idle ? .052 : .29)*rock,toss]};
     for (const [side,s] of [['L',1],['R',-1]]) {
       const high = s < 0 ? .065 : -.009;
       const jab = s > 0 ? reach : -.08;
-      const swing = idle ? .065 : shuffle ? .105 : walk ? .265 : .66;
       const open = sp.name === 'dolly' && !run;
       const point = sp.name === 'jet' && s > 0 && idle;
-      p['UpperArm'+side] = {r:[-.588-high-jab+s*swing*(idle ? rock : C(w-.32)),-s*.095,s*((open ? .378 : .277)+.042*spring)]};
-      p['LowerArm'+side] = {r:[-2.27+jab*1.40+(run ? .49 : open ? .29 : point ? .23 : 0)-s*.073*roll,0,s*.212]};
-      p['Hand'+side] = {r:[.04,-s*.27,-s*.1]};
+      if (strideOut) {
+        // Elbows drive back on the planted side. The forearm closes a
+        // little later as the fist returns, then opens past the ribs.
+        const back = s*C(w-.22), trail = s*C(w-.49);
+        const drive = run ? (sp.name === 'dolly' ? .74 : .86) : .34;
+        const arm = run ? -.26 : -.48-high-.45*jab;
+        const bend = run ? -1.65 : -2.07+.65*jab+(open ? .26 : 0);
+        p['UpperArm'+side] = {r:[arm+back*drive,-s*.14,s*((open ? .38 : .22)+.055*back)]};
+        p['LowerArm'+side] = {r:[bend+(run ? .105 : .135)*trail,0,s*(run ? .095 : .17)]};
+        p['Hand'+side] = {r:[.04-.09*trail,-s*.22,-s*.055]};
+      } else {
+        const swing = idle ? .065 : .105;
+        p['UpperArm'+side] = {r:[-.588-high-jab+s*swing*(idle ? rock : C(w-.32)),-s*.095,s*((open ? .378 : .277)+.042*spring)]};
+        p['LowerArm'+side] = {r:[-2.27+jab*1.40+(open ? .29 : point ? .23 : 0)-s*.073*roll,0,s*.212]};
+        p['Hand'+side] = {r:[.04,-s*.27,-s*.1]};
+      }
       if (open || point) {
         // Dolly reaches for a clinch, Jet gauges the distance with an open lead.
         const curl = open ? .769 : .42;
