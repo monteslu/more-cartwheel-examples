@@ -63,7 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const plant = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
+const sharedPlants = { idle: 1, idle2: 1, idle3: 1, punch1: 1, punch2: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));
@@ -86,6 +86,7 @@ for (const name of names.length ? names : ALL) {
   }
   // stretch over every clip
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
+  const plant = name === 'dolly' ? sharedPlants : { ...sharedPlants, spin: 1 };
   const contacts = new Set();
   let drift = 0, gap = 0;
   const badStrikes = new Set();
@@ -119,6 +120,18 @@ for (const name of names.length ? names : ALL) {
           const tick = t*60;
           // Both soles settle on frame four and hold through compression.
           if (an.name === 'land' && tick < 4) continue;
+          if (an.name === 'spin') {
+            // Dolly uses a separate running lariat. The other three
+            // turn on the front toe while the rear shoe clears the road.
+            if (tick < 9 || tick > 33) continue;
+            if (k) {
+              if (tick >= 13 && tick <= 25 && sole < .12) badStrikes.add(an.name);
+              continue;
+            }
+            points[0].push([m[12]-.044*m[4]+.195*m[8],m[14]-.044*m[6]+.195*m[10]]);
+            gap = Math.max(gap, Math.abs(sole));
+            continue;
+          }
           if (an.name === 'jumpkick') {
             if (tick >= 4 && k && (sole < .60 || m[14] < .74)) badStrikes.add(an.name);
             continue;

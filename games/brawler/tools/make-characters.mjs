@@ -2066,6 +2066,55 @@ function aerialPose(sp, p, name, f) {
   p.LowerArmR = {r:[-2.32+1.44*air+1.03*lag,0,-.21]};
 }
 
+// The street clear-out is active on ticks 9..33. Step under the centre
+// of mass, turn on one forefoot, then catch the weight on the rear leg.
+function spinPose(sp, p, f) {
+  const [drop,lead,trail,,lean,turn] = styles[sp.name];
+  const agile = sp.name === 'mika', low = sp.name === 'jet';
+  const load = ss(0,6,f)*ss(13,6,f), catchStep = ss(26,33,f)*ss(42,33,f);
+  const step = ss(0,7,f)*ss(42,34,f), up = ss(6,12,f)*ss(33,26,f);
+  // Ramp in and out over four ticks. A constant middle speed keeps
+  // linear interpolation of the planted toe close to its circular arc.
+  const t = Math.max(0,Math.min(25,f-7));
+  const arc = t < 4 ? t*t/8 : t > 21 ? 21-(25-t)**2/8 : t-2;
+  const angle = 2*PI*arc/21;
+  const yaw = angle - .12*turn - .32*load + .24*catchStep;
+  const roll = (agile ? .16 : .105)*S(angle+.5)*up;
+  const toe = (agile ? .41 : .26)*up;
+  const hw = sp.hw ?? .10;
+  // Keep the front toe fixed through the rotation. Offset the pelvis
+  // by the same amount as the ankle to preserve the knee bend.
+  const shoe = qrot3(quat([toe,angle,0]),[0,-.044,.195]);
+  const x = lerp(hw+.061,.085-shoe[0],step);
+  const z = lerp(lead,.225-shoe[2],step);
+  const centre = qrot3(quat([0,angle,0]),[.074,0,.035]);
+  const hip = [(x-centre[0])*up,-drop-.09*load-.115*catchStep+.046*up,(z-centre[2])*up];
+  p.Hips = {p:hip,r:[0,yaw,0]};
+  const skip = ss(0,3,f)*ss(7,3,f)+ss(34,38,f)*ss(42,38,f);
+  legTo(sp,p,'L',1,z,.066*skip,toe,x-hw,angle+.09*(1-step));
+  const back = qrot3(quat([0,angle,0]),[-.18,0,agile ? .065 : -.21]);
+  const rear = add(hip,back);
+  legTo(sp,p,'R',-1,lerp(-trail,rear[2],up),(agile ? .38 : low ? .24 : .18)*up,
+    .58*up,lerp(.061,-rear[0]-hw,up),angle-.39);
+  const curl = lean+.28*load+.32*catchStep+.07*up;
+  const twist = -turn-.62*load+.78*ss(7,15,f)*ss(29,19,f)+.54*catchStep;
+  p.Spine = {r:[.64*curl,.48*twist,roll]};
+  p.Chest = {r:[.36*curl,.52*twist,roll*.46]};
+  // Spot the exit before the shoulders unwind.
+  const look = .92*ss(12,21,f)*ss(33,21,f)-.48*ss(6,10,f)*ss(18,10,f);
+  p.Neck = {r:[.17,-.4*twist+.39*look,0]};
+  p.Head = {r:[-curl-.11,-.6*twist+.61*look,-roll]};
+  for (const [side,s] of [['L',1],['R',-1]]) {
+    const leadArm = s < 0;
+    const sweep = leadArm ? ss(4,10,f)*ss(37,30,f) : ss(8,15,f)*ss(39,32,f);
+    const extend = leadArm ? sweep : sweep*(low ? .58 : .81);
+    const height = (low ? 1.28 : 1.48) + s*(.19*C(angle)+.12);
+    p['UpperArm'+side] = {r:[lerp(-.68-.32*load,-.29,extend),-s*.13,s*lerp(.28,height,sweep)]};
+    p['LowerArm'+side] = {r:[lerp(-2.24+s*.1,-.15,extend),0,s*.18*(1-extend)]};
+    p['Hand'+side] = {r:[.04,-s*(.27+.79*sweep),-s*.1]};
+  }
+}
+
 function fighterPose(sp, clip, t, pose) {
   if (!sp.hero) return pose;
   // Wrap the thumb across the index and middle fingers in a closed
@@ -2121,6 +2170,7 @@ function fighterPose(sp, clip, t, pose) {
       }
     }
   }
+  if (name === 'spin' && sp.name !== 'dolly') spinPose(sp,p,t*60);
   if (name === 'jump' || name === 'jumpkick' || name === 'land') aerialPose(sp,p,name,t*60);
   if (name === 'kick' || name === 'dashkick' || name === 'stomp') kickPose(sp,p,name,t*60);
   if (name === 'punch1' || name === 'punch2') {
@@ -2191,7 +2241,11 @@ function emit(sp) {
   glb.sceneNodes.push(...meshNodes, jointNodes[0]);
   for (const c of CLIPS) {
     if (c.only && !c.only.includes(sp.name)) continue;
-    const samples = sp.hero && (c.name.startsWith('punch') || ['kick','dashkick','stomp','land','jumpkick'].includes(c.name)) ? 60 : 30;
+    // Half ticks on the pivot keep the toe planted even at fractional
+    // playback times when the engine interpolates the hip translation.
+    const pivot = sp.hero && c.name === 'spin' && sp.name !== 'dolly';
+    const strike = c.name.startsWith('punch') || ['kick','dashkick','stomp','land','jumpkick'].includes(c.name);
+    const samples = pivot ? 120 : sp.hero && strike ? 60 : 30;
     // Fifty intervals put exact keys on both heel contacts and both toe-offs.
     const n = sp.hero && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
     const times = Array.from({ length: n }, (_, i) => (i / (n - 1)) * c.len);
