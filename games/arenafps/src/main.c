@@ -4002,6 +4002,28 @@ static void ptext(const char *s, int player, float x, float y, float size, cw_co
   cw_prompt_text(G.font, s, player, cw_v2(px, y), size, c, align);
 }
 
+/* HUD panels are measured in each player's view. The angled cut stays
+ * small enough to clear the label even at the largest text setting. */
+static void hud_panel(float x, float y, float w, float h, float cut, float alpha) {
+  cw_vec2 v[] = {{x,y},{x+w,y},{x+w,y+h-cut},{x+w-cut,y+h},{x,y+h}};
+  cw_r2d_polygon(v,5,cw_rgba(.025f,.057f,.092f,alpha));
+}
+static void hud_type(const char *s, float x, float y, float size, cw_color c) {
+  cw_r2d_text(G.font,s,cw_v2(x,y),&(cw_text_style){.size=size,.color=c,.own_backdrop=true});
+}
+static cw_text_metrics hud_label(const char *s, float edge, float y, float size, float u, cw_color c, bool centered) {
+  cw_text_metrics box = measure(s,size,0);
+  float pad = .42f*u;
+  box.width += 2*pad;
+  box.height += .12f*u;
+  float x = centered ? edge-box.width*.5f : edge;
+  hud_panel(x,y,box.width,box.height,.26f*u,.76f);
+  if (!centered) cw_r2d_rect(cw_rect_make(x,y,.105f*u,box.height),c);
+  hud_type(s,x+pad,y+.06f*u,size,c);
+  box.height += .075f*u;
+  return box;
+}
+
 /* ── Battle's HUD ─────────────────────────────────────────────────────────────────────────────────────────────────────
  * Top left, both sides in their colours, own side first: reinforcements left and soldiers alive, or at 0 "LAST STAND:
  * n left" with a pip a soldier; an arrow by a side that is bleeding. Top centre under the time: the posts, each a
@@ -4023,20 +4045,39 @@ static int battle_objective(int s, t3_vec3 from, const char **what) {
   if (best < 0) for (int i = 0; i < BT.nposts; i++) if (BT.posts[i].home < 0 && BT.posts[i].owner == s) best = i, *what = "HOLD";
   return best;
 }
-static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_left, float *top_mid) {
+static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_left, float *top_mid, float *top_right) {
   if (G.sw_no_cues) return; /* sw cues 0 (the newcomer gate's control): no pools, posts or marker */
   int me = f->team & 1;
   char s[64];
+  float sz = body(u * .68f);
+  bool compact = measure("BLUE  REINF 200   ALIVE 16",sz,0).width + 4.7f*u > r.w*.5f;
+  /* In a tall half-screen the teams can stay on separate lines.
+   * A short quadrant can fit both on one line instead. */
+  bool paired = compact && r.w > r.h;
+  float clock_end = *top_right, teams_y = *top_left;
   for (int k = 0; k < 2; k++) { /* the two sides */
     int side = k ? !me : me;
-    float sz = body(u * (k ? 0.95f : 1.1f));
     if (BT.pool[side] > 0 || BT.sw_reference) snprintf(s, sizeof s, "%s  REINF %d   ALIVE %d", BSIDE_NAME[side], BT.pool[side], BT.alive[side]);
     else snprintf(s, sizeof s, "%s  LAST STAND: %d left", BSIDE_NAME[side], BT.alive[side]);
-    cw_text_metrics tm = text(s, r.x + u, *top_left, sz, bside(side, 1), CW_ALIGN_LEFT, 0);
-    float x = r.x + u + tm.width + u * 0.5f, cy = *top_left + tm.height * 0.5f;
-    if (BT.pool[side] == 0 && !BT.sw_reference) /* a pip a soldier left */
-      for (int i = 0; i < CW_MIN(BT.alive[side], 16); i++) cw_r2d_circle(cw_v2(x + u * 0.55f * (float)i + u * 0.2f, cy), u * 0.2f, 12, bside(side, 0.95f));
-    else { /* bleeding: the enemy holds more than half the posts */
+    cw_color ink = side ? cw_rgba(1,.52f,.43f,1) : cw_rgba(.46f,.83f,1,1);
+    if (paired) {
+      if (BT.pool[side] > 0 || BT.sw_reference) snprintf(s,sizeof s,"%d RES  %d UP",BT.pool[side],BT.alive[side]);
+      else snprintf(s,sizeof s,"LAST STAND %d",BT.alive[side]);
+    } else if (compact) {
+      if (BT.pool[side] > 0 || BT.sw_reference) snprintf(s,sizeof s,"%s  %d RES  %d ALIVE",BSIDE_NAME[side],BT.pool[side],BT.alive[side]);
+      else snprintf(s,sizeof s,"%s  LAST STAND %d",BSIDE_NAME[side],BT.alive[side]);
+    }
+    float start = r.x+u+(paired && k ? r.w*.5f-u*.7f : 0);
+    cw_text_metrics tm = hud_label(s,start,teams_y,sz,u,ink,false);
+    float x = start + tm.width + u * .12f, cy = teams_y + tm.height * .5f;
+    if (BT.pool[side] == 0 && !BT.sw_reference) { /* a pip a soldier left */
+      float room = (paired && !k ? r.x+r.w*.5f : r.x+r.w-.35f*u)-x;
+      float step = fminf(.55f*u,room/CW_MAX(1,BT.alive[side]));
+      if (step >= .26f*u) {
+        for (int i=0; i<BT.alive[side]; i++)
+          cw_r2d_circle(cw_v2(x+step*(i+.5f),cy),step*.36f,12,bside(side,.95f));
+      }
+    } else { /* bleeding: the enemy holds more than half the posts */
       int held = 0;
       for (int i = 0; i < BT.nposts; i++) held += BT.posts[i].owner == !side;
       if (held * 2 > BT.nposts && BT.pool[side] > 0) {
@@ -4045,10 +4086,24 @@ static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_l
         cw_r2d_polygon(p, 3, cw_rgba(1, 0.85f, 0.3f, 0.95f));
       }
     }
-    *top_left += tm.height;
+    *top_left = teams_y + tm.height;
+    if (!paired) teams_y = *top_left;
+    *top_right = fmaxf(*top_right,x);
   }
   /* the posts, under the time */
-  float ps = u * 0.9f, gap = u * 0.45f, w = (float)BT.nposts * ps + (float)(BT.nposts - 1) * gap, x0 = r.x + r.w * 0.5f - w * 0.5f, y0 = *top_mid + u * 0.15f;
+  float ps = u * .59f, gap = u * .24f, w = (float)BT.nposts * ps + (float)(BT.nposts - 1) * gap, x0 = r.x + r.w * 0.5f - w * 0.5f, y0 = *top_mid + u * 0.15f;
+  if (compact) {
+    float space = fmaxf(u,r.x+r.w-u-clock_end);
+    if (space < w && !paired) {
+      /* Keep room for the clock at 200% in two-player portrait views. */
+      ps = u*.47f; gap = u*.12f;
+      w = BT.nposts*ps + (BT.nposts-1)*gap;
+    }
+    x0 = r.x+r.w-u-w;
+    *top_right = r.x+r.w;
+    y0 = (r.y+.5f*u+*top_mid-ps)*.5f;
+  }
+  hud_panel(x0-.2f*u,y0-.12f*u,w+.4f*u,ps+.24f*u,.1f*u,.69f);
   for (int i = 0; i < BT.nposts; i++) {
     const post *p = &BT.posts[i];
     float x = x0 + (float)i * (ps + gap), a = fabsf(p->meter);
@@ -4057,7 +4112,7 @@ static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_l
     cw_r2d_rect(cw_rect_make(x, y0 + ps * (1 - a), ps, ps * a), c);
     cw_r2d_rect_lines(cw_rect_make(x, y0, ps, ps), CW_MAX(1.5f, u * 0.08f), p->owner >= 0 ? bside(p->owner, 1) : cw_rgba(1, 1, 1, 0.9f));
   }
-  *top_mid = y0 + ps + u * 0.2f;
+  *top_mid = fmaxf(*top_mid,y0 + ps + u * .2f);
   if (G.sw_no_cues || !f->alive) return;
   /* the objective marker */
   const char *what = "";
@@ -4071,24 +4126,46 @@ static void hud_battle(int h, const fighter *f, cw_rect r, float u, float *top_l
       sx = yaw > 0 ? r.x + u * 2.2f : r.x + r.w - u * 2.2f, sy = r.y + r.h * 0.45f;
     }
     bool inside = d < p->r;
-    float m = u * 0.55f;
+    float m = u * .38f;
     cw_color c = p->owner >= 0 ? bside(p->owner, 0.9f) : cw_rgba(1, 1, 1, 0.9f);
     cw_vec2 dm[4] = { { sx, sy - m }, { sx + m, sy }, { sx, sy + m }, { sx - m, sy } };
     cw_r2d_polygon(dm, 4, c);
     if (inside && p->push != me) snprintf(s, sizeof s, "%s %s: clear the ring", what, p->name);
     else if (inside) snprintf(s, sizeof s, "%s %s %d%%", what, p->name, (int)(fabsf(p->meter) * 100));
     else snprintf(s, sizeof s, "%s %s  %d m", what, p->name, (int)(d + 0.5f));
-    float ts = body(u * 0.8f), tw = measure(s, ts, 0).width;
-    float tx = CW_CLAMP(sx - tw * 0.5f, r.x + u * 0.3f, r.x + r.w - tw - u * 0.3f);
-    text(s, tx, sy + m * 1.3f, ts, cw_rgba(1, 1, 1, 0.92f), CW_ALIGN_LEFT, 0);
-    { /* the call: send your squad and the next one there */
-      float y2 = sy + m * 1.3f + measure(s, ts, 0).height;
-      if (BT.call_t[me] == 0 && G.call >= 0) ptext("{call} send squads", h, tx, y2, ts * 0.9f, cw_rgba(1, 1, 1, 0.85f), CW_ALIGN_LEFT, 0);
-      else if (BT.call_t[me] > 0 && BT.call_post[me] == oi) {
-        snprintf(s, sizeof s, "squads coming  %d s", (BT.call_t[me] + 59) / 60);
-        text(s, tx, y2, ts * 0.9f, cw_rgba(0.75f, 1, 0.8f, 0.9f), CW_ALIGN_LEFT, 0);
-      }
+    /* Keep the marker anchored to the post, with the label above
+     * the action. Measure the second line too, including its pad glyph. */
+    float ts = body(u*.64f), pad = .37f*u;
+    cw_text_metrics title = measure(s,ts,0);
+    bool call = BT.call_t[me] == 0 && G.call >= 0;
+    bool coming = BT.call_t[me] > 0 && BT.call_post[me] == oi;
+    const char *prompt = "{call} send squads";
+    char eta[40];
+    snprintf(eta,sizeof eta,"squads coming  %d s",(BT.call_t[me]+59)/60);
+    cw_vec2 sub = {0,0};
+    if (call) sub = cw_prompt_text_size(G.font,prompt,h,ts);
+    else if (coming) {
+      cw_text_metrics arrival = measure(eta,ts,0);
+      sub = cw_v2(arrival.width,arrival.height);
     }
+    float ceiling = fmaxf(*top_left,*top_mid)+.16f*u;
+    float available = r.y+r.h*.435f-ceiling;
+    /* With large type, alternate the prompt and the objective in
+     * one measured space instead of hiding the center of the view. */
+    bool page = sub.y > 0 && title.height+sub.y+.26f*u > available;
+    bool subpage = page && G.match_ticks%300 >= 190;
+    float w = fmaxf(title.width,sub.x)+2*pad;
+    float ht = (page ? fmaxf(title.height,sub.y) : title.height+sub.y)+.26f*u;
+    float tx = CW_CLAMP(sx-w*.5f,r.x+pad,r.x+r.w-w-pad);
+    float ty = CW_CLAMP(sy-ht-u*1.65f,ceiling,fmaxf(ceiling,r.y+r.h*.39f-ht));
+    float line = CW_CLAMP(sx,tx+pad,tx+w-pad);
+    if (sy-m > ty+ht) cw_r2d_line(cw_v2(line,ty+ht),cw_v2(sx,sy-m),fmaxf(1,u*.047f),c);
+    hud_panel(tx,ty,w,ht,.23f*u,.76f);
+    cw_r2d_rect(cw_rect_make(tx,ty,w,.065f*u),c);
+    if (!subpage) hud_type(s,tx+pad,ty+.13f*u,ts,cw_rgba(1,1,1,1));
+    float y2 = ty+.13f*u+(page ? 0 : title.height);
+    if (call && (!page || subpage)) ptext(prompt,h,tx+pad,y2,ts,cw_rgba(.78f,.9f,1,1),CW_ALIGN_LEFT,0);
+    else if (coming && (!page || subpage)) hud_type(eta,tx+pad,y2,ts,cw_rgba(.68f,1,.84f,1));
   }
   /* the reveal: where the hidden last few of the other side were at the last ping, a pulse that swells and fades */
   if (BT.ping_side == !me && BT.ping_t < 150) {
@@ -4213,64 +4290,99 @@ static void hud_view(int h) {
     float ky = cy + u * 2.6f, ksz = body(u * 1.2f);
     kill_bottom = ky + text(ks, r.x, ky, ksz, cw_rgba(1, 0.85f, 0.2f, a), CW_ALIGN_CENTER, r.w).height;
   }
-  /* health and armour bars, bottom left */
-  float bw = r.w * 0.28f, bh = u * 0.7f, bx = r.x + u, by = r.y + r.h - u * 3.2f, bottom = r.y + r.h;
-  cw_r2d_rect(cw_rect_make(bx, by, bw, bh), cw_rgba(0, 0, 0, 0.55f));
-  float hpk = cw_clampf((float)f->hp / 100.0f, 0, 1);
-  cw_r2d_rect(cw_rect_make(bx, by, bw * hpk, bh), f->hp > 30 ? cw_rgba(0.25f, 0.85f, 0.35f, 0.95f) : cw_rgba(0.95f, 0.25f, 0.2f, 0.95f));
-  cw_r2d_rect(cw_rect_make(bx, by + bh * 1.4f, bw, bh * 0.6f), cw_rgba(0, 0, 0, 0.55f));
-  cw_r2d_rect(cw_rect_make(bx, by + bh * 1.4f, bw * cw_clampf((float)f->armor / 100.0f, 0, 1), bh * 0.6f), cw_rgba(0.3f, 0.6f, 1, 0.95f));
+  /* Anchor the numbers to the corners and leave the middle open.
+   * The bar shrinks first when larger type needs more of the view. */
   char s[48];
-  float big = u * 1.8f, block_top = by; /* block_top: the bottom rows' top, what the lines above them stay over */
-  snprintf(s, sizeof s, "%d", f->hp > 0 ? f->hp : 0);
-  float ny = fminf(by - u * 0.45f, bottom - u * 0.4f - measure(s, big, 0).height); /* a larger text size grows it up, not off the view */
-  text(s, bx + bw + u * 0.4f, ny, big, cw_rgba(1, 1, 1, 1), CW_ALIGN_LEFT, 0);
-  block_top = fminf(block_top, ny);
-  /* weapon and ammo, bottom right */
-  /* the name over a big ammo count: two short lines, so neither meets the health number in a half-width view */
-  snprintf(s, sizeof s, "%d", f->ammo[f->weapon]);
-  float ay = fminf(bottom - u * 3.4f, bottom - u * 1.1f - measure(s, big, 0).height); /* over the weapon pips */
-  text(s, r.x, ay, big, cw_rgba(1, 0.9f, 0.6f, 1), CW_ALIGN_RIGHT, r.w - u);
-  float wsz = body(u * 0.85f), wy = fminf(bottom - u * 4.8f, ay - measure(W[f->weapon].name, wsz, 0).height * 0.92f);
-  text(W[f->weapon].name, r.x, wy, wsz, cw_rgba(1, 0.9f, 0.6f, 0.85f), CW_ALIGN_RIGHT, r.w - u);
-  block_top = fminf(block_top, wy);
+  float bottom = r.y+r.h, pad = .46f*u, left = r.x+u, right = r.x+r.w-u;
+  bool narrow = r.w < 30*u;
+  float big = u*(narrow ? 1.24f : 1.54f), wsz = body((narrow ? .55f : .69f)*u);
+  float unit = narrow ? .62f*u : u;
+  if (narrow) pad = .31f*u;
+  /* Reserve three digits so changes through 100 and 10 never move
+   * the bars, icons or labels under a player's peripheral vision. */
+  cw_text_metrics digits = measure("100",big,0);
+  float nh = digits.height;
+  cw_text_metrics item_name = measure(W[f->weapon].name,wsz,0);
+  float name_h = item_name.height;
+  float base = bottom-.58f*u;
+  float row = (narrow ? nh+.81f*u : fmaxf(nh,name_h+.85f*u))+.42f*u;
+  float block_top = base-row;
+  snprintf(s,sizeof s,"%d",CW_MAX(0,f->hp));
+  float number = digits.width;
+  float bw = fminf(r.w*.158f,r.w*.45f-number-3*pad-1.04f*u);
+  bw = fmaxf(bw,1.5f*u);
+  float mid = base-row*.5f, bar = left+pad*2+1.04f*u+number;
+  cw_color mint = f->hp > 30 ? cw_rgba(.33f,1,.79f,1) : cw_rgba(1,.32f,.26f,1);
+  float number_x = left+pad+1.04f*u, bar_y = mid;
+  if (narrow) {
+    mid -= .41f*u;
+    bar = left+pad;
+    bw = number+1.04f*u;
+    bar_y = base-.5f*u;
+  }
+  hud_panel(left,block_top,bar+bw+pad-left,row,.4f*u,.78f);
+  cw_r2d_rect(cw_rect_make(left+pad,mid-.115f*u,.8f*u,.23f*u),mint);
+  cw_r2d_rect(cw_rect_make(left+pad+.285f*u,mid-.4f*u,.23f*u,.8f*u),mint);
+  hud_type(s,number_x,mid-nh*.5f,big,cw_rgba(1,1,1,1));
+  for (int band=0; band<2; band++) {
+    float y = bar_y + (band ? .12f : -.39f)*u, bh = u*(band ? .19f : .4f);
+    float amount = cw_clampf((band ? f->armor : f->hp)*.01f,0,1);
+    cw_r2d_rect(cw_rect_make(bar,y,bw,bh),cw_rgba(.86f,.94f,1,.22f));
+    if (amount > 0) cw_r2d_rect(cw_rect_make(bar,y,bw*amount,bh),band ? cw_rgba(.36f,.69f,1,1) : mint);
+    for (int j=1; j<4; j++)
+      cw_r2d_rect(cw_rect_make(bar+bw*j*.25f,y,.065f*u,bh),cw_rgba(.025f,.057f,.092f,.92f));
+  }
+  snprintf(s,sizeof s,"%d",f->ammo[f->weapon]);
+  float nw = measure(s,big,0).width, label = item_name.width;
+  float slot = fmaxf(label,unit*(1.3f*NWEAP+3.1f));
+  float ax = right-pad-nw, wx = right-2*pad-digits.width-slot;
+  hud_panel(wx-pad,block_top,right-wx+pad,row,.4f*u,.78f);
+  hud_type(s,ax,mid-nh*.5f,big,cw_rgba(1,.86f,.53f,1));
+  hud_type(W[f->weapon].name,wx+slot-label,mid-(name_h+(narrow ? 0 : .79f*u))*.5f,wsz,cw_rgba(1,.94f,.8f,1));
+  float pip_end = wx+slot, pip_y = mid+name_h*.5f;
+  if (narrow) { pip_end = right-pad; pip_y = base-.52f*u; }
   /* weapon pips */
   for (int k = 0; k < NWEAP; k++) {
     bool have = f->have >> k & 1;
     cw_color c = k == f->weapon ? cw_rgba(1, 0.85f, 0.3f, 1) : have ? cw_rgba(1, 1, 1, 0.6f) : cw_rgba(1, 1, 1, 0.15f);
-    cw_r2d_rect(cw_rect_make(r.x + r.w - u * (1 + 1.3f * (float)(NWEAP - k)), r.y + r.h - u * 0.9f, u * 1.0f, u * 0.25f), c);
+    cw_r2d_rect(cw_rect_make(pip_end - unit * (1.3f*(NWEAP-k)-.3f), pip_y-.125f*u, unit * 1.0f, u * 0.25f), c);
   }
   /* grenades: one olive ball each, left of the weapon pips */
   for (int k = 0; k < 4; k++) {
-    cw_vec2 gc = cw_v2(r.x + r.w - u * (1 + 1.3f * (float)NWEAP) - u * (0.55f + 0.75f * (float)k), r.y + r.h - u * 0.78f);
-    if (k < f->grenades) cw_r2d_circle(gc, u * 0.27f, 14, cw_rgba(0.62f, 0.72f, 0.42f, 0.95f));
-    else cw_r2d_circle_lines(gc, u * 0.27f, CW_MAX(1.5f, u * 0.06f), 14, cw_rgba(1, 1, 1, k < 2 ? 0.3f : 0.12f));
+    cw_vec2 gc = cw_v2(pip_end - unit * (1.3f*NWEAP+.55f+.75f*k), pip_y);
+    if (k < f->grenades) cw_r2d_circle(gc, unit * 0.27f, 14, cw_rgba(0.62f, 0.72f, 0.42f, 0.95f));
+    else cw_r2d_circle_lines(gc, unit * 0.27f, CW_MAX(1.5f, u * 0.06f), 14, cw_rgba(1, 1, 1, k < 2 ? 0.3f : 0.12f));
   }
   /* score, top left: each line under the last as measured */
   float top_left = r.y + u * 0.5f, top_mid = top_left;
   if (G.mode == MODE_COOP) snprintf(s, sizeof s, "WAVE %d   LIVES %d", G.wave, G.lives);
   else snprintf(s, sizeof s, "FRAGS %d", f->score);
-  cw_text_metrics tm = text(s, r.x + u, top_left, u * 1.3f, cw_rgba(1, 1, 1, 1), CW_ALIGN_LEFT, 0);
-  float top_right = r.x + u + tm.width;
+  cw_text_metrics tm = hud_label(s,r.x+u,top_left,body((narrow ? .74f : .87f)*u),u,cw_rgba(.91f,.98f,1,1),false);
+  float top_right = r.x + u + tm.width, score_end = top_right;
   top_left += tm.height;
   if (G.mode == MODE_TDM) {
     snprintf(s, sizeof s, "%s %d : %d %s", TEAM_NAME[0], G.team_score[0], G.team_score[1], TEAM_NAME[1]);
-    tm = text(s, r.x + u, top_left, body(u * 0.9f), cw_rgba(TEAM_RGB[f->team & 1][0], TEAM_RGB[f->team & 1][1], TEAM_RGB[f->team & 1][2], 1), CW_ALIGN_LEFT, 0);
+    tm = hud_label(s,r.x+u,top_left,body(.71f*u),u,(f->team&1) ? cw_rgba(.46f,.83f,1,1) : cw_rgba(1,.52f,.43f,1),false);
     top_left += tm.height, top_right = fmaxf(top_right, r.x + u + tm.width);
   }
   if (f->alive && f->power != POW_NONE) { /* the power-up held, in its colour, and its seconds left */
     const float *pc = POW_RGB[f->power];
     snprintf(s, sizeof s, "%s  %d", POW_NAME[f->power], (f->power_t + 59) / 60);
-    tm = text(s, r.x + u, top_left, body(u * 1.0f), cw_rgba(pc[0], pc[1], pc[2], 1), CW_ALIGN_LEFT, 0);
+    tm = hud_label(s,r.x+u,top_left,body(.7f*u),u,cw_rgba(.35f+.65f*pc[0],.35f+.65f*pc[1],.35f+.65f*pc[2],1),false);
     top_left += tm.height, top_right = fmaxf(top_right, r.x + u + tm.width);
   }
   /* top centre: the time left and who leads (deathmatch: the frag leader; team deathmatch shows both teams on the left) */
   if (G.state == ST_PLAY && G.mode != MODE_COOP) {
     int secs = CW_MAX(0, (G.time_limit - G.match_ticks) / 60);
     snprintf(s, sizeof s, "%d:%02d", secs / 60, secs % 60);
-    if (cx - measure(s, u * 1.3f, 0).width * 0.5f < top_right + u * 0.6f) top_mid = fmaxf(top_mid, top_left); /* it would meet the score: under it */
-    tm = text(s, r.x, top_mid, u * 1.3f, secs < 30 ? cw_rgba(1, 0.45f, 0.35f, 1) : cw_rgba(1, 1, 1, 0.95f), CW_ALIGN_CENTER, r.w); /* top centre: the kill feed owns the screen's top right */
-    top_mid += tm.height, top_right = fmaxf(top_right, cx + tm.width * 0.5f);
+    float clock_half = measure(s,u*1.02f,0).width*.5f+.42f*u;
+    float clock_x = fmaxf(cx,score_end+.24f*u+clock_half);
+    if (clock_x+clock_half > r.x+r.w-u) {
+      clock_x = cx;
+      top_mid = fmaxf(top_mid,top_left);
+    }
+    tm = hud_label(s,clock_x,top_mid,u*1.02f,u,secs < 30 ? cw_rgba(1,.49f,.36f,1) : cw_rgba(1,1,1,1),true); /* top centre: the kill feed owns the screen's top right */
+    top_mid += tm.height, top_right = fmaxf(top_right, clock_x + tm.width * 0.5f);
     if (G.mode == MODE_DM) {
       int lead = -1, ls = -9999;
       for (int i = 0; i < G.nf; i++) if (F(i)->active && F(i)->score > ls) ls = F(i)->score, lead = i;
@@ -4278,13 +4390,15 @@ static void hud_view(int h) {
         bool me = lead == h;
         if (me) snprintf(s, sizeof s, "YOU LEAD  %d / %d", ls, G.frag_limit);
         else snprintf(s, sizeof s, "LEADER %s  %d / %d", F(lead)->name, ls, G.frag_limit);
-        tm = text(s, r.x, top_mid, body(u * 0.85f), me ? cw_rgba(1, 0.85f, 0.3f, 1) : cw_rgba(1, 1, 1, 0.8f), CW_ALIGN_CENTER, r.w);
+        if (top_left > top_mid && cx-measure(s,body(.63f*u),0).width*.5f-u < top_right)
+          top_mid = top_left;
+        tm = hud_label(s,cx,top_mid,body(.63f*u),u,me ? cw_rgba(1,.86f,.53f,1) : cw_rgba(1,1,1,1),true);
         top_mid += tm.height, top_right = fmaxf(top_right, cx + tm.width * 0.5f);
       }
     }
   }
   if (battle() && G.state == ST_PLAY) {
-    hud_battle(h, f, r, u, &top_left, &top_mid);
+    hud_battle(h,f,r,u,&top_left,&top_mid,&top_right);
     if (BT.banner_t > 0) { /* a call across the view: swells in, holds, fades */
       float a = CW_MIN(1.0f, CW_MIN((float)(240 - BT.banner_t) / 15.0f, (float)BT.banner_t / 40.0f));
       text(BT.banner, r.x, r.y + r.h * 0.24f, body(u * 1.5f), cw_rgba(1, 0.9f, 0.5f, a), CW_ALIGN_CENTER, r.w);
@@ -4322,9 +4436,10 @@ static void hud_view(int h) {
   }
   if (f->spawn_guard > 0 && f->alive) cw_r2d_rect_lines(r, 3, cw_rgba(0.4f, 0.8f, 1, 0.5f));
   bool hints = cw_shell_prompts_shown() && cw_shell_screen_now() != CW_SHELL_PAUSE && G.state == ST_PLAY && G.match_ticks < 60 * 9 && f->alive && f->deaths == 0 && f->score == 0;
+  float free_bottom = block_top;
   if (hints) { /* a newcomer's first seconds: the controls */
     float a = CW_MIN(1.0f, (float)(60 * 9 - G.match_ticks) / 60.0f) * 0.92f;
-    float hs = body(CW_MIN(u * 0.82f, r.w / 30.0f)); /* the longer line is about 26 of these wide: it fits a half width view */
+    float hs = body(CW_MIN(u * .62f, r.w / 36.0f)); /* the longer line is about 26 of these wide: it fits a half width view */
     /* the hints, packed into as few lines as fit the view's width at this text size */
     static const char *const PART[] = { "{move_left|move_right|move_forward|move_back} move", "{look_left|look_right|look_up|look_down} look", "{fire} fire",
                                         "{jump} jump", "{grenade} grenade", "{melee} bash", "{weapon_prev|weapon_next} change weapon", "{sprint} sprint" };
@@ -4333,7 +4448,7 @@ static void hud_view(int h) {
     int nl = 0;
     for (int k = 0; k < NPART; k++) {
       char join[sizeof lines[0]];
-      bool brk = k == 3; /* the first three on one line, the rest on the next, as they read best */
+      bool brk = k == 3 && r.w < 42*hs*cw_text_scale(); /* keep the basic controls together when a second row is needed */
       if (nl > 0 && !brk) {
         snprintf(join, sizeof join, "%s   %s", lines[nl - 1], PART[k]);
         if (cw_prompt_text_size(G.font, join, h, hs).x <= r.w * 0.94f) { memcpy(lines[nl - 1], join, sizeof lines[0]); continue; }
@@ -4358,15 +4473,28 @@ static void hud_view(int h) {
       total = 0;
       for (int k = first; k < first + count; k++) total += lh[k];
     }
-    float hy = fminf(fmaxf(top, fminf(r.y + r.h * 0.66f, bot - total)), bot - total); /* no room: nearer the crosshair, never on the rows */
+    float hy = fminf(fmaxf(top, fminf(r.y + r.h * 0.78f, bot - total)), bot - total); /* no room: nearer the crosshair, never on the rows */
+    float width = 0;
+    for (int k=first; k<first+count; k++) width = fmaxf(width,cw_prompt_text_size(G.font,lines[k],h,hs).x);
+    free_bottom = hy-.16f*u;
+    hud_panel(cx-width*.5f-pad,free_bottom,width+2*pad,total+.2f*u,.21f*u,.74f*a);
     for (int k = first; k < first + count; k++) ptext(lines[k], h, r.x, hy, hs, cw_rgba(1, 1, 1, a), CW_ALIGN_CENTER, r.w), hy += lh[k];
   }
   if (G.pick_t[h] > 0.08f && f->alive) { /* over the bottom rows; while a kill's line holds that space, the kill's line wins;
                                           * while the controls show there, over the crosshair if there is room */
-    float psz = body(u * 1.05f), ph = measure(G.pick_text[h], psz, r.w).height, py = fminf(r.y + r.h - u * 6.6f, block_top - ph);
+    float psz = body(u * .74f), ph = measure(G.pick_text[h], psz, r.w).height, py = fminf(r.y + r.h - u * 6.6f, block_top - ph);
     bool room = !(kill_bottom > 0 && py < kill_bottom);
     if (hints) py = cy - u * 1.8f - ph, room = py >= hud_top_bottom[h] && G.head_marker[h] <= 0.05f;
-    if (room) text(G.pick_text[h], r.x, py, psz, cw_rgba(0.75f, 1, 0.8f, CW_MIN(1.0f, G.pick_t[h] * 1.6f)), CW_ALIGN_CENTER, r.w);
+    if (battle() && hints) {
+      py = free_bottom-ph-.25f*u;
+      room = py > fmaxf(kill_bottom,cy+u*1.8f);
+    }
+    if (room) {
+      float alpha = CW_MIN(1.0f,G.pick_t[h]*1.6f);
+      float w = measure(G.pick_text[h],psz,0).width;
+      hud_panel(cx-w*.5f-pad,py,w+2*pad,ph,.22f*u,.76f*alpha);
+      hud_type(G.pick_text[h],cx-w*.5f,py,psz,cw_rgba(.62f,1,.84f,alpha));
+    }
   }
   /* respawn timers over the item spots this player can see (not through walls): seconds until it is back */
   if (f->alive && G.state == ST_PLAY) {
@@ -4383,10 +4511,18 @@ static void hud_view(int h) {
       if (sx < r.x || sx > r.x + r.w || sy < r.y || sy > r.y + r.h) continue;
       if (arena_ray(e, at, NULL, NULL)) continue;
       bool power = it->kind == ITEM_ROCKET || it->kind == ITEM_RAIL || it->kind == ITEM_ARMOR;
-      float sz = body(u * (power ? 1.1f : 0.8f) * CW_CLAMP(12.0f / z, 0.6f, 1.4f));
+      float sz = body(u * (power ? .74f : .6f) * CW_CLAMP(12.0f / z, .7f, 1.18f));
       snprintf(s, sizeof s, "%d", (it->respawn + 59) / 60);
       const float *c = ITEM_RGB[it->kind];
-      text(s, sx - u * 4, sy - sz * 0.6f, sz, cw_rgba(c[0], c[1], c[2], power ? 0.95f : 0.7f), CW_ALIGN_CENTER, u * 8);
+      cw_text_metrics box = measure(s,sz,0);
+      float px = sx-box.width*.5f, py = sy-box.height*.5f;
+      /* The center remains clear when a distant item lines up with it. */
+      if (fabsf(sx-cx) < box.width*.5f+1.4f*u && fabsf(sy-cy) < box.height*.5f+1.4f*u) continue;
+      if (py+box.height < free_bottom && py > hud_top_bottom[h] &&
+          px-.2f*u > r.x && px+box.width+.2f*u < r.x+r.w) {
+        hud_panel(px-.2f*u,py,box.width+.4f*u,box.height,.14f*u,power ? .77f : .63f);
+        hud_type(s,px,py,sz,cw_rgba(.45f+.55f*c[0],.45f+.55f*c[1],.45f+.55f*c[2],1));
+      }
     }
     if (G.mode != MODE_COOP && !PW.present && PW.timer < 60 * 20) { /* the power-up spot: what comes next and when */
       t3_vec3 at = v3add(PW.pos, v3(0, 1.0f, 0)), rel = v3sub(at, e);
@@ -4394,10 +4530,14 @@ static void hud_view(int h) {
       if (z > 0.5f && z < 50 && !arena_ray(e, at, NULL, NULL)) {
         float sx = cx + v3dot(rel, rt) / z * fl, sy = cy - v3dot(rel, up) / z * fl;
         if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) {
-          float sz = body(u * 1.0f * CW_CLAMP(12.0f / z, 0.6f, 1.4f));
+          float sz = body(u * .73f * CW_CLAMP(12.0f / z, .65f, 1.18f));
           const float *c = POW_RGB[PW.next];
           snprintf(s, sizeof s, "%s %d", POW_NAME[PW.next], (PW.timer + 59) / 60);
-          text(s, sx - u * 8, sy - sz * 0.6f, sz, cw_rgba(c[0], c[1], c[2], 0.95f), CW_ALIGN_CENTER, u * 16);
+          cw_text_metrics box = measure(s,sz,0);
+          if (sy+box.height*.5f < free_bottom && sy-box.height*.5f > hud_top_bottom[h] && box.width+u < r.w) {
+            float tx = CW_CLAMP(sx,r.x+box.width*.5f+.5f*u,r.x+r.w-box.width*.5f-.5f*u);
+            hud_label(s,tx,sy-box.height*.5f,sz,u,cw_rgba(.38f+.62f*c[0],.38f+.62f*c[1],.38f+.62f*c[2],1),true);
+          }
         }
       }
     }
