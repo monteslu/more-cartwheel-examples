@@ -193,7 +193,7 @@ function courtyard() {
     L.decor.push(`barrels ${f(26.6 * sx)} ${f(-12 * sz)} 0`);
     L.decor.push(`prop planter ${f(28.6 * sx)} 0 ${f(6 * sz)} 1.5708 1 1.0 1.6 2.2`);
     L.decor.push(`prop jersey ${f(3.5 * sx)} 0 ${f(12 * sz)} 0 1 2.0 0.8 0.6`);
-    L.decor.push(`block metal ${f(19 * sx)} ${f(TOP)} ${f(19 * sz)} 2.4 1.6 2.4`);
+    L.decor.push(`block roofvent ${f(19 * sx)} ${f(TOP)} ${f(19 * sz)} 2.4 1.6 2.4`);
   }
   return L;
 }

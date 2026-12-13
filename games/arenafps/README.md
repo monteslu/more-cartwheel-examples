@@ -52,7 +52,8 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 - Foundry: an open core hall with a raised deck, open courts east and west, side halls north and south, spawn rooms on
   the diagonals and a corridor all round the outside; the roofs over all of it are the upper level.
 - Courtyard: four houses of four rooms each round a plaza, streets between them and round the outside, bridges from roof
-  to roof over the streets.
+  to roof over the streets. Each roof has a louvered vent for cover. The stone cap is a flat landing surface.
+  The striped awnings mark balconies outside the playable streets.
 - Terraces: a flooded pit with an island, ledges 1.2 m up its walls, tunnels under the terrace to a gallery and spawn
   rooms whose stairs come up through the terrace floor.
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
@@ -199,6 +200,7 @@ is built for Farmlands.
   soles so the toe can flex at push-off. `tests/arenafps-motion.mjs` measures movement from the bones.
 - The Foundry has vented panels and steel frames under the covered walkways. Courtyard pairs a warmer limestone
   pavement with shuttered houses, flowering window boxes and cypresses on the hills beyond the rooftops.
+  Courtyard and Skyvault trace sunlight across their distant ridges once when the map loads.
   The Terraces have glazed galleries and amber markers around the island. Farmlands scatters grass directly
   on its field triangles and places windbreaks beyond the field wall. This scenery shares the level's material
   batches and leaves the movement surfaces and navigation mesh intact.
