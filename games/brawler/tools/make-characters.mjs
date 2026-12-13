@@ -799,7 +799,15 @@ function build(sp) {
     PROF[10] = [ySh-.02, sw*.92/wkTop, .086,-.002,2.13];
     PROF[11] = [ySh+.012, sw*.835/wkTop,.081,-.004,2.1];
     PROF[12] = [ySh+.038, sw*.69/wkTop,.077,-.008,2.1];
-    if (sp.top !== 'tank') {
+    if (sp.top === 'tank') {
+      // Spread the transition from the ribs to the trapezius over the
+      // full yoke. A short step under the armhole kinks the binding.
+      PROF[8][0] = ySh-.104;
+      PROF[9] = [ySh-.060, sw*.945/wkTop, .104,.004,2.16];
+      PROF[10][1] = sw*.98/wkTop;
+      PROF[11][1] = sw*.94/wkTop;
+      PROF[12][1] = sw*.78/wkTop;
+    } else {
       // Carry the fabric out to the deltoid before dropping into the sleeve.
       PROF[11][1] = sw*.94/wkTop;
       PROF[12][1] = sw*.82/wkTop;
@@ -953,10 +961,10 @@ function build(sp) {
           const arc = [a+d*(trim ? inner-band : outer), a+d*inner].sort((a,b)=>a-b);
           // Wrap both halves onto one shoulder seam. Use the same position
           // and skin weights at the ridge so it stays closed in a raised guard.
-          const turn = ss(ySh-.024,ySh+.071,y);
+          const turn = ss(ySh-.066,ySh+.032,y);
           return {...r, arc, shape(p,theta) {
             const f = (inner-(theta-a)*d)/(inner-outer);
-            const x = lerp(hw+.005,sw*(athletic ? .92 : .83),f);
+            const x = lerp(hw+.005,sw*(athletic ? .95 : .88),f);
             if (athletic && trim) {
               // Drop the binding below the bottom of the scoop, keeping
               // its two ends joined on the centreline.
@@ -972,24 +980,14 @@ function build(sp) {
                 p[2] = under.c[2]+(under.rv+.008*ss(shirtTop,ySh+.056,h))*size*power(Math.sin(angle));
               }
             }
+            // Carry the top of the strap over a rounded shoulder.
+            // Join front and back at the crest with a horizontal tangent.
+            const phase = (ySh+.071-y)*PI/(2*.137);
+            const crest = (athletic ? .070 : .075) - .022*f + edge;
+            const depth = (athletic ? .104 : .120) - .044*f + edge;
             p[0] = lerp(p[0],side*x,turn);
-            p[1] += turn*(.008-.032*f+edge);
-            p[2] = lerp(p[2],-.015+(front ? 1 : -1)*(.071+ySh-y)*2.05,turn);
-            // Raise the cloth onto the sloping trapezius at this x,z.
-            if (turn > 0) {
-              let lo = p[1], hi = yN+.033;
-              for (let i=0;i<9;i++) {
-                const h = (lo+hi)*.5, skin = ringAt(h);
-                const a = Math.atan2((p[2]-skin.c[2])/skin.rv,p[0]/skin.ru);
-                const k = torsoMod(h)(a)+clavicle(h,a);
-                const margin = .007+edge;
-                const outside = (Math.abs(p[0])/(skin.ru*k+margin))**skin.e
-                  + (Math.abs(p[2]-skin.c[2])/(skin.rv*k+margin))**skin.e;
-                if (outside < 1) lo=h;
-                else hi=h;
-              }
-              p[1] = lo;
-            }
+            p[1] = lerp(p[1], ySh-.058 + (crest+.058)*Math.cos(phase),turn);
+            p[2] = lerp(p[2],-.011+(front ? 1 : -1)*depth*Math.sin(phase),turn);
           }};
         };
         for (const side of [-1,1]) for (const front of [true,false]) {
@@ -1640,6 +1638,13 @@ function build(sp) {
       if (!sp.gloves) m.ellipsoid('nail', add(T, [sx * r * 0.72, 0.009 * s, 0]), 0.0035 * s, 0.01 * s, r * 0.72, { bone: F2, steps: 3, n: 6, e: 3 }); // a nail on the back of the tip
     }
     const tb = hg.tb, dT = norm([-sx * 0.3, -0.75, 0.6]), tm = add(tb, mul(dT, 0.036 * s)), tt = add(tm, mul(norm(hero ? [-sx*.05,-.99,.07] : [-sx * 0.25, -0.85, 0.45]), 0.036 * s));
+    if (hero) {
+      // Thenar pad bridges the thumb and palm as the thumb crosses
+      // the fingers. Keep the base on the hand as the tip opposes.
+      m.capsule(sp.gloves ? hm : 'band', [hx-sx*.009*s,hy-.021*s,.019*s],
+        tm,.027*s,.018*s,{n:12,caps:3,rings:3,
+          weights:t=>[[H,1-.85*t],[TH,.85*t]]});
+    }
     m.capsule(hm, tb, tm, 0.017 * s, 0.014 * s, { n: 10, caps: 2, rings: 3, weights: (t) => [[H, 0.6 * (1 - t)], [TH, 0.4 + 0.6 * t]] });
     if (sp.name === 'mika') {
       // A thumb loop joins the wrist tape to the base of the thumb.
@@ -1957,8 +1962,16 @@ function faceHands(name, u, hero) {
     // Fold the fingertips into the palm as the grip closes. Keep the
     // pickup and open poses on the shared rig at their authored angles.
     const closed = hero ? ss(1.1, 1.75, c2) : 0;
-    out['Fing' + sd + '1'] = { r: [0, 0, -sx * (c1+.16*closed)] }; out['Fing' + sd + '2'] = { r: [0, 0, -sx * (c2+.39*closed)] };
-    out['Thumb' + sd] = { r: tr ? [tr[0], sx * tr[1], sx * tr[2]] : [lerp(-0.45, 0.55, th)+.62*closed, sx * (.85*th-.74*closed), -sx * (lerp(-.35,.95,th)-.52*closed)] };
+    // A quarter turn at the knuckles leaves the middle joints outside
+    // the palm. Oppose the thumb across them instead of turning the tip
+    // back toward the wrist. Mirror the flexion about the hand plane.
+    out['Fing' + sd + '1'] = { r: [0, 0, -sx * (c1+.20*closed)] };
+    out['Fing' + sd + '2'] = { r: [0, 0, -sx * (c2-.08*closed)] };
+    out['Thumb' + sd] = { r: tr ? [tr[0], sx * tr[1], sx * tr[2]] : [
+      lerp(lerp(-.45,.55,th),.62,closed),
+      sx * lerp(.85*th,.12,closed),
+      -sx * lerp(lerp(-.35,.95,th),.54,closed)
+    ] };
   }
   return out;
 }
@@ -2315,15 +2328,6 @@ function grapplePose(sp,p,name,f) {
 
 function fighterPose(sp, clip, t, pose, T) {
   if (!sp.hero) return pose;
-  // Wrap the thumb across the index and middle fingers in a closed
-  // guard. Keep the tip outside the padded knuckles.
-  const foldedThumb = side => ({r:[1.155,side*.25,-side*.45]});
-  for (const [sd,s] of [['L',1],['R',-1]]) {
-    if (sp.name === 'mika' && Math.abs(pose['Fing'+sd+'1'].r[2]) > 1.6)
-      pose['Thumb'+sd] = {r:[1.19,s*.36,-s*.42]};
-    else if (Math.abs(pose['Fing'+sd+'1'].r[2]) === FIST[0])
-      pose['Thumb'+sd] = foldedThumb(s);
-  }
   const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
   const walk = shuffle || name === 'walk', run = name === 'run';
   const [drop,lead,trail,reach,lean,turn] = styles[sp.name];

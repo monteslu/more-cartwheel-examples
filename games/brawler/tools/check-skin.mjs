@@ -88,6 +88,19 @@ for (const name of names.length ? names : ALL) {
         throw new Error(name+' keeps portrait gaze in '+clip.name);
     }
   }
+  // Find the end of each exported thumb in its local bind space.
+  const thumbs = {};
+  if (speed[name]) for (const sd of ['L','R']) {
+    const id = jname.indexOf('Thumb'+sd), a = ibm.subarray(id*16,id*16+16);
+    let far = 0;
+    for (const p of prims) for (let i=0; i<p.P.length/3; i++) {
+      if (p.J[4*i] !== id || p.W[4*i] !== 1) continue;
+      const [x,y,z] = p.P.subarray(i*3,i*3+3);
+      const tip = [0,1,2].map(j=>a[j]*x+a[j+4]*y+a[j+8]*z+a[j+12]);
+      const d = Math.hypot(...tip);
+      if (d > far) { thumbs[sd] = tip; far = d; }
+    }
+  }
   // Check the exported tread as well as the animation's two ground probes.
   // Sole vertices are rigid, so transform them to ankle space just once.
   const treads = !speed[name] ? [] : ['FootL','FootR'].map(bone => {
@@ -138,6 +151,22 @@ for (const name of names.length ? names : ALL) {
         contacts.add(an.name);
         const tick = t*60;
         const joint = id => W(joints[jname.indexOf(id)]);
+        // In a closed guard the thumb crosses the middle and index
+        // fingers. Measure in the hand frame, in units of thumb length.
+        // Dolly's clinch and Jet's measuring hand are open between strikes.
+        if (an.name==='punch1' || an.name==='punch2') for (const sd of ['L','R']) {
+          const thumb = joint('Thumb'+sd), knuckle = joint('Fing'+sd+'2');
+          const [x,y,z] = thumbs[sd];
+          const delta = [0,1,2].map(j=>thumb[j]*x+thumb[j+4]*y+thumb[j+8]*z+thumb[j+12]-knuckle[j+12]);
+          const wrist = joint('Hand'+sd);
+          const [across,along,forward] = [0,4,8].map(k =>
+            delta.reduce((sum,v,j)=>sum+v*wrist[k+j],0) /
+            (Math.hypot(x,y,z)*Math.hypot(...wrist.slice(k,k+3))));
+          const outside = sd==='L' ? -across : across;
+          if (!(outside > .16 && outside < .49 && Math.abs(along) < .18 &&
+                forward > -.04 && forward < .29))
+            throw new Error(name+' thumb '+sd+' outside guard in '+an.name+' at '+t+'s');
+        }
         // At each foot plant, the opposite elbow leads. A run also
         // takes the trailing elbow behind the pelvis and turns the chest.
         if ((an.name === 'run' || an.name === 'walk') && (f === 0 || f === steps/2)) {
