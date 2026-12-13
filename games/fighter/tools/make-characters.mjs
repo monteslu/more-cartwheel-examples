@@ -695,15 +695,11 @@ function build(sp) {
     }
   }
   if (sp.name === 'mara') {
-    // Combed sections turn over the crown and gather toward the tie.
-    for (let i=-4;i<=4;i++) {
-      const x=i*.014, arch=1-.023*i*i;
-      lock(add(hc,[x,HY*.58,RZ*.48]),add(hc,[x*1.21-.016,HY*1.65*arch,-.02]),
-           add(hc,[x*.39,HY*.48,-RZ]),.016,.76);
-    }
+    // Sweep the short side of the part behind the temple. Let the
+    // arches overlap above the brow without stamping ridges across it.
     for (let i=0;i<4;i++) {
-      lock(add(hc,[-.024,HY*.78,RZ*.36]),add(hc,[.035,HY*(.33+.062*i),RZ*1.29]),
-           add(hc,[R*.9,HY*(.18+.109*i),.057-i*.007]),.017,.7);
+      lock(add(hc,[-.019,HY*.74,RZ*.36]),add(hc,[.065,HY*(.74+.043*i),RZ*(1.03-.05*i)]),
+           add(hc,[R*1.04,HY*(.24+.064*i),.019-i*.015]),.021,.66);
     }
     for (let i=0;i<7;i++) {
       const x = (i-3)*.014;
@@ -712,7 +708,7 @@ function build(sp) {
     }
     for (const s of [-1,1]) for (let i=0;i<3;i++) {
       lock(add(hc,[s*R*.56,HY*.57,RZ*.64]),add(hc,[s*R*1.31,HY*.52,.05-i*.022]),
-           add(hc,[s*R*1.02,-HY*(.63-i*.18),.086-i*.04]),.017);
+           add(hc,[s*R*1.02,-HY*(.55-i*.15),.076-i*.032]),.017);
     }
   }
   if (sp.shades) {
@@ -760,7 +756,31 @@ function build(sp) {
       lock(fringe,add(fringe,[0,-.008,.006]),add(root,[-x*.06,-.016,.005]),.004,.92,jaw);
     }
   }
-  if (cardStyle) {
+  // A continuous hairline from the temples around the ears to the nape.
+  const hairline = a => {
+    const side=Math.abs(wrapA(a-BACK));
+    return -.59+.58*ss(.12,1.28,side)+.58*ss(1.21,1.94,side)+.023*Math.cos(11*a);
+  };
+  const crown = (y,a,out) => {
+    const lift=ss(.56,1,y);
+    const p=scalpPt(y,a,out*(1-.66*lift))[0];
+    return add(p,[0,.012*lift,-.006*lift]);
+  };
+  if (cardStyle && hairCut === 'ponytail') {
+    const rings=Array.from({length:18},(_,i)=>{
+      const t=Math.sin(PI*.5*i/17);
+      const ring=headRing(lerp(.02,.999,t));
+      ring.surface=a=>{
+        const y=lerp(hairline(a),.999,t);
+        const lift=ss(0,.18,t)*(.008+.0014*Math.cos(14*a+y*3));
+        return crown(y,a,lift-.0004);
+      };
+      return ring;
+    });
+    const tip=crown(.999,0,.008);
+    rings.push({...rings.at(-1),surface:()=>[0,tip[1]+.0002,tip[2]]});
+    m.loft('hair',rings,{n:56,bone:BI.Head,tile:.25});
+  } else if (cardStyle) {
     const shellAt = (t0, t1, steps, arc) => {
       const rr = [];
       for (let i = 0; i <= steps; i++) {
@@ -769,7 +789,7 @@ function build(sp) {
         // alone leaves the skull poking through between rings.
         const rise = ss(.56,1,t);
         const r = headRing(Math.min(t,.999),1+.027*e,.0015+.003*e);
-        r.c[1] += rise * (hairCut === 'ponytail' ? .012 : .006);
+        r.c[1] += rise * .006;
         r.c[2] -= .006*rise;
         r.mod = a => 1 + .023*e*Math.sin(14*a + t*3);
         rr.push(r);
@@ -821,31 +841,63 @@ function build(sp) {
     }
   }
   if (cardStyle && hairCut === 'ponytail') { // hair swept back over the scalp to a tie at the crown, the tail on its spring bones
-    const tie = add(hc, [0, HY * 0.5, -RZ * 0.9]);
-    m.capsule('band', add(tie, [0, 0.008, 0.012]), add(tie, [0, -0.006, -0.01]), 0.02 * HS, 0.02 * HS, { bone: BI.Head, n: 12, caps: 2 });
-    for (let i = 0; i < 190; i++) { // lying cards from the hairline toward the tie, layered
-      const t = lerp(0.5, 0.98, Math.pow(rnd(), 0.7)), a = PI / 2 + (rnd() * 2 - 1) * PI * 0.97;
-      const [p] = scalpPt(t, a, 0.0012 + 0.003 * rnd());
-      const to = sub(tie, p), L0 = Math.hypot(...to);
-      if (L0 < 0.03) continue;
-      const pts = grow(p, to, L0 * 0.98, 6, (k, q, d) => add(d, mul(norm(sub(tie, q)), 0.35)), 0.012 + 0.012 * rnd());
-      card(pts, 0.034 * HS, 0.03 * HS, 0, onHead);
+    const tie = add(hc, [0, HY*.43, -RZ*.94]);
+    // Follow the lifted shell from the forehead over the crown. Lower
+    // the side sections and draw a second fan up from the nape.
+    for (let j=-20;j<=20;j++) {
+      const lane=(j+.22*rnd())/21;
+      const pts=[];
+      for (let k=0;k<=14;k++) {
+        const t=k/14, u=PI*t, arch=Math.sin(u);
+        const y=lerp(.57,.42,t)+arch*(.5-.45*lane*lane);
+        const angle=Math.atan2(Math.cos(u),lane*(1.17+.58*arch)-.14*Math.sin(2*u));
+        pts.push(crown(y,angle,.003+.007*arch+.0015*Math.sin(j)));
+      }
+      card(pts,.014,.006,.14*Math.sin(j),onHead);
     }
-    // the tail: a solid core (reads at fight distance) wrapped in a bundle of long cards, swinging on HairA and HairB
-    { const a = add(tie, [0, -0.004, -0.012]), b = add(a, [0, -0.12, -0.07]), c = add(b, [0, -0.15, -0.01]);
-      m.capsule('hair', a, b, 0.022 * HS, 0.03 * HS, { weights: (t) => [[BI.Head, 1 - t], [BI.HairA, t]], n: 12, caps: 3, ratio: 0.8, mod: (an) => 1 + 0.08 * Math.sin(an * 6) });
-      m.capsule('hair', b, c, 0.03 * HS, 0.008 * HS, { weights: (t) => [[BI.HairA, 1 - t], [BI.HairB, t]], n: 12, caps: 3, ratio: 0.8, mod: (an) => 1 + 0.08 * Math.sin(an * 6) }); }
-    const tw = (s) => (s < 0.4 ? [[BI.Head, 1 - s / 0.4], [BI.HairA, s / 0.4]] : [[BI.HairA, 1 - (s - 0.4) / 0.6], [BI.HairB, (s - 0.4) / 0.6]]);
-    for (let i = 0; i < 46; i++) {
-      const ang = rnd() * PI * 2, rr = 0.012 * Math.sqrt(rnd()), p = add(tie, [Math.cos(ang) * rr, Math.sin(ang) * rr * 0.6, -0.008]);
-      const len = (0.27 + 0.08 * rnd()) * HS, spread = [Math.cos(ang) * 0.35, 0.1, Math.sin(ang) * 0.15 - 0.6];
-      const pts = grow(p, add([0, 0.25, -1], spread), len, 9, (k, q, d) => add(d, [Math.cos(ang) * 0.04 * (k < 4 ? 1 : -1.2), -0.32, 0.02]));
-      card(pts, 0.04 * HS, 0.008 * HS, ang, (s) => tw(s));
+    for (let j=-19;j<=19;j++) {
+      const lane=j/19, root=hairline(BACK+lane*1.49)-.05*rnd();
+      const pts=[];
+      for (let k=0;k<=8;k++) {
+        const t=k/8;
+        const y=lerp(root,.48,t);
+        pts.push(scalpPt(y,BACK+lane*(1.49-1.28*t*t),.003+.007*Math.sin(t*PI))[0]);
+      }
+      card(pts,.002,.018,lane*.2,onHead);
     }
-    for (const sx of [] ) for (let i = 0; i < 4; i++) { // (no loose strands: they read as streaks on the cheeks)
-      const [p] = scalpPt(0.52, PI / 2 + sx * (1.0 + 0.1 * i), 0.004);
-      const pts = grow(p, [sx * 0.25, -1, 0.35], (0.1 + 0.03 * i) * HS, 6, (k, q, d) => add(d, [sx * 0.02, -0.05, -0.02]), 0.04);
-      card(pts, 0.012 * HS, 0.003 * HS, 0.3 * sx, onHead);
+    // One curved spine carries both the solid ponytail and the fine
+    // strands. Share the same spring weights at every cross section.
+    const weights = t => {
+      const a=ss(0,.42,t), b=ss(.40,.91,t);
+      return [[BI.Head,1-a],[BI.HairA,a*(1-b)],[BI.HairB,a*b]];
+    };
+    const steps=16;
+    const spine=Array.from({length:steps+1},(_,k)=>{
+      const t=k/steps;
+      const c=add(tie,mul([.007*Math.sin(2*PI*t),.024*Math.sin(PI*t)-.272*t**1.5,
+        -.112*(1-Math.exp(-3.4*t))-.009*Math.sin(2*PI*t)],HS));
+      const r=HS*(.016+.024*ss(.035,.34,t))*(1-.98*ss(.43,1,t));
+      return {c,ru:r,rv:r*.79,U:X,mod:a=>1+.09*Math.sin(a*6+3*t)};
+    });
+    for (let k=0;k<=steps;k++) {
+      const dir=sub(spine[Math.min(k+1,steps)].c,spine[Math.max(0,k-1)].c);
+      spine[k].V=norm(cross(dir,X));
+    }
+    m.loft('hair',spine,{n:16,tile:.17,weights:k=>weights(k/steps)});
+    const cuff=[0,.002,.005,.013,.016,.018].map((d,i)=>{
+      const r=[.018,.022,.021,.021,.022,.018][i]*HS;
+      return {c:add(tie,[0,0,-d]),U:X,V:[0,-1,0],ru:r,rv:r*.93};
+    });
+    m.loft('band',cuff,{n:16,bone:BI.Head,tile:.12});
+    for (let j=0;j<36;j++) {
+      const angle=j*2.4, length=.007+.042*rnd(), fan=.73+.38*rnd();
+      const pts=spine.map(({c,ru,rv,V},k)=>{
+        const t=k/steps, a=angle+.63*Math.sin(t*PI);
+        const f=fan*ss(.025,.19,t), split=ss(.55,1,t);
+        return add(add(c,mul(V,Math.sin(a)*(rv*f+.014*split))),
+                   [Math.cos(a)*(ru*f+.016*split),-length*split,0]);
+      });
+      card(pts,.017,.0015,.31*Math.cos(angle),weights);
     }
   }
   if (cardStyle) {
