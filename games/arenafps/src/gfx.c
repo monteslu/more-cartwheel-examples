@@ -396,12 +396,17 @@ static void g_grate(float u, float v, texel *t) {
   t->ao = mixf(0.1f, 1, m);
 }
 
-/* square tiles (8 a tile), grout, per-tile colour and wear, chipped corners, a few cracks */
+/* Square slate or offset limestone pavers. The joints in sand are rough
+ * and partly filled with dust, less pronounced than those in slate. */
 static void tiles(float u, float v, texel *t, float cr, float cg, float cb, float var, uint32_t seed) {
-  float tu = fractf(u * 8), tv = fractf(v * 8);
-  int ix = (int)floorf(u * 8), iy = (int)floorf(v * 8);
+  bool sand = seed == 600;
+  float row = v*8, col = sand ? u*5 + .5f*((int)floorf(row)&1) : u*8;
+  float tu = fractf(col), tv = fractf(row);
+  int ix = (int)floorf(col), iy = (int)floorf(row);
   float e = fminf(fminf(tu, 1 - tu), fminf(tv, 1 - tv));
-  float grout = 1 - clamp01((e - 0.025f) * 120);
+  float grit = h01((int)(u*N), (int)(v*N), seed+6);
+  if (sand) e = fmaxf(0, e + .033f*(grit-.5f));
+  float grout = 1 - clamp01((e - 0.012f) * 150);
   float bevel = clamp01(e * 25);
   float id = h01(ix & 7, iy & 7, seed), id2 = h01(ix & 7, iy & 7, seed + 1);
   float n = fbm(u, v, 16, 4, seed + 2), fine = fbm(u, v, 64, 2, seed + 3);
@@ -413,13 +418,18 @@ static void tiles(float u, float v, texel *t, float cr, float cg, float cb, floa
   float k = 1 + var * (id - 0.5f) + 0.12f * (n - 0.5f) + 0.05f * (fine - 0.5f) - 0.25f * dirt;
   float r = cr * k, g = cg * k * (1 + 0.05f * (id2 - 0.5f)), b = cb * k;
   r = mixf(r, 0.16f, crack), g = mixf(g, 0.15f, crack), b = mixf(b, 0.14f, crack);
-  float gr = 0.3f - 0.12f * dirt;
+  if (sand) {
+    float stain = .26f*dirt+.21f*(fine-.5f)+.073f*(grit-.5f);
+    r -= stain; g -= stain*.73f; b -= stain*.46f;
+  }
+  float gr = (cr*.58f + .08f) - .12f*dirt;
   rgb(t, mixf(r, gr, grout), mixf(g, gr * 0.97f, grout), mixf(b, gr * 0.92f, grout));
   t->h = 0.35f + 0.5f * bevel * (1 - grout) + 0.04f * n - 0.2f * crack;
   t->rough = mixf(0.55f + 0.25f * id2 + 0.15f * dirt, 0.95f, grout);
-  t->ao = 1 - 0.5f * grout - 0.2f * crack;
+  t->ao = 1 - (sand ? .25f : .5f)*grout - .2f*crack;
+  if (sand) t->h += .038f*(grit-.5f) + .10f*(fine-.5f);
 }
-static void g_tiles_sand(float u, float v, texel *t) { tiles(u, v, t, 0.74f, 0.58f, 0.42f, 0.22f, 600); }
+static void g_tiles_sand(float u, float v, texel *t) { tiles(u, v, t, .66f, .55f, .45f, .30f, 600); }
 static void g_tiles_slate(float u, float v, texel *t) { tiles(u, v, t, 0.34f, 0.38f, 0.4f, 0.3f, 610); }
 
 /* ashlar stone: courses a quarter tile... an eighth high (0.5 m), random lengths, recessed mortar, weathering */
@@ -432,17 +442,17 @@ static void g_blocks(float u, float v, texel *t) {
   float bx = floorf(x), fu = fractf(x);
   int bid = ((int)bx & 3) + (row & 7) * 4;
   float e = fminf(fminf(fu * 2, (1 - fu) * 2), fminf(rv, 1 - rv)); /* in block units (half for u) */
-  float mortar = 1 - clamp01((e - 0.03f) * 60);
+  float mortar = 1 - clamp01((e - 0.015f) * 83);
   float tone = h01(bid, row & 7, 702), n = fbm(u, v, 8, 5, 703), fine = fbm(u, v, 64, 2, 704);
   float weather = clamp01((fbm(u, v, 3, 4, 705) - 0.45f) * 2);
   float streak = clamp01((fbm(u * 4, v, 4, 3, 706) - 0.55f) * 3);
   float k = 0.9f + 0.22f * (tone - 0.5f) + 0.12f * (n - 0.5f) + 0.05f * (fine - 0.5f) - 0.18f * streak - 0.1f * weather;
   float r = 0.72f * k, g = 0.62f * k, b = 0.5f * k;
   r = mixf(r, 0.42f, weather * 0.3f), g = mixf(g, 0.44f, weather * 0.3f), b = mixf(b, 0.36f, weather * 0.3f); /* lichen-grey */
-  rgb(t, mixf(r, 0.3f, mortar), mixf(g, 0.28f, mortar), mixf(b, 0.25f, mortar));
+  rgb(t, mixf(r, .46f, mortar), mixf(g, .409f, mortar), mixf(b, .34f, mortar));
   t->h = 0.5f + 0.3f * clamp01(e * 10) * (1 - mortar) + 0.1f * n + 0.03f * fine - 0.3f * mortar;
   t->rough = mixf(0.8f + 0.1f * n, 0.95f, mortar);
-  t->ao = 1 - 0.55f * mortar - 0.1f * weather;
+  t->ao = 1 - .30f * mortar - 0.1f * weather;
 }
 
 /* plaster render: warm, patched, cracked, dirt rising from the ground */
