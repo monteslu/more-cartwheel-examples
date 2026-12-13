@@ -535,10 +535,53 @@ static void g_windows(float u, float v, texel *t) {
   t->ao = 1 - 0.2f * frame;
 }
 
+/* Rounded river stones embedded in mineral sand. The two scales share
+ * a height field so the fine gravel fills gaps between the cobbles. */
+static void g_stream(float u, float v, texel *t) {
+  float bed = fbm(u,v,5,4,702), grain = fbm(u,v,85,2,703);
+  float h = 0, shade = 0, warm = .38f;
+  for (int i = 0; i < 2; i++) {
+    float d, next;
+    uint32_t id;
+    cells(u,v,i ? 25 : 69,711+i,&d,&next,&id);
+    float r = .23f + .20f*((id>>8)&255)/255;
+    float edge = clamp01((next-d)*4) * clamp01((r-d)*7);
+    float cover = edge*clamp01((bed-.20f)*4);
+    float tone = (id&255)/255.f;
+    shade = mixf(shade, .31f*tone-.14f, cover);
+    warm = mixf(warm, ((id>>16)&255)/255.f, cover);
+    h = mixf(h,(i ? .44f : .16f)*(1-.6f*d/r),cover);
+  }
+  float base = .31f + .27f*bed + .17f*(grain-.5f) + shade;
+  rgb(t,base*(.79f+.39f*warm),base,base*(1.11f-.34f*warm));
+  t->h = h + .085f*grain + .15f*bed;
+  t->ao = .74f + .26f*clamp01(h*5);
+  t->rough = .78f - .33f*h;
+}
+
+/* Folded gneiss, iron staining and thin quartz seams in the cut. */
+static void g_gneiss(float u, float v, texel *t) {
+  float fold = fbm(u,v,3,5,723);
+  float grain = fbm(u,v,36,4,724);
+  float y = v+.19f*fold+.011f*grain;
+  float band = fbm(u, y*6, 5, 4, 725);
+  float a,b;
+  uint32_t id;
+  cells(u+.057f*fold,y*2,4,726,&a,&b,&id);
+  float seam = clamp01(1-(b-a)*12);
+  float vein = clamp01(1-fabsf(band-.634f)*42)*clamp01((fold-.34f)*5);
+  float c = (.16f+.24f*band+.19f*grain+.09f*(id&255)/255.f+.17f*vein)*(1-.44f*seam);
+  float iron = clamp01((fold-.51f)*5);
+  rgb(t,c*(.79f+.40f*iron),c,c*(1.09f-.28f*iron));
+  t->h = .38f*band+.17f*grain-.16f*seam+.04f*vein;
+  t->ao = 1-.42f*seam;
+  t->rough = .71f+.16f*grain-.15f*vein;
+}
+
 static const gen_fn GEN[TEX_KINDS] = { g_dirt, g_concrete, g_rubber, g_paint, g_rust, g_steel, g_wood, g_gravel, g_grass, g_chain, g_glass, g_primer,
-                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows };
+                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss };
 static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 2.5f, 4, 1, 5, 1.5f, 3, 3, 2, 2, 0.5f, 1.5f,
-                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3 };
+                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f };
 
 static tex_set SETS[TEX_KINDS];
 static float ANISO = 8; /* the sets' anisotropic filtering (tex_anisotropy) */

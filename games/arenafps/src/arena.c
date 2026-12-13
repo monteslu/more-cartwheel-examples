@@ -150,8 +150,8 @@ static const kmat KMAT[ARENAS][K_KINDS] = {
     [K_ACCENT] = { TEX_TILES_SLATE, 4, 1, 0, 1, { 0.9f, 0.85f, 0.8f } },
     [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.8f, 1, { 0.55f, 0.52f, 0.5f } },
     [K_CRATE] = { TEX_WOOD, 4, 1, 0, 1, { 1, 0.9f, 0.75f } },
-    [K_LEAF] = { TEX_DIRT, 5, 1, 0, 1, { 1, .86f, .65f } },
-    [K_CLAD] = { TEX_GRAVEL, 5, 1, 0, 1, { .45f, .42f, .4f } },
+    [K_LEAF] = { TEX_STREAM, 3.1f, .89f, 0, .83f, { .93f, .94f, .89f } },
+    [K_CLAD] = { TEX_GNEISS, 3.7f, 1, 0, .84f, { .78f, .85f, .86f } },
     [K_TRIM] = { TEX_STEEL, 2, .7f, .6f, 1, { 0.75f, 0.55f, 0.4f } },
     [K_GRATE] = { TEX_GRATE, 1, 1, 0.7f, 1, { 1, 1, 1 } },
     [K_WINDOW] = { TEX_WINDOWS, 2, 1, 0, 0.5f, { 0.12f, 0.12f, 0.13f } },
@@ -888,6 +888,18 @@ static bool load_layout(int id) {
       cw_node_set(A.water, "wave1", val_vec4(75, 3, 0.04f, 0.5f));
       cw_node_set(A.water, "wave2", val_vec4(-40, 1.6f, 0.02f, 0.4f));
       cw_node_set(A.water, "wave3", val_vec4(140, 0.9f, 0.01f, 0.3f));
+      if (A.id == ARENA_SKYVAULT) {
+        /* This spring is only 12 cm deep. Ocean shore foam covered
+         * the entire channel and the longer waves exposed the bed. */
+        cw_node_set(A.water, "shore_foam", cw_val_float(.026f));
+        cw_node_set(A.water, "shallow_color", cw_val_color(.08f,.52f,.47f,1));
+        cw_node_set(A.water, "see_through", cw_val_float(.74f));
+        cw_node_set(A.water, "caustics", cw_val_float(.055f));
+        cw_node_set(A.water, "wave0", val_vec4(86,2.1f,.025f,.28f));
+        cw_node_set(A.water, "wave1", val_vec4(64,1.3f,.018f,.25f));
+        cw_node_set(A.water, "wave2", val_vec4(108,.76f,.012f,.22f));
+        cw_node_set(A.water, "wave3", val_vec4(38,.54f,.007f,.18f));
+      }
       cw_node3d_set_position(A.water, v3(v[0], v[1], v[2]));
       cw_node_add_child(A.root, A.water);
     }

@@ -39,9 +39,16 @@ static void vault_crag(float x, float y, float z, float r, float height, float s
         float l = .65f + .21f * f + .1f * i;
         t3_vec3 face[] = { old, last, p, q };
         int v[4];
+        /* Wrap the sides continuously and project the cap from above,
+         * avoiding a pinched star at the tip of every flat stone. */
+        bool cap = i == 3 || fabsf(n.y) > .65f;
+        float moss = height < 1 && height > 0 && cap ? .46f+.42f*sinf(seed*5+a) : 0;
+        int turns = CW_MAX(1,(int)(r*1.8f+.5f));
         for (int t = 0; t < 4; t++) {
-          v[t] = mb_vert(b, face[t], n, (j - (t < 2)) * r * .35f, face[t].y * .4f);
-          mb_color(b, v[t], l, .91f*l, .83f*l);
+          t3_vec3 pt = face[t];
+          float u = cap ? pt.x*.32f : (j - (t < 2)) * .125f * turns;
+          v[t] = mb_vert(b, pt, n, seed+u, .32f*(cap ? pt.z : pt.y));
+          mb_color(b, v[t], l*(1-.31f*moss), l*(.97f+.18f*moss), l*(.86f-.53f*moss));
         }
         if (i == 3) mb_tri(b, v[0], v[1], v[3]);
         else mb_quad(b, v[0], v[1], v[2], v[3]);
@@ -313,10 +320,43 @@ static void vault_sedge(float x, float z, float size, float seed) {
     int k = mb_vert(b,v3sub(p,span),n,0,0);
     mb_vert(b,v3add(p,span),n,.03f,0);
     mb_vert(b,v3add(p,v3(h*(.39f+.41f*u),h,.52f*v*h)),n,.015f,.1f);
-    mb_color(b,k,.12f,.18f,.066f);
-    mb_color(b,k+1,.12f,.18f,.066f);
-    mb_color(b,k+2,.62f+.38f*u,.80f,.33f);
+    mb_color(b,k,.18f,.30f,.09f);
+    mb_color(b,k+1,.18f,.30f,.09f);
+    mb_color(b,k+2,1.68f+.8f*u,2.27f,.63f);
     mb_tri(b,k,k+1,k+2);
+  }
+}
+
+/* Submerge the four straight edges of the water mesh in a broken
+ * lip of stones. Keep the approaches low enough to step across. */
+static void vault_shore(int side) {
+  for (int j=0; j<=13; j++) {
+    float z = -12.06f+j*.224f, a = 3.86f*j+side;
+    float x = side*(10.51f+.058f*sinf(a));
+    vault_crag(x,-.17f,z,.35f+.047f*cosf(a),.41f+.038f*sinf(3*a),a);
+    vault_crag(x+side*(.28f+.18f*cosf(a)),-.115f,z,.24f+.07f*sinf(a),.24f+.04f*cosf(a),a+2);
+    if (j < 4 || j > 10) vault_sedge(x+.6f*side,z,.43f+.11f*sinf(a),a);
+  }
+  for (int j=0; j<41; j++) {
+    float x = side*(j+.5f)*.255f, a = 2.48f*j+side;
+    for (int k=0; k<2; k++) {
+      float z = (k ? -9.16f : -12.04f) + .07f*cosf(a);
+      float bulge = .5f+.5f*sinf(x*1.73f+k*3+.52f*cosf(3*x));
+      float r = .225f+.042f*sinf(a+2*k)+.23f*bulge;
+      z += (k ? 1 : -1)*(.21f*bulge-.08f);
+      vault_crag(x,-.13f,z,r,.305f+.053f*sinf(a)+.077f*bulge,a+k);
+      if (k && bulge > .61f) {
+        float spread = .31f+.29f*sinf(a);
+        vault_crag(x+.13f,-.08f,z+.38f+spread,.105f+.14f*bulge,.16f+.064f*cosf(a),a+1);
+        vault_crag(x-.06f,-.05f,z+.64f+spread,.095f,.096f+.031f*sinf(a),a+4);
+        vault_sedge(x+.15f,z+.5f+spread,.37f+.11f*cosf(a),a+2);
+      }
+      if (sinf(x*2+k) > .2f) {
+        float bank = z+(k ? r : -r);
+        vault_sedge(x,bank,.35f+.13f*cosf(a),a);
+        vault_sedge(x-.12f,bank+.11f,.23f+.09f*sinf(a),a+1);
+      }
+    }
   }
 }
 
@@ -363,6 +403,7 @@ static void dress_skyvault(void) {
     vault_steps(side,&lit,enamel);
     vault_walks(side,&lit,enamel);
     vault_banks(side,&lit,enamel);
+    vault_shore(side);
     /* Suspended outer walks. Two arches carry each edge from the
      * abutments onto the piers. Keep supports below the walking plane. */
     for (int k = -1; k <= 1; k += 2) {
@@ -413,13 +454,11 @@ static void dress_skyvault(void) {
       vault_crag(i*.76f-5.7f, -18, side*13.2f, .92f+.24f*cosf(t), 22.3f+1.8f*sinf(t), t);
     }
   }
-  /* The spring has a shallow gravel lip and a broken stone soffit.
-   * The bank stays within step height and the centre has full clearance. */
-  for (int i = 0; i < 91; i++) {
-    float x = (i-45)*.233f, t = i*2.718f;
-    float z = -9.1f + .13f*sinf(1.8f*x) + .082f*sinf(t);
-    vault_crag(x,-.18f,z,.2f+.09f*cosf(t),.31f+.078f*sinf(1.72f*t),t);
-    if (i%3 == 0) vault_crag(x,-.075f,z+.32f,.1f+.06f*cosf(t),.14f,t);
+  /* Low fractured slabs hide the underside of the tiled walkway and
+   * catch the cool light reflected from the water. */
+  for (int j=-3; j<=3; j++) {
+    float a = j*2.83f;
+    vault_crag(j*1.59f,3.86f,-9.25f+.4f*sinf(a),1.73f+.31f*cosf(a),-.64f+.13f*sinf(2*a),a);
   }
   for (int i = 0; i < 9; i++) {
     for (int k = -1; k <= 1; k += 2) {
@@ -434,5 +473,5 @@ static void dress_skyvault(void) {
     strip(x, 3.23f, 8.9f, .34f, .16f, .45f, cw_rgba(.12f,1,.74f,1), 1.6f);
   }
   accent_light(0, 2.9f, 8.9f, .12f, 1, .72f, 15, 7);
-  accent_light(0, 2.4f, -10, .36f, .68f, 1, 14, 7);
+  accent_light(0, 2.6f, -10, .35f, 1, .88f, 29, 9);
 }
