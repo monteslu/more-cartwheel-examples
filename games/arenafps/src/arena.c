@@ -1466,41 +1466,93 @@ static void ab_separate_log(void) {
   if (left) cw_warn("arena %s: %d faces still share a plane after separating", ARENA_INFO[id].name, left);
 }
 
-/* one material's mesh (its texture set made already, or made here) */
+static void ab_draw_mesh(mesh_build *b, t3_material *m) {
+  t3_geometry *geo = mb_finish(b);
+  t3_mesh *mesh = t3_mesh_new(geo, m);
+  mesh->base.cast_shadow = true;
+  mesh->base.receive_shadow = true;
+  cw_node n = cw_node_new("MeshInstance3D", "Level");
+  cw_node_add_child(A.root, n);
+  cw_mesh3d_set_procedural(n, mesh);
+  t3_release(geo);
+  arena_release_mesh(mesh);
+}
+
+/* Give dense scenery local bounds so each view can cull it. Also keep
+ * packed uploads below 4 MiB on SDKs that send each mesh in one write.
+ * Group whole triangles after face separation, preserving shared vertices
+ * within each batch and the same normals on both sides of a boundary. */
+static void ab_sectors(mesh_build *b, t3_material *m) {
+  enum { LIMIT = 81920, SIDE = 4 };
+  if (b->nv <= LIMIT && b->ni <= 3*LIMIT) {
+    ab_draw_mesh(b, m);
+    return;
+  }
+  int head[SIDE*SIDE] = { 0 };
+  int *next = malloc(sizeof *next * (size_t)(b->ni/3));
+  int *local = calloc((size_t)b->nv, sizeof *local);
+  if (!next || !local) abort();
+  float cell = A.id == ARENA_BATTLE ? 72 : 20;
+  for (int t = b->ni/3 - 1; t >= 0; t--) {
+    const float *p = b->pos + 3*b->idx[t*3];
+    int x = CW_CLAMP((int)(p[0]/cell + SIDE/2), 0, SIDE-1);
+    int z = CW_CLAMP((int)(p[2]/cell + SIDE/2), 0, SIDE-1);
+    int sector = z*SIDE + x;
+    next[t] = head[sector];
+    head[sector] = t+1;
+  }
+  int base = 1;
+  for (int i = 0; i < SIDE*SIDE; i++) {
+    mesh_build part = { 0 };
+    for (int t = head[i]-1; t >= 0; t = next[t]-1) {
+      if (part.nv+3 > LIMIT || part.ni+3 > 3*LIMIT) {
+        base += part.nv;
+        ab_draw_mesh(&part, m);
+      }
+      int tri[3];
+      for (int j = 0; j < 3; j++) {
+        int v = (int)b->idx[3*t+j];
+        if (local[v] < base) {
+          const float *p = b->pos+3*v, *n = b->nor+3*v, *c = b->col+3*v;
+          int a = mb_vert(&part, v3(p[0],p[1],p[2]), v3(n[0],n[1],n[2]), b->uv[2*v], b->uv[2*v+1]);
+          if (b->colors) mb_color(&part, a, c[0], c[1], c[2]);
+          local[v] = base + a;
+        }
+        tri[j] = local[v] - base;
+      }
+      mb_tri(&part, tri[0], tri[1], tri[2]);
+    }
+    base += part.nv;
+    if (part.nv) ab_draw_mesh(&part, m);
+  }
+  free(next);
+  free(local);
+  free(b->pos); free(b->nor); free(b->uv); free(b->col); free(b->idx);
+  memset(b, 0, sizeof *b);
+}
+
 static void ab_mesh(int k) {
   CW_PROFILE_SCOPE("arena.mesh");
   int id = A.id;
-  {
-    {
-      mesh_build *b = &MB[k];
-      if (!b->nv) return;
-      t3_geometry *geo = mb_finish(b);
-      t3_material *m = t3_mesh_physical_material_new(0xffffff);
-      m->vertex_colors = true;
-      m->roughness = KM[k].rough;
-      m->metalness = KM[k].metal;
-      tex_apply(m, KM[k].tex, 1, KM[k].normal * tune("normal", 1), 1.0f);
-      if (k == K_LAMP) {
-        m->emissive = lin(LAMP_RGB[id][0], LAMP_RGB[id][1], LAMP_RGB[id][2]);
-        m->emissive_intensity = 6;
-      }
-      if (k == K_WINDOW) { /* the pane pattern glows: the map is the emissive mask too */
-        const tex_set *ts = tex_get(KM[k].tex);
-        t3_material_set_texture(m, T3_EMISSIVE_MAP, ts->map);
-        m->emissive = (t3_color){ WINDOW_GLOW[id][0], WINDOW_GLOW[id][1], WINDOW_GLOW[id][2] };
-        m->emissive_intensity = 1;
-      }
-      t3_mesh *mesh = t3_mesh_new(geo, m);
-      mesh->base.cast_shadow = true;
-      mesh->base.receive_shadow = true;
-      cw_node n = cw_node_new("MeshInstance3D", "Level");
-      cw_node_add_child(A.root, n);
-      cw_mesh3d_set_procedural(n, mesh);
-      t3_release(geo);
-      t3_release(m);
-      arena_release_mesh(mesh);
-    }
+  mesh_build *b = &MB[k];
+  if (!b->nv) return;
+  t3_material *m = t3_mesh_physical_material_new(0xffffff);
+  m->vertex_colors = true;
+  m->roughness = KM[k].rough;
+  m->metalness = KM[k].metal;
+  tex_apply(m, KM[k].tex, 1, KM[k].normal * tune("normal", 1), 1.0f);
+  if (k == K_LAMP) {
+    m->emissive = lin(LAMP_RGB[id][0], LAMP_RGB[id][1], LAMP_RGB[id][2]);
+    m->emissive_intensity = 6;
   }
+  if (k == K_WINDOW) { /* the pane pattern glows: the map is the emissive mask too */
+    const tex_set *ts = tex_get(KM[k].tex);
+    t3_material_set_texture(m, T3_EMISSIVE_MAP, ts->map);
+    m->emissive = (t3_color){ WINDOW_GLOW[id][0], WINDOW_GLOW[id][1], WINDOW_GLOW[id][2] };
+    m->emissive_intensity = 1;
+  }
+  ab_sectors(b, m);
+  t3_release(m);
 }
 
 static void ab_extras(void) {
@@ -1913,7 +1965,7 @@ static struct {
   mesh_build b;
   float sun_az;           /* the sun's bearing (atan2(x, z)) */
   float k, hscale, fmax;  /* haze per metre past the wall, the height it thins over, the most it hides */
-  int id;
+  int id, cols, rows;
 } SK;
 
 static t3_vec3 sk_v3(float x, float y, float z) { return (t3_vec3){ x, y, z }; }
@@ -1939,6 +1991,16 @@ static float sk_vrow(int row) { return ((float)row + 0.5f) / (float)SK_ROWS; }
 /* a vertex of the hull: albedo (linear) faded by the haze, the haze emitted from the table */
 static int sk_vert(t3_vec3 p, t3_vec3 n, const float alb[3]) {
   float f = sk_haze(p);
+  if (SK.id == ARENA_SKYVAULT || SK.id == 1) {
+    /* Mist collects low in the gorge. Keep the rock above it in relief. */
+    float lift = CW_CLAMP((p.y+9)/48,0,1);
+    f *= 1-.76f*lift;
+    if (SK.id == ARENA_SKYVAULT) {
+      float near = CW_CLAMP((135-sqrtf(p.x*p.x+p.z*p.z))/75,0,1);
+      f *= .64f-.45f*near;
+      f += .22f*CW_CLAMP((-p.y-6)/26,0,1)*(1-f);
+    }
+  }
   int v = mb_vert(&SK.b, p, n, sk_u(f), sk_vrow(sk_bearing(p, SK_HZ)));
   mb_color(&SK.b, v, alb[0] * (1 - f), alb[1] * (1 - f), alb[2] * (1 - f));
   return v;
@@ -2033,6 +2095,13 @@ static float sk_rnd(uint32_t *s) { *s = *s * 1664525u + 1013904223u; return (flo
 static float sk_lin1(float c) { return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f); }
 static void sk_srgb(float r, float g, float b, float out[3]) { out[0] = sk_lin1(r), out[1] = sk_lin1(g), out[2] = sk_lin1(b); }
 
+/* Oblique rock strata shared by both ranges. Intersect the tilted
+ * bedding with folds at two scales so cliff faces break into ledges. */
+static float sk_ledge(float x, float z, float h) {
+  float bed = h*.59f + .19f*x - .11f*z + 1.3f*sinf(.09f*x+.13f*z);
+  return .94f*sinf(bed) + .54f*sinf(2.19f*bed+.33f*z) + .64f*sinf(.67f*x+.49f*z);
+}
+
 /* ── the courtyard's valley: the ground's height (smooth hills, a ring of higher ridges to close the horizon) ── */
 static float sk_hill(float x, float z) {
   float r = sqrtf(x * x + z * z), a = atan2f(x, z);
@@ -2049,7 +2118,10 @@ static float sk_hill(float x, float z) {
     float u = a + (r-144)*.0016f;
     float teeth = fabsf(sinf(17*u+.4f))*.19f + fabsf(sinf(27*u+1.6f))*.14f
                 + fabsf(sinf(59*u+1.1f))*.12f + fabsf(sinf(83*u-.9f))*.03f;
-    h += (r-140)*(1.02f + .34f*sinf(4*a+1.3f) + .28f*sinf(7*a) + .24f*sinf(11*a+2) - teeth);
+    float relief = 1.16f + .48f*sinf(4*a+1.3f) + .31f*sinf(7*a) + .26f*sinf(11*a+2) - teeth;
+    float crest = 166 + 7*sinf(6*u) + 3*sinf(17*u+.2f);
+    h += fminf(r-140, 2*crest-r-140)*relief;
+    h += CW_CLAMP((r-140)/14,0,1) * sk_ledge(x,z,h);
   }
   h += ease * (2.2f * sinf(x * 0.071f + 0.4f) * sinf(z * 0.063f + 1.1f) + 1.1f * sinf(x * 0.17f + z * 0.13f));
   return h - 0.3f;
@@ -2059,9 +2131,14 @@ static float sk_city(float x, float z) { (void)x, (void)z; return -0.3f; }
 /* the ground: a ring from just past the walls to the edge, its colour from fields and groves (courtyard) or the city's
  * roofs and streets (terraces) */
 static void sk_ground(float (*hf)(float, float), bool town) {
-  const int NA = town ? 384 : 128, NR = 34;
+  const int NA = town ? 456 : 128, NR = town ? 42 : 34;
+  SK.cols = NA+1; SK.rows = NR+1;
   float rad[NR + 1];
-  for (int j = 0; j <= NR; j++) { float t = (float)j / NR; rad[j] = SK.id == ARENA_SKYVAULT ? 1 + 174*t : 33 + 142 * t * (0.55f + 0.45f * t); }
+  for (int j = 0; j <= NR; j++) {
+    float t = (float)j / NR;
+    if (SK.id == ARENA_SKYVAULT) rad[j] = 1 + 174*t*(1.51f-.51f*t);
+    else rad[j] = 33 + 142*t*(town ? 1.46f-.46f*t : .55f+.45f*t);
+  }
   int base = SK.b.nv;
   for (int j = 0; j <= NR; j++)
     for (int i = 0; i <= NA; i++) {
@@ -2073,13 +2150,18 @@ static void sk_ground(float (*hf)(float, float), bool town) {
         float m = 0.5f + 0.5f * sinf(x * 0.05f + 0.3f) * sinf(z * 0.043f + 1.7f), q = 0.5f + 0.5f * sinf(x * 0.11f - z * 0.09f + 0.8f);
         float g[3], dry[3], field[3];
         sk_srgb(0.27f, 0.32f, 0.15f, g), sk_srgb(0.48f, 0.43f, 0.27f, dry), sk_srgb(0.40f, 0.30f, 0.19f, field);
-        float stone = SK.id == ARENA_SKYVAULT ? .94f : CW_CLAMP((r-137)/23, 0, 1);
-        float ridge = .54f+.36f*q+.1f*sinf(.64f*p.y+.13f*x-.23f*z);
-        float snow = CW_CLAMP((p.y-57+5*m)/12,0,1)*CW_CLAMP((n.y-.39f)*2.4f,0,1);
+        bool gorge = SK.id == ARENA_SKYVAULT;
+        float stone = gorge ? 1 : CW_CLAMP((r-130)/23, 0, 1);
+        float strata = .5f+.24f*sk_ledge(x,z,p.y);
+        float facing = CW_CLAMP(n.x*sinf(SK.sun_az)+n.z*cosf(SK.sun_az),0,1);
+        float ridge = (.44f+.48f*q+.25f*strata)*(.6f+.8f*facing);
+        float drift = 8*m + 6*strata - 4*facing;
+        float snow = CW_CLAMP((p.y+drift-(gorge ? 38 : 46))/8,0,1)*CW_CLAMP((n.y-.26f)*2.8f,0,1);
         for (int k = 0; k < 3; k++) {
           float grass = g[k]*m + dry[k]*(1-m)*(1-q*.6f) + field[k]*(1-m)*q*.6f;
-          float rock = (.059f+.036f*k)*ridge;
-          c[k] = grass*(1-stone) + (rock*(1-snow)+.68f*snow)*stone;
+          float rock = (.042f+.034f*k)*ridge*(gorge ? 2.5f : 1);
+          float ice = (.59f+.075f*k)*(.55f+.45f*facing)*(gorge ? 1.85f : 1);
+          c[k] = grass*(1-stone) + (rock*(1-snow)+ice*snow)*stone;
         }
       } else sk_srgb(0.07f, 0.07f, 0.08f, c);
       sk_vert(p, n, c);
@@ -2433,13 +2515,14 @@ static float sk_gorge(float x, float z) {
    * the far range peeks through the saddles of the nearest one. */
   float h = -38;
   for (int i = 0; i < 3; i++) {
-    float u = a + 1.31f*i + .0014f*r;
-    float crest = 85 + 42*i + 8*sinf(5*u) + 4*sinf(13*u);
-    float tooth = fabsf(sinf(9*u)) + .38f*fabsf(sinf(21*u)) + .22f*fabsf(sinf(49*u));
-    float y = 17 + 24*i + (7+5*i)*sinf(4*u) - (10+6*i)*tooth;
-    h = fmaxf(h, y - fabsf(r-crest)*1.25f);
+    float u = a + 1.31f*i + .0021f*r + .024f*sinf(7*a+2*i);
+    float crest = 81 + 40*i + 9*sinf(5*u) + 4*sinf(13*u);
+    float ravine = fabsf(sinf(7*u)) + .43f*fabsf(sinf(19*u)) + .19f*fabsf(sinf(47*u));
+    float y = 15 + 26*i + (8+4*i)*sinf(4*u) + 6*sinf(11*u+.9f) - (11+5*i)*ravine;
+    float d = r-crest;
+    h = fmaxf(h, y - fabsf(d)*(d>0 ? 1.65f : .97f+.3f*sinf(17*u)));
   }
-  return h + 1.6f*sinf(.32f*x)*sinf(.27f*z);
+  return h + sk_ledge(x,z,h);
 }
 
 static void skyline(int id) {
@@ -2489,7 +2572,23 @@ static void skyline(int id) {
         c = c <= 0.0031308f ? 12.92f * c : 1.055f * powf(c, 1 / 2.4f) - 0.055f;
         px[(row * SK_W + i) * 4 + k] = (uint8_t)(fminf(fmaxf(c, 0), 1) * 255 + 0.5f);
       }
-  t3_texture *lut = t3_texture_new(SK_W, SK_ROWS, px);
+  t3_texture *lut;
+  bool crags = id == ARENA_SKYVAULT && SK.b.nv == SK.cols*SK.rows;
+  if (crags) {
+    /* The gorge fills the whole skyline mesh. Bake its haze into a polar
+     * strip so the same UVs can sample finer rock detail in the base map. */
+    uint8_t *strip = malloc((size_t)SK.cols*SK.rows*4);
+    for (int v = 0; v < SK.b.nv; v++) {
+      float *uv = SK.b.uv+2*v;
+      int col = CW_CLAMP((int)(uv[0]*SK_W),0,SK_W-1);
+      int row = CW_CLAMP((int)(uv[1]*SK_ROWS),0,SK_HZ-1);
+      memcpy(strip+4*v, px+4*(row*SK_W+col), 4);
+      uv[0] = ((v%SK.cols)+.5f)/SK.cols;
+      uv[1] = ((v/SK.cols)+.5f)/SK.rows;
+    }
+    lut = t3_texture_new(SK.cols, SK.rows, strip);
+    free(strip);
+  } else lut = t3_texture_new(SK_W, SK_ROWS, px);
   free(px);
   lut->wrap_s = lut->wrap_t = T3_CLAMP_TO_EDGE;
   lut->flip_y = false;
@@ -2508,7 +2607,11 @@ static void skyline(int id) {
   mt->vertex_colors = true;
   mt->roughness = 0.9f;
   mt->metalness = 0;
-  t3_material_set_texture(mt, T3_MAP, tw);
+  if (crags) {
+    t3_texture *stone = tex_crags();
+    t3_material_set_texture(mt, T3_MAP, stone);
+    t3_release(stone);
+  } else t3_material_set_texture(mt, T3_MAP, tw);
   t3_material_set_texture(mt, T3_NORMAL_MAP, tn);
   t3_material_set_texture(mt, T3_ROUGHNESS_MAP, tr);
   t3_material_set_texture(mt, T3_AO_MAP, tw);

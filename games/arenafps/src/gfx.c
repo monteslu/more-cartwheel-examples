@@ -1142,6 +1142,35 @@ t3_texture *tex_flash(void) {
   return t;
 }
 
+/* Polar strip for the gorge. Warp two intersecting sets of fractures
+ * and break the tilted layers into smaller, darker fissures. */
+t3_texture *tex_crags(void) {
+  const int w = 2048, h = 256;
+  uint8_t *px = malloc((size_t)w*h*4);
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) {
+      float u = (x+.5f)/h, v = (y+.5f)/h;
+      float fold = fbm(u,v,6,4,301);
+      float a = u + .09f*fold + .32f*v;
+      float b = v + .08f*fold - .25f*u;
+      float vein = fbm(a,b*.5f,39,3,97);
+      float shelf = fbm(a,b*2,29,3,77);
+      float edge = clamp01((fabsf(vein-.45f)-.014f)*13);
+      float shade = -.35f + .46f*edge + .94f*shelf + .49f*fold;
+      uint8_t *q = px+4*(w*y+x);
+      q[0] = q[1] = q[2] = b8(shade);
+      q[3] = 255;
+    }
+  t3_texture *t = t3_texture_new(w,h,px);
+  free(px);
+  t->flip_y = false;
+  t->wrap_s = t->wrap_t = T3_REPEAT;
+  t->color_space = T3_SRGB_COLOR_SPACE;
+  t->generate_mipmaps = true;
+  t->min_filter = T3_LINEAR_MIPMAP_LINEAR;
+  return t;
+}
+
 t3_texture *tex_clouds(float coverage, uint32_t seed) {
   const int n = 512;
   uint8_t *px = malloc((size_t)n * n * 4);
@@ -1168,7 +1197,7 @@ t3_texture *tex_clouds(float coverage, uint32_t seed) {
   return t;
 }
 
-/* ── baked CSG meshes (cartwheel/csg.h, levels/*.cwcsg from tools/make-levels.mjs) ── */
+/* ── baked CSG meshes (cartwheel/csg.h, the .cwcsg files in levels/ from tools/make-levels.mjs) ── */
 
 /* one triangle, split at its longest edge until no edge is over 2 m, so the macro tint varies across the big faces of a
  * baked wall as it does across mb_box faces */

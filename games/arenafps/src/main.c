@@ -4910,12 +4910,15 @@ static void start(int players, void *user) {
   G.state = ST_SETUP;
   G.setup_row = SETUP_ROWS - 1; /* the last row (the gates' input scripts count rows from here) */
   for (int i = 0; i < MAXH; i++) cw_node_set(G.cam[i], "current", cw_val_bool(i == 0));
+#ifdef ARENA_AUTOPILOT
+  /* The autopilot skips setup. begin_match builds the arena, so avoid
+   * constructing and immediately freeing a whole preview world here. */
+  begin_match();
+  set_views();
+#else
   build_world(G.arena_id);
   set_views();
   overview_cams();
-#ifdef ARENA_AUTOPILOT
-  begin_match();
-  set_views();
 #endif
 }
 
