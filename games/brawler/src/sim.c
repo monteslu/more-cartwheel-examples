@@ -2155,10 +2155,14 @@ void stats_log(const char *why) {
 /* ── node sync (render side) ────────────────────────────────────────── */
 static t3_quat qmul4(t3_quat a, t3_quat b);
 static t3_vec3 qrot4(t3_quat q, t3_vec3 v);
-/* a bone of a character in the world (the root turns the model by its yaw; a hoisted body's tip is left out of the arms'
-   target on purpose: the hands go to where the hips are, measured below) */
 static t3_vec3 ent_bone_world(const ent *e, const char *bone) {
   t3_vec3 l = rig_bone_point(&RIGS[rig_of[ent_index(e)]].sr, bone, (t3_vec3){ 0, 0, 0 });
+  /* Match the root's local pitch before its world yaw during a hoist. */
+  if (e->st == S_GRABBED && e->pitch > 0) {
+    float c = cw_cos(e->pitch), s = cw_sin(e->pitch), y = l.y;
+    l.y = c * y - s * l.z;
+    l.z = s * y + c * l.z;
+  }
   float yaw = ent_yaw(e), c = cw_cos(yaw), s = cw_sin(yaw);
   return (t3_vec3){ e->x + c * l.x + s * l.z, e->y + l.y, e->z - s * l.x + c * l.z };
 }
@@ -2204,14 +2208,23 @@ static void grab_hands(ent *e, float ryaw) {
   if (!hold) return;
   /* the holder's left hand takes the shoulder across from it: the held body faces him, so its right */
   float yaw = ent_yaw(e), side = cw_cos(yaw), sidez = -cw_sin(yaw), fx = (float)e->face;
+  /* Slide from the collar to the waist as the body tips. Keep the hands
+     on the near surface as it turns into the underside of the lift. */
+  /* Shorter fighters take a lower grip on a tall opponent's shirt. */
+  float drop = cw_clampf(BODY_SCALE[v->def] - BODY_SCALE[e->def], 0, 0.32f);
+  float lift = e->st == S_THROW ? cw_clampf(v->pitch / 0.85f, 0, 1) : 0;
+  lift = lift * lift * (3 - 2 * lift);
+  t3_vec3 hips = { 0 };
+  if (lift > 0) hips = ent_bone_world(v, "Hips");
   for (int k = 0; k < 2; k++) {
     float sg = k ? -1.0f : 1.0f; /* the holder's left is +x in his frame */
-    t3_vec3 t;
-    if (e->st == S_GRAB) {
-      t = ent_bone_world(v, k ? "UpperArmL" : "UpperArmR");
-      t.y += 0.09f, t.x -= fx * 0.1f; /* the wrist above and this side of the shoulder: the hand lies over it */
-    } else {
-      t = (t3_vec3){ e->x + fx * 0.05f + side * sg * 0.14f, e->y + 2.0f * BODY_SCALE[e->def] * 0.95f, e->z + sidez * sg * 0.14f };
+    t3_vec3 t = ent_bone_world(v, k ? "UpperArmL" : "UpperArmR");
+    t.y += 0.09f - drop, t.x -= fx * (0.1f + drop * 0.15f);
+    if (lift > 0) {
+      float width = 0.14f * BODY_SCALE[v->def];
+      t.x += lift * (hips.x + side * sg * width - fx * 0.12f * cw_cos(v->pitch) - t.x);
+      t.y += lift * (hips.y - 0.12f * cw_sin(v->pitch) - t.y);
+      t.z += lift * (hips.z + sidez * sg * width - t.z);
     }
     cw_node_set(r->ik[k], "target_position", cw_val_vec3(t.x, t.y, t.z));
     cw_node_set(r->ik[k], "pole_position", cw_val_vec3(e->x + side * sg * 0.9f - fx * 0.2f, e->y + 0.7f, e->z + sidez * sg * 0.9f));
