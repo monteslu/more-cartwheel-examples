@@ -41,7 +41,7 @@ export class SkinMesh {
   /**
    * rings: [{c, U, V, ru, rv, e, mod(a)}]: loops of superellipses; mod(a) multiplies the radius at angle a (0 along U,
    * PI/2 along V). A ring may supply surface(angle, fraction) to sample fitted cloth instead.
-   * opts: n (points per ring), arc [a0, a1] (an open strip instead of a closed loop), tile (uv metres),
+   * opts: skipQuad(k,j) to leave a socket for another surface, n (points per ring), arc [a0, a1] (an open strip instead of a closed loop), tile (uv metres),
    * weights(k, P, a) -> [[bone, w]...] or bone (one bone), uvFn(P, k, j, n, a) -> [u, v], flip
    */
   loft(mat, allRings, o = {}) {
@@ -72,6 +72,7 @@ export class SkinMesh {
     const idx = (k, j) => k * (n + 1) + j;
     const tris = [];
     for (let k = 0; k < K - 1; k++) for (let j = 0; j < n; j++) {
+      if (o.skipQuad?.(k, j)) continue;
       const a = idx(k, j), b = idx(k, j + 1), c = idx(k + 1, j + 1), d = idx(k + 1, j);
       tris.push([a, b, c], [a, c, d]);
     }

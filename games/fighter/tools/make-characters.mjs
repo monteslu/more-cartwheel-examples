@@ -126,7 +126,7 @@ function build(sp) {
     // the belly moves with its spring bone
     if (belly > 0) { const kb = 0.85 * gauss(y - (yS - 0.02), 0.12) * Math.pow(Math.max(0, Math.sin(a)), 2); w = w.map(([b, x]) => [b, x * (1 - kb)]); w.push([BI.Belly, kb]); }
     // shoulders follow the arm a little; the seat follows the thighs a little
-    const ka = (sp.lod ? .55 : .29) * ss(sw - 0.08, sw + 0.02, ax) * ss(ySh - 0.12, ySh - 0.02, y) * (1 - ss(ySh + 0.05, ySh + 0.1, y) * 0.5);
+    const ka = (sp.lod ? .55 : sp.harness ? .09 : .29) * ss(sw - 0.08, sw + 0.02, ax) * ss(ySh - 0.12, ySh - 0.02, y) * (1 - ss(ySh + 0.05, ySh + 0.1, y) * 0.5);
     if (ka > 0) { w = w.map(([b, x]) => [b, x * (1 - ka)]); w.push([BI['UpperArm' + sd], ka]); }
     const kl = 0.45 * ss(yHip + 0.05, yHip - 0.08, y) * ss(0.02, 0.1, ax);
     if (kl > 0) { w = w.map(([b, x]) => [b, x * (1 - kl)]); w.push([BI['UpperLeg' + sd], kl]); }
@@ -189,7 +189,12 @@ function build(sp) {
   if (sp.harness) {
     // Stop the chest inside the shoulder socket. The upper arm forms
     // the outside silhouette even when the guard pulls both arms up.
-    PROF[10][1] = .164;
+    PROF[7][1] = .196;
+    PROF[8][1] = .184;
+    PROF[8][2] += .009;
+    PROF[9][2] += .008;
+    PROF[9][1] = .176;
+    PROF[10][1] = .153;
     PROF[11][1] = .139;
     PROF[11][2] = .09;
     PROF[12][1] = .097;
@@ -231,6 +236,7 @@ function build(sp) {
       if (sp.name === 'grit') for (const d of [-.037, -.113, -.183])
         k += .074 * gauss(y - yC - d,.033) * gauss(side-.255,.19);
     }
+    if (sp.harness) k -= .157 * gauss(y-ySh+.134,.088) * Math.pow(Math.abs(c),5);
     if (foldList) k += folds(y, a, foldList);
     return k;
   };
@@ -279,10 +285,28 @@ function build(sp) {
   // Unwrap around the neck axis, with the throat at u=.25. Keep the
   // scale through the clavicle constant as the ring radius changes.
   const torsoUV = sp.lod ? undefined : (p,k,j,n) => [j/n, .76 + 1.22*(p[1]-yN)];
+  const joinedArms = sp.name === 'grit';
+  const halfOpening = 4, openingHeight = 18;
+  const perimeter = 2 * (2*halfOpening + openingHeight);
+  let shoulderEdge;
   if (bareNeck) {
     const rings = ys(waist - .01, yN-.017, .009).map(y => ringAt(y, 1, 1, 0, torsoMod(y)));
     rings.push(...ys(yN-.017,yNT,.006).slice(1).map(throat));
-    m.loft('skin', rings, {n:32, uvFn:torsoUV, weights:(k,p,a) => p[1] < yN+.04 ? torsoW(p,a) : headW(p), tile:.5});
+    // Leave an opening on each side for the exposed deltoids. Walk
+    // clockwise from the top of the opening to the front, pit and back.
+    const first = rings.findIndex(r => r.c[1] >= ySh-.134);
+    const last = first + openingHeight, base = m.group('skin').pos.length/3;
+    shoulderEdge = (sx,j) => {
+      // Reflect the front half of the loop across the torso's side seam.
+      const front = j <= perimeter/2;
+      const t = front ? j : perimeter-j;
+      const col = Math.min(t, halfOpening, perimeter/2-t) * (front ? 1 : -1);
+      const row = last - Math.min(openingHeight, Math.max(0,t-halfOpening));
+      return base + row*33 + ((sx>0 ? 32+col : 16-col)%32);
+    };
+    m.loft('skin', rings, {n:32, uvFn:torsoUV,
+      skipQuad:joinedArms ? (k,j) => k>=first && k<last && (j+halfOpening)%16<2*halfOpening : undefined,
+      weights:(k,p,a) => p[1] < yN+.04 ? torsoW(p,a) : headW(p), tile:.5});
   } else if (top === 'none') m.loft('skin', ys(waist - 0.01, yN + 0.035, contour ? .013 : .025).map((y) => ringAt(y, 1, 1, 0, torsoMod(y))), { n: 32, uvFn:torsoUV, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
   else {
     const rings = ys(hemY, shirtTop, contour ? .012 : .025).map((y) => ringAt(y, 1.05, 1.06, 0.01, torsoMod(y, 0, shirtFolds)));
@@ -952,8 +976,71 @@ function build(sp) {
     const yTop = ySh + ARM_TOP, yWristEnd = yWr - 0.005;
     const sleeveEnd = sleeve === 'cut' ? ySh - .097 : sleeve === 'three' ? yEl - 0.09 : outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
     const sFolds = [[yEl + 0.04, 0.05, 0.012, BACK, 0.9], [yEl - 0.0, 0.045, 0.012, FRONT, 0.6], [yEl - 0.035, 0.04, 0.012, BACK, 0.9], [yEl + 0.08, 0.03, 0.014, null], [yWr + 0.06, 0.035, 0.012, null]];
-    const skinY = ys(yWristEnd, Math.min(yTop, sleeveEnd + 0.02), sp.lod ? .02 : .012).reverse();
-    if (skinY.length > 1) m.loft('skin', skinY.map((y) => ringA(y)), { n: 20, weights: (k, P) => armW(P), tile: 0.3 });
+    const skinY = ys(yWristEnd, joinedArms ? ySh-.082 : Math.min(yTop, sleeveEnd + 0.02), sp.lod ? .02 : .012).reverse();
+    if (joinedArms) {
+      const g = m.group('skin'), n = perimeter, steps = 10;
+      // Match each pair of border edges to one edge on the arm. Keep
+      // the extra resolution local to the deltoid and out of the forearm.
+      const armCount = n/2;
+      const point = i => g.pos.slice(i*3,i*3+3);
+      const start = g.pos.length/3;
+      m.loft('skin',skinY.map(y => ringA(y)),{n:armCount,weights:(k,p)=>armW(p),tile:.3});
+      const border = j => shoulderEdge(sx,j);
+      const end = j => start + (sx>0 ? j : (armCount*1.5-j)%armCount);
+      const armPoint = j => j%2 ? mul(add(point(end((j-1)/2)),point(end((j+1)/2))),.5) : point(end(j/2));
+      // Round the cap over the shoulder pivot while keeping the hollow
+      // under the arm. Blend into the arm's weights before the leather cuff.
+      const rows = [Array.from({length:n},(_,j)=>border(j))];
+      for (let k=1;k<steps;k++) {
+        const t=k/steps, row=[];
+        for (let j=0;j<n;j++) {
+          const a=2*PI*j/n, c=Math.cos(a), z=Math.sin(a);
+          const from=point(border(j)), to=armPoint(j);
+          const pit = Math.max(0,-c)**2;
+          const mid = [ax+sx*(.023+.086*c+.035*pit), ySh-.032+.093*c+.019*pit, .003+.128*z];
+          const p=from.map((x,d)=>lerp(x,to[d],t)+4*t*(1-t)*(mid[d]-(x+to[d])*.5));
+          const f=t*t*(2-t);
+          const w=[...torsoW(from,a).map(([b,v])=>[b,v*(1-f)]),...armW(to).map(([b,v])=>[b,v*f])];
+          row.push(g.pos.length/3);
+          m.raw('skin',[{p,w,n:[0,0,0],uv:[j/n,t*.48]}],[]);
+        }
+        rows.push(row);
+      }
+      rows.push(Array.from({length:n},(_,j)=>end(Math.floor(j/2))));
+      for(let k=0;k<steps;k++) for(let j=0;j<n;j++) {
+        const q=(j+1)%n, a=rows[k][j], b=rows[k][q], c=rows[k+1][q], d=rows[k+1][j];
+        g.idx.push(...(sx>0 ? [a,b,c] : [a,c,b]));
+        if (c!==d) g.idx.push(...(sx>0 ? [a,c,d] : [a,d,c]));
+      }
+      // Relax the rectangular opening into the round upper arm.
+      for(let pass=0;pass<8;pass++) {
+        const next=[];
+        for(let k=1;k<steps;k++) for(let j=0;j<n;j++) {
+          const row=rows[k], i=row[j];
+          const sum=add(add(point(row[(j+n-1)%n]),point(row[(j+1)%n])),
+            add(point(rows[k-1][j]),point(rows[k+1][j])));
+          next.push([i,add(mul(point(i),.5),mul(sum,.125))]);
+        }
+        for(const [i,p] of next) g.pos.splice(i*3,3,...p);
+      }
+      // Share area-weighted normals with the torso and arm, including
+      // both copies of the UV seam at the outer edge of each loft.
+      const normals=new Map(rows.flat().map(i=>[i,[0,0,0]]));
+      const seams = [[start,start+armCount]];
+      if (sx>0) for(const j of [0,n/2]) seams.push([border(j),border(j)+32]);
+      for(const [,v] of seams) normals.set(v,[0,0,0]);
+      for(let i=0;i<g.idx.length;i+=3) {
+        const [a,b,c]=g.idx.slice(i,i+3);
+        const fn=cross(sub(point(b),point(a)),sub(point(c),point(a)));
+        for(const v of [a,b,c]) if(normals.has(v)) normals.set(v,add(normals.get(v),fn));
+      }
+      for(const [a,b] of seams) {
+        const v=add(normals.get(a),normals.get(b));
+        normals.set(a,v);
+        normals.set(b,v);
+      }
+      for(const [i,v] of normals) g.nrm.splice(3*i,3,...norm(v));
+    } else if (skinY.length > 1) m.loft('skin', skinY.map((y) => ringA(y)), { n: 20, weights: (k, P) => armW(P), tile: 0.3 });
     if (sleeveEnd < yTop) {
       const mat = outerSleeve ? 'outer' : shirtMat, th = outerSleeve ? 0.013 : 0.01;
       const yy = ys(sleeveEnd, yTop, contour && outerSleeve ? .012 : .018).reverse();
@@ -979,8 +1066,11 @@ function build(sp) {
         binding('band', yWr+.108,.102,.011);
         for (let j=0;j<3;j++) binding('wrap',yWr+.097-.025*j,.009,.016);
       } else if (sp.name === 'grit') {
-        binding('harness', ySh-.081,.054,.009);
-        binding('metal', ySh-.096,.018,.014);
+        const cuff = [[0,-.008],[0,.003],[.004,.006],[.05,.006],[.054,.003],[.054,-.008]];
+        m.loft('harness',cuff.map(([d,r])=>ringA(ySh-.089-d,1,r)),
+          {n:32,weights:(k,p)=>armW(p),tile:.22});
+        m.loft('metal',[[0,.004],[.003,.009],[.015,.009],[.018,.004]].map(([d,r])=>ringA(ySh-.107-d,1,r)),
+          {n:32,weights:(k,p)=>armW(p),tile:.22});
         binding('harness', yEl-.039,.188,.009,.003);
         for (let j=0;j<3;j++) binding('metal', yEl-.048-.074*j,.016,.014);
       } else if (sp.name === 'vex') {
