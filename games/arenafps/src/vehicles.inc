@@ -299,28 +299,167 @@ static void cable_line(int side) {
   }
 }
 
-/* Build one rigid mesh per cabin about the running gear. The pivot is
- * at the height of the cables so a braking car stays on both lines. */
+/* The two cabins share a pressed shell. The section follows the sill,
+ * curves out under the glass and rolls back over the roof. Keep the
+ * door seams on that same profile as it narrows towards the floor. */
+typedef struct {
+  float y, length, width, corner;
+  const float *finish;
+} cabin_section;
+
+/* Carry a stylised reflection of the gorge around the belt of glass.
+ * The skyline splits the glazing itself, avoiding a second pane. */
+static void cabin_glass(vehicle a,t3_vec3 p,t3_vec3 q,t3_vec3 r,t3_vec3 s,float phase) {
+  static const float shadow[]={.016f,.057f,.091f}, ridge[]={.073f,.175f,.219f};
+  mesh_build *b=a.moving;
+  int spans=(int)ceilf(v3len(v3sub(q,p))/.19f);
+  t3_vec3 low=p,high=s,mid=p;
+  for (int i=0;i<=spans;i++) {
+    float t=(float)i/spans;
+    t3_vec3 u=v3add(p,v3scale(v3sub(q,p),t)), v=v3add(s,v3scale(v3sub(r,s),t));
+    float az=atan2f(u.z,u.x);
+    float line=.56f+.076f*sinf(6*az+phase)+.064f*sinf(15*az)+.039f*sinf(31*az);
+    t3_vec3 edge=v3add(u,v3scale(v3sub(v,u),line));
+    if (i) {
+      int first=b->nv;
+      vehicle_face(a,low,u,edge,mid,shadow);
+      vehicle_face(a,mid,edge,v,high,ridge);
+      for (int k=0;k<8;k++) {
+        int j=first+k;
+        if (k==2 || k==3) mb_color(b,j,.072f,.169f,.224f);
+        if (k==4 || k==5) mb_color(b,j,.34f,.62f,.78f);
+        /* Sample a quiet patch of the shared paint maps. Preserve the
+         * non-degenerate UV derivatives used for the tangent frame. */
+        for (int axis=0;axis<2;axis++) b->uv[2*j+axis]=.5f+.024f*b->uv[2*j+axis];
+      }
+    }
+    low=u; high=v; mid=edge;
+  }
+}
+
+/* Two snow peaks stamped onto the sloped end panels. */
+static void cabin_badge(vehicle a,int side) {
+  mesh_build *b=a.moving;
+  const float xy[][2]={{-.54f,.36f},{-.16f,.69f},{.19f,.36f},{.128f,.5f},{.266f,.62f},{.54f,.36f},{.276f,.36f}};
+  int v[7];
+  for (int i=0;i<7;i++) {
+    float y=xy[i][1], x=1.882f+.114f*(y-.29f)/.44f;
+    v[i]=mb_vert(b,vp(a,side*x,y,side*xy[i][0]),v3(.968f*side,-.251f,0),.5f*xy[i][0],.5f*y);
+    mb_color(b,v[i],1.58f,1.43f,1.19f);
+  }
+  mb_tri(b,v[0],v[1],v[2]);
+  mb_quad(b,v[3],v[4],v[5],v[6]);
+}
+
+static void cabin_shell(vehicle a,const float *paint) {
+  const cabin_section course[]={
+    {-.04f,1.57f,.86f,.26f,graphite},
+    {.089f,1.751f,.979f,.32f,navy},
+    {.21f,1.83f,1.032f,.37f,ivory},
+    {.29f,1.871f,1.061f,.39f,paint},
+    {.73f,1.985f,1.154f,.46f,paint},
+    {.938f,2.007f,1.178f,.48f,ivory},
+    {1.007f,2.009f,1.18f,.48f,graphite},
+    {1.085f,2.005f,1.177f,.48f,glass},
+    {2.384f,1.92f,1.109f,.475f,graphite},
+    {2.463f,1.915f,1.105f,.47f,ivory},
+    {2.548f,1.953f,1.14f,.476f,paint},
+    {2.66f,1.885f,1.073f,.44f,ivory},
+    {2.753f,1.643f,.858f,.36f,NULL}
+  };
+  enum { N=20, ROWS=sizeof course/sizeof *course };
+  t3_vec3 rings[2][N];
+  for (int k=0;k<ROWS;k++) {
+    cabin_section p=course[k];
+    t3_vec3 *row=rings[k%2], *prev=rings[1-k%2];
+    for (int i=0;i<N;i++) {
+      float ang=(4-i%5)*.39269908f-(i/5)*1.57079633f;
+      int sx=i<10 ? 1:-1, sz=i<5 || i>=15 ? 1:-1;
+      float x=sx*(p.length-p.corner)+p.corner*cosf(ang);
+      float z=sz*(p.width-p.corner)+p.corner*sinf(ang);
+      row[i]=vp(a,x,p.y,z);
+    }
+    if (!k) {
+      for (int i=1;i<N-1;i+=2)
+        vehicle_face(a,row[0],row[i+2],row[i+1],row[i],graphite);
+      continue;
+    }
+    cabin_section below=course[k-1];
+    for (int i=0;i<N;i++) {
+      int j=(i+1)%N;
+      if (below.finish==glass)
+        cabin_glass(a,prev[i],prev[j],row[j],row[i],paint==ochre ? 1.1f : 0);
+      else vehicle_face(a,prev[i],prev[j],row[j],row[i],below.finish);
+    }
+    if (k>=3 && k<=9) for (int side=-1;side<=1;side+=2) {
+      for (int u=-1;u<=1;u++) {
+        float x=u*.62f, w=u ? .042f : .024f;
+        float z0=side*(below.width+.012f), z1=side*(p.width+.012f);
+        vehicle_face(a,vp(a,x-side*w,below.y,z0),vp(a,x+side*w,below.y,z0),
+                     vp(a,x+side*w,p.y,z1),vp(a,x-side*w,p.y,z1),graphite);
+      }
+    }
+  }
+  t3_vec3 *roof=rings[(ROWS-1)%2];
+  for (int i=1;i<N-1;i+=2)
+    vehicle_face(a,roof[0],roof[i],roof[i+1],roof[i+2],ivory);
+}
+
+/* Wheels ride on the tops of the ropes. Their axles stay in the
+ * carriage when the suspended shell swings on approach. */
+static void cabin_roller(vehicle a,float x,float z,int side) {
+  mesh_build *b=a.moving;
+  int rim[2][10];
+  for (int i=0;i<10;i++) {
+    float r=i*.62831853f;
+    for (int j=0;j<2;j++) {
+      t3_vec3 n=v3(cosf(r),sinf(r),0);
+      t3_vec3 p=vp(a,x+.147f*n.x,4.252f+.147f*n.y,z+side*(j ? .089f : -.089f));
+      int t=mb_vert(b,p,n,0,0);
+      mb_color(b,t,.091f,.11f,.14f);
+      rim[j][i]=t;
+    }
+  }
+  for (int i=0;i<10;i++) {
+    int j=(i+1)%10,k=side>0 ? 0:1;
+    mb_quad(b,rim[k][i],rim[k][j],rim[1-k][j],rim[1-k][i]);
+  }
+  for (int j=0;j<2;j++) {
+    int sign=side*(j ? 1:-1);
+    int v[10];
+    for (int i=0;i<10;i++) {
+      float r=i*.62831853f;
+      t3_vec3 p=vp(a,x+.147f*cosf(r),4.252f+.147f*sinf(r),z+sign*.089f);
+      v[i]=mb_vert(b,p,v3(0,0,sign),0,0);
+      mb_color(b,v[i],alloy[0],alloy[1],alloy[2]);
+    }
+    for (int i=1;i<9;i++)
+      mb_tri(b,v[0],v[sign>0 ? i:i+1],v[sign>0 ? i+1:i]);
+  }
+}
+
 static void cabin_mesh(mesh_build *b,const float *paint) {
   vehicle a=vehicle_at(0,-4.08f,0,0);
   a.moving=b;
-  for(int i=-1;i<=1;i+=2){
-    panel_box(a,0,3.39f,.54f*i,.165f,1.425f,.13f,alloy);
-    panel_box(a,0,4.103f,.54f*i,1.426f,.27f,.23f,navy);
+  cabin_shell(a,paint);
+  panel_box(a,0,2.81f,0,1.95f,.17f,1.41f,graphite);
+  for (int i=-1;i<=1;i+=2) {
+    cabin_badge(a,i);
+    float z=.54f*i;
+    panel_box(a,0,4.27f,z-i*.149f,1.653f,.211f,.136f,navy);
+    panel_box(a,0,3.56f,z-i*.149f,.17f,1.40f,.131f,alloy);
+    for (int j=-1;j<=1;j+=2) {
+      cabin_roller(a,j*.634f,z,i);
+      mb_box(b,vp(a,j*.367f,3.437f,z-i*.149f),t3_quat_from_axis_angle(v3(0,0,1),j*.609f),
+             v3(.1f,1.349f,.11f),2,navy);
+      panel_box(a,.12f*j,.847f,i*1.177f,.128f,.094f,.06f,graphite);
+    }
+    panel_box(a,0,.193f,i*1.093f,1.35f,.091f,.213f,alloy);
+    panel_box(a,0,-.085f,i*.597f,2.862f,.128f,.125f,navy);
+    for (int j=-1;j<=1;j++) panel_box(a,i*1.645f,2.737f,.26f*j,.31f,.061f,.085f,graphite);
   }
-  section belt={1.125f,-1.99f,1.99f,1.164f,.33f},top={2.522f,-1.89f,1.89f,1.1f,.3f};
-  coachwork(a,(section){0,-1.66f,1.66f,.932f,.21f},belt,paint,false);
-  panel_box(a,0,.045f,0,3.34f,.11f,1.857f,navy);
-  for(int i=-3;i<=3;i++) panel_box(a,i*.386f,-.039f,0,.128f,.077f,1.75f,alloy);
-  coachwork(a,belt,top,glass,false);
-  coachwork(a,top,(section){2.745f,-1.793f,1.793f,1.02f,.326f},ivory,true);
-  for(int i=-1;i<=1;i+=2){
-    panel_box(a,i*1.985f,1.116f,0,.094f,.121f,1.68f,ivory);
-    panel_box(a,0,2.52f,i*1.1f,3.19f,.108f,.087f,ivory);
-    panel_box(a,0,1.116f,i*1.16f,3.36f,.123f,.09f,ivory);
-    for(int j=-1;j<=1;j++) panel_box(a,j*1.589f,1.82f,i*1.13f,.135f,1.505f,.113f,alloy);
-    panel_box(a,i*1.94f,1.82f,0,.138f,1.505f,.119f,alloy);
-  }
+  for (int j=-3;j<=3;j++) panel_box(a,j*.38f,-.066f,0,.114f,.078f,1.57f,alloy);
+  panel_box(a,0,4.269f,0,.42f,.152f,.792f,alloy);
 }
 
 void arena_cable_motion(int ticks) {
@@ -347,9 +486,9 @@ void arena_cable_motion(int ticks) {
 static void build_cabins(void) {
   t3_material *m=t3_mesh_physical_material_new(0xffffff);
   m->vertex_colors=true;
-  m->roughness=.64f;
-  m->metalness=.17f;
-  tex_apply(m,KM[K_PAINT].tex,1,KM[K_PAINT].normal*tune("normal",1),1);
+  m->roughness=.39f;
+  m->metalness=.24f;
+  tex_apply(m,KM[K_PAINT].tex,1,.22f*tune("normal",1),1);
   for(int i=0;i<2;i++){
     mesh_build b={0};
     cabin_mesh(&b,i ? ochre : vermilion);

@@ -10,6 +10,7 @@ sweep({
   game: 'arenafps', tables: ['arenafps'],
   scenes: [
     match(0, 0, 4, 4), match(1, 1, 4, 4), match(2, 2, 0, 4), match(0, 2, 0, 1), match(1, 0, 4, 1), match(2, 1, 4, 2),
+    match(4, 0, 2, 1), match(4, 1, 2, 4),
     { name: 'title to play by input', app: 'arenafps', frames: 900, input: mash(240, 700, 30, ['start']), reach: { 'game.state': 1 }, show: ['game.ticks', 'game.arena', 'shell.screen'] },
   ],
   control: { state: 'standard+shadow+senv+l1001+xcluster_gi', scene: 'arena 0 mode 0 4p' },

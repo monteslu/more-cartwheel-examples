@@ -3107,13 +3107,13 @@ static void sk_ridge_light(t3_vec3 sun) {
 static void sk_firs(void) {
   uint32_t rs = 6317;
   int cols = SK.cols;
-  for (int clump = 0; clump < 190; clump++) {
-    float az = sk_rnd(&rs)*(cols-1), row = 10+13*sk_rnd(&rs);
+  for (int clump = 0; clump < 101; clump++) {
+    float az = sk_rnd(&rs)*(cols-1), row = 11+11*sk_rnd(&rs);
     for (int tree = 0; tree < 32; tree++) {
-      float u = az + 7*(sk_rnd(&rs)+sk_rnd(&rs)-1);
+      float u = az + 9*(sk_rnd(&rs)+sk_rnd(&rs)-1);
       if (u < 0) u += cols-1;
       if (u >= cols-1) u -= cols-1;
-      float v = row + 2*(sk_rnd(&rs)+sk_rnd(&rs)-1);
+      float v = row + 1.65f*(sk_rnd(&rs)+sk_rnd(&rs)-1);
       int i = (int)u, j = (int)v, base = j*cols+i;
       float a = u-i, b = v-j;
       int idx[] = {base,base+cols+1,base+(a>b ? 1 : cols)};
@@ -3126,21 +3126,25 @@ static void sk_firs(void) {
         up += wt[k]*SK.b.nor[3*idx[k]+1];
       }
       float r = sqrtf(p.x*p.x+p.z*p.z);
-      if (r<55 || r>127 || p.y < -19 || p.y>17 || up<.62f) continue;
-      float h = (1.06f+2.05f*sk_rnd(&rs))*(1-.42f*CW_CLAMP(p.y/15,0,1));
-      float w = h*(.12f+.092f*sk_rnd(&rs));
-      t3_vec3 n = sk_v3(-p.x/r,0,-p.z/r), right = sk_v3(n.z,0,-n.x);
-      float light = .56f+1.5f*sk_rnd(&rs);
-      static const float height[] = {-.28f,.28f,.34f,.59f,.64f,1};
-      static const float width[] = {.86f,.54f,.95f,.35f,.65f,.01f};
-      for (int k=0; k<6; k++) {
-        float shade = light*(.32f+height[k])*(k==2 || k==4 ? .52f : 1);
-        float tint[] = {.055f*shade,.135f*shade,.105f*shade};
-        for (int side=-1; side<=1; side+=2) {
-          t3_vec3 pos = sk_add(p,sk_mul(right,side*w*width[k]*(.52f+.78f*sk_rnd(&rs))));
-          pos.y += h*(height[k]+.12f*(sk_rnd(&rs)-.5f));
-          int t = mb_vert(&SK.b,pos,n,(u+.5f+.08f*side)/cols,(v+.5f+.03f*k)/SK.rows);
-          mb_color(&SK.b,t,tint[0],tint[1],tint[2]);
+      if (r<56 || r>127 || p.y < -19 || p.y>21 || up<.58f) continue;
+      /* The treeline thins to wind-pruned spires below the snow.
+       * Share the lean and crown width across a tree's whole whorl. */
+      float alpine=CW_CLAMP((p.y-6)/16,0,1);
+      float h=(2.8f+4.3f*sk_rnd(&rs))*(1-.54f*alpine);
+      float w=h*(.13f+.073f*sk_rnd(&rs)), lean=w*(sk_rnd(&rs)-.5f);
+      t3_vec3 n=sk_v3(-p.x/r,0,-p.z/r), right=sk_v3(n.z,0,-n.x);
+      float light=.69f+1.49f*sk_rnd(&rs);
+      static const float height[]={-.16f,.12f,.19f,.41f,.44f,.65f,.68f,1};
+      static const float width[]={.18f,.19f,1,.42f,.85f,.28f,.58f,.01f};
+      for (int k=0;k<8;k++) {
+        float tier=(k==2 || k==4 || k==6) ? .45f : 1;
+        float shade=light*tier*(.28f+height[k]);
+        for (int side=-1;side<=1;side+=2) {
+          float x=side*w*width[k]*(.71f+.52f*sk_rnd(&rs))+height[k]*lean;
+          t3_vec3 pos=sk_add(p,sk_mul(right,x));
+          pos.y+=h*(height[k]+.064f*(sk_rnd(&rs)-.5f));
+          int t=mb_vert(&SK.b,pos,n,(u+.5f+.08f*side)/cols,(v+.5f+.03f*k)/SK.rows);
+          mb_color(&SK.b,t,.06f*shade,.178f*shade,.14f*shade);
           if (k && side==1) mb_quad(&SK.b,t-3,t-2,t,t-1);
         }
       }

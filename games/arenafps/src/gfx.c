@@ -1368,11 +1368,15 @@ t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows)
         float rock = .41f+.21f*(warp-.5f)+.71f*(bed-.5f)+.61f*(grit-.5f)-.26f*cut;
         float snow = smooth(clamp01((height-19)*.037f+(up-.58f)*1.96f
                                     +(bed-.5f)*1.45f+(grit-.5f)*.87f+.36f*cut));
+        /* A cooler belt of vegetation across low shelves separates the
+         * two near spurs from the snow above. Keep sheer rock exposed. */
+        float shelf=smooth(clamp01((up-.37f)*3.9f))*
+                    smooth(clamp01((21-height)*.078f+1.3f*(warp-.5f)));
         float ice = .66f+.41f*grit+.16f*seam;
         uint8_t *q = px+4*(w*y+x);
-        q[0] = b8(mixf(rock,ice,snow));
-        q[1] = b8(mixf(rock*1.06f,ice,snow));
-        q[2] = b8(mixf(rock*1.14f,ice,snow));
+        q[0] = b8(mixf(rock*(1-.41f*shelf),ice,snow));
+        q[1] = b8(mixf(rock*(1.06f-.28f*shelf),ice,snow));
+        q[2] = b8(mixf(rock*(1.14f-.39f*shelf),ice,snow));
         q[3] = 255;
         continue;
       }
