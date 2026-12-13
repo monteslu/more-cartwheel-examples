@@ -621,10 +621,60 @@ static void g_fieldstone(float u, float v, texel *t) {
   t->ao = .62f+.26f*bevel+.12f*grit;
 }
 
+/* Truck atlas, from bottom to top in UV space: splash zone, clear coat,
+ * matte trim and an unwrapped tire. Keep wear in vehicle coordinates so
+ * the suspension and wheels carry their own dirt through every turn. */
+static void g_truck(float u,float v,texel *t) {
+  float grit=h01((int)(u*N),(int)(v*N),912);
+  float grain=vnoise(u*152,v*155,152,936);
+  float cloud=fbm(u,v,9,3,951);
+  float tone=.9f+.09f*cloud+.018f*(grit-.5f);
+  t->h=.5f+.003f*(grit-.5f);
+  t->rough=.29f+.11f*grain;
+  t->ao=1;
+  if(v<.32f){
+    /* Door sills collect a film of dust, with fans of dried spray
+     * trailing each wheel opening. The clean top meets the hood. */
+    float x=(u-.5f)*5, y=(v-.04f)*5;
+    float arch=fabsf(fabsf(x)-1.47f);
+    float arch_height=sqrtf(arch*arch+(y-.18f)*(y-.18f));
+    float lip=clamp01(1-4*fabsf(arch_height-.59f));
+    float fan=clamp01(1-1.6f*fabsf(x+.64f+.65f*y-1.47f));
+    float spray=fbm(u+v*.59f,v,41,3,943);
+    float film=clamp01(.95f-y*1.6f+.4f*lip+.26f*fan+.48f*(cloud-.5f));
+    float mud=clamp01((film*.65f+spray*.6f+.24f*grit-.71f)*5);
+    float dust=clamp01(film*.56f+mud*.6f);
+    tone=mixf(tone,.65f+.17f*grit,dust);
+    t->rough=mixf(t->rough,.94f,dust);
+    t->h+=mud*(.03f+.045f*grit);
+    t->ao=1-.14f*mud;
+    rgb(t,tone,tone*(1-.09f*dust),tone*(1-.22f*dust));
+    return;
+  }
+  if(v>.72f){
+    tone=.74f+.18f*cloud+.09f*grit;
+    t->rough=.76f+.19f*grain;
+    t->h+=.012f*grit;
+    if(v>.84f){
+      /* Offset shoulder blocks across three channels. One full wrap
+       * covers the circumference, including the seam at the axle. */
+      float across=(v-.92f)*8;
+      float row=fractf((across+.5f)*4);
+      float rib=fractf(36*u-.69f*fabsf(across)+(across>0 ? .38f : 0));
+      float land=clamp01((.45f-fabsf(row-.5f))*10)*clamp01((.41f-fabsf(rib-.5f))*9);
+      float block=mixf(.32f,1,land);
+      t->h+=.112f*land;
+      tone*=block;
+      t->ao=block;
+    }
+  }
+  rgb(t,tone,tone,tone);
+}
+
 static const gen_fn GEN[TEX_KINDS] = { g_dirt, g_concrete, g_rubber, g_paint, g_rust, g_steel, g_wood, g_gravel, g_grass, g_chain, g_glass, g_primer,
-                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field, g_fieldstone };
+                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field, g_fieldstone, g_truck };
 static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 2.5f, 4, 1, 5, 1.5f, 3, 3, 2, 2, 0.5f, 1.5f,
-                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f, 3.35f };
+                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f, 3.35f, 3.2f };
 
 static tex_set SETS[TEX_KINDS];
 static float ANISO = 8; /* the sets' anisotropic filtering (tex_anisotropy) */

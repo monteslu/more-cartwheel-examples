@@ -59,6 +59,32 @@ static void mirrored_face(vehicle a,int side,t3_vec3 p,t3_vec3 q,t3_vec3 r,t3_ve
   if(side>0) vehicle_face(a,p,q,r,s,color);
   else vehicle_face(a,q,p,s,r,color);
 }
+/* Map a whole part at once so no triangle interpolates between atlas
+ * bands. Leave padding for mip filtering at the borders. */
+typedef enum { COAT, SPLASH, TRIM } truck_finish;
+static void truck_uv(mesh_build *b,int first,truck_finish finish) {
+  for(int i=first;i<b->nv;i++){
+    float *p=b->pos+3*i, *n=b->nor+3*i, *uv=b->uv+2*i;
+    float x=p[0], y=p[1], z=p[2];
+    if(finish==SPLASH){
+      uv[0]=.5f+x*.2f;
+      uv[1]=.04f+(y-.28f)*.2f;
+      /* A warm undercoat keeps the lower panels from becoming black
+       * under overcast light, particularly on the blue trucks. */
+      float dust=cw_clampf((.92f-y)*.8f,0,.5f);
+      float *c=b->col+3*i;
+      c[0]+=(.225f-c[0])*dust;
+      c[1]+=(.157f-c[1])*dust;
+      c[2]+=(.104f-c[2])*dust;
+    }else{
+      float u=fabsf(n[0])>.72f ? z : x;
+      float v=fabsf(n[1])>.72f ? z : y-.98f;
+      uv[0]=.5f+.2f*u;
+      uv[1]=finish==COAT ? .52f+.15f*v : .78f+.038f*v;
+    }
+  }
+}
+
 static float bonnet(float x) {
   float t=cw_clampf((x-1.06f)/1.24f,0,1);
   return 1.205f-.045f*t-.085f*t*t;
@@ -72,6 +98,7 @@ static void truck_skin(vehicle a,const float *paint) {
   };
   for(int side=-1;side<=1;side+=2){
     t3_vec3 prev[9]={0};
+    int prior_rib[4]={-1,-1,-1,-1};
     /* Two inset door stations separate the flares at the axle ends. */
     for(int station=0;station<28;station++){
       bool door=station==13 || station==14;
@@ -99,6 +126,7 @@ static void truck_skin(vehicle a,const float *paint) {
       for(int k=1;i && k<9;k++){
         const float *tint=k==1 ? recess : k==2 ? graphite : paint;
         mirrored_face(a,side,prev[k-1],row[k-1],row[k],prev[k],tint);
+        truck_uv(a.moving,a.moving->nv-4,k<=2 ? TRIM : SPLASH);
       }
       /* Crown the hood between the outer shoulder and two raised ribs. */
       if(i>=14){
@@ -112,11 +140,26 @@ static void truck_skin(vehicle a,const float *paint) {
           t3_vec3 l=v3(x0,bonnet(x0)+rise[k]*ramp0,side*z[k]);
           t3_vec3 r=v3(x,top+rise[k]*ramp1,side*z[k]);
           mirrored_face(a,side,left,right,r,l,paint);
+          int face=a.moving->nv-4;
+          truck_uv(a.moving,face,COAT);
+          /* Blend the highlight along each pressed rib while keeping
+           * the folds across the hood sharp. Winding flips on the left. */
+          if(prior_rib[k]>=0){
+            for(int edge=0;edge<2;edge++){
+              int l=edge ? 3 : 0, r=edge ? 2 : 1;
+              float *a0=a.moving->nor+3*(prior_rib[k]+(side>0 ? r : l));
+              float *a1=a.moving->nor+3*(face+(side>0 ? l : r));
+              t3_vec3 n=v3norm(v3(a0[0]+a1[0],a0[1]+a1[1],a0[2]+a1[2]));
+              a0[0]=a1[0]=n.x; a0[1]=a1[1]=n.y; a0[2]=a1[2]=n.z;
+            }
+          }
+          prior_rib[k]=face;
           left=l; right=r;
         }
       }
       for(int k=0;k<9;k++) prev[k]=row[k];
     }
+    int trim=a.moving->nv;
     for(int end=-1;end<=1;end+=2){
       float axle=end*1.47f;
       for(int j=1;j<11;j++){
@@ -145,6 +188,7 @@ static void truck_skin(vehicle a,const float *paint) {
     panel_box(a,-.342f,1.095f,side*1.004f,.19f,.034f,.031f,pewter);
     panel_box(a,.716f,1.044f,side*.994f,.118f,.091f,.035f,graphite);
     panel_box(a,.715f,1.068f,side*1.014f,.092f,.014f,.011f,ochre);
+    truck_uv(a.moving,trim,TRIM);
   }
 }
 
@@ -160,16 +204,36 @@ static void wheel(vehicle a,float x,float y,int side) {
     t3_vec3 last={0},old={0};
     for(int i=0;i<14;i++){
       t3_vec3 p=vp(a,x+c*radius[i],y+s*radius[i],side*depth[i]);
-      if(i && j) vehicle_face(a,old,last,p,prev[i],i==5 && j%2 ? tyre : color[i]);
+      if(i && j){
+        vehicle_face(a,old,last,p,prev[i],color[i]);
+        int first=a.moving->nv-4;
+        if(i>=2 && i<=6){
+          for(int k=0;k<4;k++){
+            float *uv=a.moving->uv+2*(first+k);
+            uv[0]=(j-(k==0 || k==3 ? 1 : 0))/28.f;
+            int ring=i-(k<2 ? 1 : 0);
+            uv[1]=.92f+(depth[ring]-.83f)*.36f;
+            /* A continuous rounded shoulder stops the sun catching each
+             * polygon separately when the tire turns. */
+            float *pos=a.moving->pos+3*(first+k), *nor=a.moving->nor+3*(first+k);
+            float run=depth[ring+1]-depth[ring-1];
+            float rise=radius[ring+1]-radius[ring-1];
+            t3_vec3 n=v3norm(v3((pos[0]-x)*run,(pos[1]-y)*run,-side*radius[ring]*rise));
+            nor[0]=n.x; nor[1]=n.y; nor[2]=n.z;
+          }
+        }else truck_uv(a.moving,first,i==8 || i==13 ? COAT : TRIM);
+      }
       old=prev[i]; prev[i]=last=p;
     }
   }
+  int spokes=a.moving->nv;
   for(int j=0;j<7;j++){
     float t=j*(2*CW_PI/7);
     t3_quat q=t3_quat_from_axis_angle(v3(0,0,1),t);
     mb_box(a.moving,vp(a,.139f*cosf(t),.139f*sinf(t),side*.982f),q,v3(.149f,.048f,.048f),1,pewter);
     mb_box(a.moving,vp(a,.056f*cosf(t),.056f*sinf(t),side*1.024f),q,v3(.021f,.021f,.021f),1,alloy);
   }
+  truck_uv(a.moving,spokes,COAT);
 }
 /* The interior shares the opaque body batch. Only the glass has its own
  * material, so neither the driver nor the opposite door needs alpha sorting. */
@@ -268,13 +332,16 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
     w->damping_ratio=.82f;
     w->handbrake=!(i&1);
   }
+  truck_uv(&shell,0,TRIM);
   truck_skin(a,paint);
+  int cabin=shell.nv;
   section sill={1.184f,-.65f,1.12f,.89f,.094f}, roof={1.789f,-.57f,.704f,.752f,.086f};
   panel_box(a,-.661f,1.158f,0,.142f,.084f,1.804f,paint);
   panel_box(a,.869f,1.17f,0,.103f,.066f,1.807f,graphite);
   for(int side=-1;side<=1;side+=2)
     panel_box(a,.105f,1.162f,side*.858f,1.624f,.083f,.096f,graphite);
   cab_interior(a);
+  truck_uv(&shell,cabin,TRIM);
   mesh_build panes={0};
   vehicle glazing=a;
   glazing.moving=&panes;
@@ -287,6 +354,7 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
   tint_glass->opacity=.29f;
   t->windows=ab_draw_mesh(&panes,tint_glass);
   t3_release(tint_glass);
+  int canopy=shell.nv;
   section brow={1.77f,-.622f,.754f,.811f,.098f};
   section eave={1.838f,-.603f,.712f,.794f,.135f};
   coachwork(a,brow,eave,paint,false);
@@ -319,12 +387,6 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
 
     /* Tapered bed caps wrap into a taller rear shoulder. */
     panel_box(a,-1.479f,1.216f,side*.857f,1.47f,.221f,.152f,paint);
-    panel_box(a,-1.48f,1.338f,side*.862f,1.49f,.037f,.159f,graphite);
-    if(utility){
-      panel_box(a,-1.476f,1.496f,side*.849f,1.517f,.063f,.078f,pewter);
-      for(int j=-1;j<=1;j++)
-        panel_box(a,-1.476f+.669f*j,1.416f,side*.849f,.069f,.162f,.066f,graphite);
-    }
     /* Return the outside of the lamps along the chamfer of the nose. */
     t3_quat corner=t3_quat_from_axis_angle(v3(0,1,0),side*.94f);
     mb_box(&shell,v3(2.231f,.936f,side*.87f),corner,v3(.186f,.203f,.043f),1,tyre);
@@ -358,16 +420,30 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
     (section){.707f,2.026f,2.314f,.913f,.111f},graphite,true);
   panel_box(a,2.319f,.596f,0,.069f,.147f,.948f,tyre);
   mb_box(&shell,v3(2.27f,.455f,0),t3_quat_from_axis_angle(v3(0,0,1),-.665f),v3(.081f,.255f,.876f),1,pewter);
+  truck_uv(&shell,canopy,COAT);
+  int liner=shell.nv;
+  for(int side=-1;side<=1;side+=2){
+    panel_box(a,-1.48f,1.338f,side*.862f,1.49f,.037f,.159f,graphite);
+    if(utility){
+      panel_box(a,-1.476f,1.496f,side*.849f,1.517f,.063f,.078f,pewter);
+      for(int j=-1;j<=1;j++)
+        panel_box(a,-1.476f+.669f*j,1.416f,side*.849f,.069f,.162f,.066f,graphite);
+    }
+  }
   panel_box(a,-1.47f,1.12f,0,1.5f,.035f,1.57f,tyre);
   for(int i=-4;i<=4;i++) panel_box(a,-1.47f,1.143f,i*.165f,1.44f,.023f,.057f,graphite);
   panel_box(a,-2.199f,.91f,0,.164f,.805f,1.54f,tyre);
-  panel_box(a,-2.275f,1.012f,0,.048f,.576f,1.346f,paint);
   panel_box(a,-2.262f,1.317f,0,.107f,.048f,1.61f,graphite);
+  truck_uv(&shell,liner,TRIM);
+  int gate=shell.nv;
+  panel_box(a,-2.275f,1.012f,0,.048f,.576f,1.346f,paint);
   panel_box(a,-2.303f,1.213f,0,.048f,.108f,.324f,tyre);
   panel_box(a,-2.331f,1.234f,0,.024f,.031f,.213f,pewter);
   for(int j=0;j<2;j++) panel_box(a,-2.301f,.817f+j*.239f,0,.024f,.046f,1.222f,paint);
   panel_box(a,-2.262f,.534f,0,.184f,.144f,1.81f,tyre);
   panel_box(a,-2.315f,.617f,0,.04f,.127f,.396f,pewter);
+  truck_uv(&shell,gate,COAT);
+  int deck=shell.nv;
   /* The chassis clears the ground at full compression. Keep the heavier
    * frame below the cab so the suspension can absorb off-road landings. */
   float cargo=.15f;
@@ -380,9 +456,9 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
   cw_vehicle3d_init(&t->car,chassis,&def);
   t3_material *m=t3_mesh_physical_material_new(0xffffff);
   m->vertex_colors=true;
-  m->roughness=.39f;
-  m->metalness=.2f;
-  tex_apply(m,KM[K_PAINT].tex,1,KM[K_PAINT].normal*tune("normal",1),1);
+  m->roughness=1;
+  m->metalness=.16f;
+  tex_apply(m,TEX_TRUCK,1,tune("normal",1),1);
   /* Keep the cab roof clear. The deck plate and rotating console sit
    * inside the rear rails on both the light and utility bodies. */
   panel_box(a,BED_X,1.176f,0,.69f,.062f,.64f,tyre);
@@ -390,6 +466,7 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
   panel_box(a,BED_X,1.66f,0,.19f,.84f,.19f,graphite);
   panel_box(a,BED_X,1.72f,0,.218f,.11f,.218f,graphite);
   panel_box(a,BED_X,2.087f,0,.345f,.16f,.388f,alloy);
+  truck_uv(&shell,deck,TRIM);
   mesh_build pod={0};
   vehicle head=vehicle_at(0,0,0,0);
   head.moving=&pod;
@@ -424,6 +501,7 @@ static void truck(float x,float z,float yaw,const float *paint,bool utility) {
   panel_box(head,-.29f,.022f,0,.012f,.021f,.124f,aqua);
   panel_box(head,.056f,.154f,0,.247f,.045f,.081f,tyre);
   int left;
+  truck_uv(&pod,0,TRIM);
   mb_separate_coplanar(&pod,1,.005f,&left);
   t->pod=ab_draw_mesh(&pod,m);
   pod_pose(t);

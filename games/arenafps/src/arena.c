@@ -2216,6 +2216,7 @@ bool arena_build_step(int id, cw_node world_root) {
       AB.stage = S_TEX;
       return false;
     case S_EXTRAS:
+      if ((id==0 || id==1 || (id==ARENA_BATTLE && bg_have)) && !tex_warm(TEX_TRUCK)) return false;
       ab_extras();
       AB.stage = S_ITEMS;
       return false;
