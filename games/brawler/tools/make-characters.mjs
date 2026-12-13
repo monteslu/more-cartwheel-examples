@@ -1534,10 +1534,26 @@ function build(sp) {
     for (const [fz, th, l2] of FL) {
       const z = fz * s, r = 0.0122 * s * th * padding, K = [kx, ky + 0.006 * s, z], J = [kx, hg.k2[1], z], T = [kx - sx * 0.003 * s, hg.k2[1] - l2 * s, z];
       m.capsule(hm, K, J, r * 1.05, r, { n: 10, caps: 1, rings: 2, weights: (t) => (t < 0.25 ? [[H, 0.5 - 2 * t], [F1, 0.5 + 2 * t]] : t > 0.85 ? [[F1, 1 - (t - 0.85) * 3.3], [F2, (t - 0.85) * 3.3]] : [[F1, 1]]) });
+      if (hero) {
+        // Round the middle knuckle and taper the distal pad toward the
+        // other fingers. The last joint has a slight resting curl.
+        const tip = (t) => [kx-sx*.011*s*t*t, J[1]-l2*s*t, z*(1-.08*t)];
+        const rings = [[-.12,.47],[0,1.03],[.22,.97],[.48,.89],[.62,.92],[.82,.86],[.95,.75],[1.06,.45],[1.09,.14]];
+        m.loft(hm, rings.map(([t,w])=>({ c:tip(t), U:X, V:Z, ru:r*w, rv:r*w, e:2.35 })), {
+          n:10, tile:.12, weights:(k)=>k===0 ? [[F1,.72],[F2,.28]] : k===1 ? [[F1,.4],[F2,.6]] : [[F2,1]]
+        });
+        if (!sp.gloves) {
+          m.ellipsoid('nail',add(tip(.83),[sx*.70*r,0,0]),.003*s,.008*s,.65*r,{bone:F2,steps:3,n:6,e:3});
+          // Short finger loops carry the hand wrap over the first joint.
+          m.capsule('band', [kx,ky,z], [kx,ky-.019*s,z], r*1.15,r*1.12,
+            {n:10,caps:2,rings:1,weights:t=>[[H,.45*(1-t)],[F1,.55+.45*t]]});
+        }
+        continue;
+      }
       m.capsule(hm, J, T, r * 0.98, r * 0.82, { n: 10, caps: 2, rings: 2, weights: (t) => (t < 0.15 ? [[F1, 0.5 - 3.3 * t], [F2, 0.5 + 3.3 * t]] : [[F2, 1]]) });
       if (!sp.gloves) m.ellipsoid('nail', add(T, [sx * r * 0.72, 0.009 * s, 0]), 0.0035 * s, 0.01 * s, r * 0.72, { bone: F2, steps: 3, n: 6, e: 3 }); // a nail on the back of the tip
     }
-    const tb = hg.tb, dT = norm([-sx * 0.3, -0.75, 0.6]), tm = add(tb, mul(dT, 0.036 * s)), tt = add(tm, mul(norm([-sx * 0.25, -0.85, 0.45]), 0.036 * s));
+    const tb = hg.tb, dT = norm([-sx * 0.3, -0.75, 0.6]), tm = add(tb, mul(dT, 0.036 * s)), tt = add(tm, mul(norm(hero ? [-sx*.05,-.99,.07] : [-sx * 0.25, -0.85, 0.45]), 0.036 * s));
     m.capsule(hm, tb, tm, 0.017 * s, 0.014 * s, { n: 10, caps: 2, rings: 3, weights: (t) => [[H, 0.6 * (1 - t)], [TH, 0.4 + 0.6 * t]] });
     m.capsule(hm, tm, tt, 0.0135 * s * padding, 0.011 * s * padding, { n: 10, caps: 2, rings: 3, bone: TH });
   }
@@ -1808,7 +1824,7 @@ const CLIP_HANDS = {
   thumbsup: (u) => ({ L: FIST, R: u > 0.1 && u < 0.85 ? THUMB_UP : FIST }), thump: both(FIST),
 };
 /** the face and hand bones of one sampled pose: rotations (radians) and offsets in head units (scaled by R in emit) */
-function faceHands(name, u) {
+function faceHands(name, u, hero) {
   const out = {};
   for (const [ex, w] of (CLIP_FACE[name] ?? (() => []))(u)) {
     for (const [b, v] of Object.entries(EXPRESSIONS[ex])) {
@@ -1820,8 +1836,11 @@ function faceHands(name, u) {
   const hands = (CLIP_HANDS[name] ?? both(FIST))(u);
   for (const [sd, sx] of [['L', 1], ['R', -1]]) {
     const [c1, c2, th, tr] = hands[sd];
-    out['Fing' + sd + '1'] = { r: [0, 0, -sx * c1] }; out['Fing' + sd + '2'] = { r: [0, 0, -sx * c2] };
-    out['Thumb' + sd] = { r: tr ? [tr[0], sx * tr[1], sx * tr[2]] : [lerp(-0.45, 0.55, th), sx * lerp(0.0, 0.85, th), -sx * lerp(-0.35, 0.95, th)] };
+    // Fold the fingertips into the palm as the grip closes. Keep the
+    // pickup and open poses on the shared rig at their authored angles.
+    const closed = hero ? ss(1.1, 1.75, c2) : 0;
+    out['Fing' + sd + '1'] = { r: [0, 0, -sx * (c1+.16*closed)] }; out['Fing' + sd + '2'] = { r: [0, 0, -sx * (c2+.39*closed)] };
+    out['Thumb' + sd] = { r: tr ? [tr[0], sx * tr[1], sx * tr[2]] : [lerp(-0.45, 0.55, th)+.62*closed, sx * (.85*th-.74*closed), -sx * (lerp(-.35,.95,th)-.52*closed)] };
   }
   return out;
 }
@@ -2011,7 +2030,7 @@ function emit(sp) {
     const n = sp.hero && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
     const times = Array.from({ length: n }, (_, i) => (i / (n - 1)) * c.len);
     const poses = times.map((t) => {
-      const pose = fighterPose(sp, c, t, { ...c.pose(t), ...faceHands(c.name, t / c.len) });
+      const pose = fighterPose(sp, c, t, { ...c.pose(t), ...faceHands(c.name, t / c.len, sp.hero) });
       return coatPose(sp, T, c.name, t, armsOut(sp, shieldArm(sp, c.name, t, pose)));
     }), chans = [];
     for (const name of BONES) {
