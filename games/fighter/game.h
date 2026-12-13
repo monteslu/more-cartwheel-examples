@@ -43,7 +43,8 @@ typedef struct fighter_model fighter_model;
 bool models_preload(void); /* parse and upload the fighters once (start-up) */
 bool models_request(void); /* models_preload's loads started in the background, one a call (the warm-up), polled with */
 bool models_ready(void);   /* models_ready; models_preload then finds them made */
-fighter_model *model_new(int def, cw_node parent);  /* an instance of the preloaded model: no parse, no upload */
+void model_set_alternate(fighter_model *m, bool alternate);
+fighter_model *model_new(int def, cw_node parent, bool second_seat);  /* an instance of the preloaded model: no parse, no upload */
 void model_reset(fighter_model *m);
 void model_park(fighter_model *m); /* visible, out of sight under the floor (warming its draw state) */
 void model_free(fighter_model *m);
@@ -83,6 +84,7 @@ void stage_set_showcase(bool on); /* the rim lights become key lights on the fac
  * The camera moves in on them and their rim light takes their colour */
 extern int super_cine_who;
 extern float super_cine_w;
+const float *fighter_accent(const ft_game *g, int seat, const float *base);
 extern const float FIGHTER_COL[FT_MAX_ROSTER][3]; /* each fighter's colour (the HUD's, their shots', their super) */
 
 /* fx.c: hit effects, all reading sim events */

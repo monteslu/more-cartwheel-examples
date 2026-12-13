@@ -322,7 +322,7 @@ void fx_event(const ft_game *g, const ft_event *e) {
         int b = beam_free();
         FX.beam_x0[b] = (float)at->x / 1000.0f + (float)at->facing * 0.35f; FX.beam_x1[b] = p.x;
         FX.beam_y[b] = p.y; FX.beam_r[b] = (float)sm->psize / 1000.0f; FX.beam_a[b] = 1;
-        const float *c = PROJ_COL[at->def];
+        const float *c = fighter_accent(g, other, PROJ_COL[at->def]);
         FX.beam_c[b][0] = c[0], FX.beam_c[b][1] = c[1], FX.beam_c[b][2] = c[2];
       }
     }
@@ -438,7 +438,7 @@ void fx_frame(const ft_game *g, float dt) {
       t3_vec3 pos = { (float)P->x / 1000.0f, (float)P->y / 1000.0f, 0.1f };
       cw_node3d_set_position(FX.proj[i], pos);
       cw_node3d_set_position(FX.ember[i], pos);
-      const float *c = PROJ_COL[g->f[P->owner].def];
+      const float *c = fighter_accent(g, P->owner, PROJ_COL[g->f[P->owner].def]);
       tint(FX.proj[i], c[0], c[1], c[2]);
       tint(FX.ember[i], c[0], c[1], c[2]);
       cw_node_set(FX.proj[i], "size", cw_val_float(big ? 1.8 : 0.45 + (double)P->size / 900.0));
@@ -449,7 +449,7 @@ void fx_frame(const ft_game *g, float dt) {
       if (!FX.beam_was[i]) FX.beam_x0[i] = (float)g->f[P->owner].x / 1000.0f + (float)(P->vx > 0 ? 1 : -1) * 0.35f;
       FX.beam_x1[i] = (float)P->x / 1000.0f; FX.beam_y[i] = (float)P->y / 1000.0f; FX.beam_r[i] = (float)P->size / 1000.0f;
       FX.beam_a[i] = 1;
-      const float *c = PROJ_COL[g->f[P->owner].def];
+      const float *c = fighter_accent(g, P->owner, PROJ_COL[g->f[P->owner].def]);
       FX.beam_c[i][0] = c[0], FX.beam_c[i][1] = c[1], FX.beam_c[i][2] = c[2];
     } else FX.beam_a[i] = fmaxf(0, FX.beam_a[i] - dt * 4.0f);
     FX.beam_was[i] = live && big;

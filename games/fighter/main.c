@@ -26,6 +26,13 @@ static const char *const ROLE[FT_MAX_ROSTER] = { "All-rounder", "Heavy grappler"
 const float FIGHTER_COL[FT_MAX_ROSTER][3] = { { 0.9f, 0.25f, 0.2f }, { 0.95f, 0.55f, 0.1f }, { 0.15f, 0.85f, 0.95f }, { 0.4f, 0.9f, 0.4f }, { 1, 0.26f, 0.72f } };
 #define FCOL FIGHTER_COL
 
+const float *fighter_accent(const ft_game *g, int seat, const float *base) {
+  static const float alternate[FT_MAX_ROSTER][3] = {
+    { .15f, .48f, 1 }, { .22f, .72f, 1 }, { 1, .63f, .08f }, { 1, .18f, .39f }, { .05f, .76f, .95f }
+  };
+  return seat == 1 && g->f[0].def == g->f[1].def ? alternate[g->f[1].def] : base;
+}
+
 typedef struct save_t { uint32_t magic; int32_t wins[4], matches; } save_t;
 
 static struct {
@@ -133,7 +140,7 @@ static void make_pool(void) {
   cast_node = cw_node_new("Node3D", "Cast");
   cw_node_add_child(cw_tree_root(cw_scene_app_tree()), cast_node);
   for (int side = 0; side < 2; side++)
-    for (int d = 0; d < G.roster.n; d++) { pool[side][d] = model_new(d, cast_node); model_park(pool[side][d]); }
+    for (int d = 0; d < G.roster.n; d++) { pool[side][d] = model_new(d, cast_node, side == 1); model_park(pool[side][d]); }
   pool_warm = 3;
 }
 /* after the warm-up frames only the two fighters in play stay visible */
@@ -147,6 +154,7 @@ static void show_fighters(void) {
   for (int side = 0; side < 2; side++) {
     fighter_model *m = pool[side][G.sim.f[side].def];
     if (G.mdl[side] != m) { if (!pool_warm) model_set_visible(G.mdl[side], false); model_reset(m); }
+    if (side == 1) model_set_alternate(m, G.sim.f[0].def == G.sim.f[1].def);
     model_set_showcase(m, 0);
     model_set_visible(m, true);
     G.mdl[side] = m;
@@ -992,7 +1000,7 @@ static void draw_hud(float W, float H, float s) {
     G.lag_hp[i] += (target - G.lag_hp[i]) * 0.03f;
     if (G.lag_hp[i] < target) G.lag_hp[i] = target;
     float x = i == 0 ? W * 0.5f - gap - bw : W * 0.5f + gap;
-    const float *fc = FCOL[f->def];
+    const float *fc = fighter_accent(g, i, FCOL[f->def]);
     bar(x, by, bw, bh, G.shown_hp[i], G.lag_hp[i], rgba(fc[0] * 0.85f + 0.15f, fc[1] * 0.85f + 0.15f, fc[2] * 0.85f + 0.15f, 1), i == 0);
     /* the guard gauge: a thin bar under the life bar, filled by blocked hits (full: the guard breaks) */
     if (f->guard > 0) {

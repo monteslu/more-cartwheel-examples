@@ -49,7 +49,29 @@ static const spec SPECS[] = {
 };
 enum { MODELS = sizeof SPECS / sizeof SPECS[0], TEMPO = 4 };
 
+/* The two seats share geometry and textures. Only the second seat needs
+ * private clothing materials, prepared once when its model enters the pool. */
+static const struct {
+  const char *slot;
+  uint32_t rgb[MODELS]; /* Bolt, Grit, Vex, Mara, Tempo */
+} wardrobe[] = {
+  { "outer",   { 0x224dc2, 0,        0xf5be36, 0xab1949, 0x1279c5 } },
+  { "pants",   { 0x16295e, 0xc7d6df, 0x83232e, 0x371432, 0x113b58 } },
+  { "shirt",   { 0,        0,        0x411521, 0xffebcc, 0xffdf42 } },
+  { "band",    { 0xffd550, 0x54d9ff, 0x8c1839, 0xffdee7, 0xfffaf0 } },
+  { "wrap",    { 0x96dcff, 0,        0,        0,        0xdaf5ff } },
+  { "belt",    { 0xffc83c, 0x143867, 0x381520, 0xe6b56b, 0x02cdcb } },
+  { "harness", { 0,        0x427fd2, 0,        0,        0        } },
+  { "pad",     { 0,        0xd4efff, 0,        0,        0        } },
+  { "glove",   { 0,        0x205199, 0xffcf55, 0x65132e, 0        } },
+  { "hat",     { 0,        0,        0,        0,        0xffffff } },
+  { "shoe",    { 0xb3cdf1, 0x1d4480, 0xe6aa48, 0x781532, 0xf4c82e } },
+};
+enum { GARMENTS = sizeof wardrobe / sizeof wardrobe[0] };
+typedef struct { t3_material *mat; t3_color base, alternate; } garment;
+
 struct fighter_model {
+  garment clothing[GARMENTS];
   int def;
   const spec *sp;
   cw_node node;
@@ -209,7 +231,40 @@ static void contact_place(t3_mesh *shade, t3_vec3 pos, float rx, float rz, float
   shade->materials[0]->opacity = opacity;
 }
 
-fighter_model *model_new(int def, cw_node parent) {
+static void bind_garments(t3_object *o, void *data) {
+  if (o->type != T3_MESH && o->type != T3_SKINNED_MESH) return;
+  fighter_model *m = data;
+  t3_mesh *mesh = (t3_mesh *)o;
+  for (int i = 0; i < mesh->material_count; i++) {
+    t3_material *src = mesh->materials[i];
+    if (!src || !src->name || (strncmp(src->name, "cloth_", 6) && strncmp(src->name, "leather_", 8))) continue;
+    const char *slot = strchr(src->name, '_') + 1;
+    for (int k = 0; k < GARMENTS; k++) {
+      uint32_t dye = wardrobe[k].rgb[m->def];
+      if (!dye || strcmp(slot, wardrobe[k].slot)) continue;
+      garment *g = &m->clothing[k];
+      if (!g->mat) {
+        g->mat = t3_material_clone(src);
+        if (!g->mat) break;
+        g->base = src->color;
+        g->alternate = t3_color_hex(dye);
+      } else t3_retain(g->mat);
+      mesh->materials[i] = g->mat;
+      t3_release(src);
+      break;
+    }
+  }
+}
+
+void model_set_alternate(fighter_model *m, bool alternate) {
+  if (!m) return;
+  for (int k = 0; k < GARMENTS; k++) {
+    garment *g = &m->clothing[k];
+    if (g->mat) g->mat->color = alternate ? g->alternate : g->base;
+  }
+}
+
+fighter_model *model_new(int def, cw_node parent, bool second_seat) {
   if (def < 0 || def >= MODELS || !models_preload()) return NULL;
   fighter_model *m = calloc(1, sizeof *m);
   m->def = def;
@@ -230,6 +285,7 @@ fighter_model *model_new(int def, cw_node parent) {
   m->face_mesh = t3_object_get_by_name(m->root, "Face");
   shadows_on(m->root);
   char_shade(m->root);
+  if (second_seat) t3_object_traverse(m->root, bind_garments, m);
   contact_init(m);
   sb_bind(&m->springs, m->root);
   char nm[24];

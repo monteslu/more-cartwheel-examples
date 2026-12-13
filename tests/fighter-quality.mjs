@@ -5,7 +5,7 @@ const match = (st, a, b) => ({ name: `stage ${st} ${a} v ${b}`, app: 'fighter_au
 sweep({
   game: 'fighter', tables: ['fighter'],
   scenes: [
-    match(0, 0, 1), match(1, 2, 3), match(2, 0, 3), match(0, 2, 1), match(1, 3, 0), match(2, 1, 2), match(1, 4, 0),
+    match(0, 0, 1), match(1, 2, 3), match(2, 0, 3), match(0, 2, 1), match(1, 3, 0), match(2, 1, 2), match(1, 4, 0), match(2, 4, 4),
     ...[[0, 1, 0], [2, 3, 1], [4, 4, 2]].map(([a, b, st]) => ({ name: `select screen ${a} ${b} stage ${st}`, app: 'fighter_auto', frames: 300, cmds: [`@60 screen select ${a} ${b} ${st}`], reach: { 'game.panel': 0, 'game.stage': st }, show: ['ticks', 'game.panel', 'game.stage'] })),
     { name: 'result screen', app: 'fighter_auto', frames: 300, cmds: ['@60 screen result 0'], reach: { 'game.panel': 2 }, show: ['ticks', 'game.panel'] },
     { name: 'training', app: 'fighter_train', frames: 400, reach: { 'game.panel': 1, ticks: (v) => v > 0 }, show: ['ticks', 'game.panel'] },

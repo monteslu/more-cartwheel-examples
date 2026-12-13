@@ -7,6 +7,8 @@ Five fighters, three stages, a training mode that shows hitboxes and frame data.
 
 Run `fighter` (or `scripts/build.sh` then `build/native/.../fighter`). Pick Play, join with a pad (the south face button; the host maps the keyboard to pad 0), choose a fighter (left / right) and a stage (up / down), lock in with kick (the south face button).
 
+When both players pick the same fighter, the second seat gets an alternate outfit in selection and during the match. Its life bar, shots and super lighting follow the new colors even if the fighters cross sides. The last Arcade opponent uses the same alternate outfit.
+
 Two seats and one of them never locks in (a second pad that joined and was put down): once the other player has locked in,
 the select screen waits 12 seconds, counting the last 6 down ("P2 has not locked in: the computer plays P2 in 5"), then
 the computer plays that seat with the fighter it shows. Any press on that seat's pad starts the wait again; back on the
