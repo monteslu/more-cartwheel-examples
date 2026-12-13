@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.64.1
+
+- **Arena FPS** no longer stops on WebGPU when a four-player match moves from the Foundry to Farmlands.
+- The examples build against Cartwheel Engine v0.127.4. The engine now sends large buffers to the GPU in parts of 4 MiB, which fixes the stop above. A light turned down to zero no longer takes one of the places among the lights that shine through volumetric fog, so the lit ones after it show in the fog.
+
 ## 0.64.0
 
 - **Arena FPS** opens on Skyvault. Two observatories face each other across an open gorge. Take the high bridge, wade through a rocky spring or cross under the ribbed vault. Farmlands has softer slopes, grass and stony verges. Both teams have new suits and smoother turns.
