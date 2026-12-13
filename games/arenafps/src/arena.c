@@ -2284,8 +2284,8 @@ static void sk_ground(float (*hf)(float, float), bool town) {
         float snow = CW_CLAMP((p.y+drift-(gorge ? 38 : 46))/8,0,1)*CW_CLAMP((n.y-.26f)*2.8f,0,1);
         for (int k = 0; k < 3; k++) {
           float grass = g[k]*m + dry[k]*(1-m)*(1-q*.6f) + field[k]*(1-m)*q*.6f;
-          float rock = (.042f+.034f*k)*ridge*(gorge ? 2.5f : 1);
-          float ice = (.59f+.075f*k)*(.55f+.45f*facing)*(gorge ? 1.85f : 1);
+          float rock = (.042f+.034f*k)*ridge*(gorge ? 2.5f : 1.87f);
+          float ice = (.59f+.075f*k)*(.55f+.45f*facing)*(gorge ? 1.85f : 1.36f);
           c[k] = grass*(1-stone) + (rock*(1-snow)+ice*snow)*stone;
         }
       } else sk_srgb(0.07f, 0.07f, 0.08f, c);
@@ -2341,56 +2341,81 @@ static void sk_house(uint32_t *rs, float x, float z, float w, float d, float sto
   if (sk_rnd(rs) < 0.45f) sk_box(&f, w * 0.25f, -d * 0.2f, 0.7f, 0.7f, floor0 + h, floor0 + h + d * 0.5f * 0.5f + 1.2f, wall, true);
   sk_face fc[4];
   int nf = sk_faces_toward(&f, w, d, fc);
-  bool shutters = sk_rnd(rs) < 0.35f;
+  bool shutters = sk_rnd(rs) < .62f;
+  float reveal[3], trim[3], shade[3];
+  sk_srgb(.36f,.26f,.19f,reveal);
+  sk_srgb(.93f,.81f,.62f,trim);
+  for (int j = 0; j < 3; j++) shade[j] = wall[j]*.35f;
   for (int k = 0; k < nf; k++) {
+    sk_rect(&fc[k],0,floor0+h-.68f,fc[k].w,.65f,.035f,shade,-1);
     sk_rect(&fc[k],0,floor0+h-.28f,fc[k].w,.28f,.055f,tile,-1);
+    sk_rect(&fc[k],0,floor0-.24f,fc[k].w,.36f,.036f,reveal,-1);
     int cols = (int)(fc[k].w / 2.6f);
     if (cols < 1) continue;
     for (int s = 0; s < (int)storeys; s++)
       for (int c = 0; c < cols; c++) {
         if (sk_rnd(rs) < 0.15f) continue;
         float cx = -fc[k].w / 2 + fc[k].w * ((float)c + 0.5f) / (float)cols, y = floor0 + 0.9f + (float)s * 3.0f;
-        sk_rect(&fc[k],cx,y,.85f,1.3f,.06f,dark,-1);
+        sk_rect(&fc[k],cx,y-.11f,1.19f,1.61f,.052f,reveal,-1);
+        sk_rect(&fc[k],cx,y,.85f,1.3f,.09f,dark,-1);
+        sk_rect(&fc[k],cx,y-.19f,1.42f,.18f,.15f,trim,-1);
         if (shutters) {
-          sk_rect(&fc[k],cx-.63f,y,.39f,1.3f,.07f,shut,-1);
-          sk_rect(&fc[k],cx+.63f,y,.39f,1.3f,.07f,shut,-1);
+          sk_rect(&fc[k],cx-.69f,y,.46f,1.3f,.095f,shut,-1);
+          sk_rect(&fc[k],cx+.69f,y,.46f,1.3f,.095f,shut,-1);
         }
       }
   }
   if (nspot < 400) SPOT[nspot++] = (sk_spot){ x, z, 0.5f * sqrtf(w * w + d * d) + 1.0f };
 }
-/* an upright frustum of n sides (smooth), base at y0; a cap when it does not close to a point */
-static void sk_cyl_v(float x, float y0, float z, float r0, float r1, float h, int n, const float alb[3]) {
-  float sl = (r0 - r1) / h;
-  for (int i = 0; i < n; i++) {
-    float a0 = 6.2831853f * (float)i / (float)n, a1 = 6.2831853f * (float)(i + 1) / (float)n;
-    t3_vec3 n0 = sk_norm(sk_v3(sinf(a0), sl, cosf(a0))), n1 = sk_norm(sk_v3(sinf(a1), sl, cosf(a1)));
-    int v0 = sk_vert(sk_v3(x + sinf(a0) * r0, y0, z + cosf(a0) * r0), n0, alb), v1 = sk_vert(sk_v3(x + sinf(a1) * r0, y0, z + cosf(a1) * r0), n1, alb);
-    int v2 = sk_vert(sk_v3(x + sinf(a1) * r1, y0 + h, z + cosf(a1) * r1), n1, alb), v3i = sk_vert(sk_v3(x + sinf(a0) * r1, y0 + h, z + cosf(a0) * r1), n0, alb);
-    mb_quad(&SK.b, v0, v1, v2, v3i);
-    if (r1 > 0.1f) {
-      int c = sk_vert(sk_v3(x, y0 + h, z), sk_v3(0, 1, 0), alb);
-      mb_tri(&SK.b, c, sk_vert(sk_v3(x + sinf(a0) * r1, y0 + h, z + cosf(a0) * r1), sk_v3(0, 1, 0), alb), sk_vert(sk_v3(x + sinf(a1) * r1, y0 + h, z + cosf(a1) * r1), sk_v3(0, 1, 0), alb));
+/* Share the rings of a crown, including the seam. Each ring leans
+ * towards the sun, with a ragged skirt and brighter new growth on top.
+ * Use a separate seed for the foliage so edits keep the same orchard. */
+static void sk_crown(float x, float y, float z, float r, float h, const float leaf[3], bool narrow, uint32_t seed) {
+  const float cypress[] = { .14f, .78f, 1, .84f, .74f, .44f, .05f };
+  const float olive[] = { .08f, .89f, 1, .68f, .08f };
+  const int rows = narrow ? 7 : 5, sides = narrow ? 7 : 8;
+  int base = SK.b.nv;
+  float angle = 6.2831853f * sk_rnd(&seed);
+  for (int j = 0; j < rows; j++) {
+    float t = (float)j / (rows-1), radius = narrow ? cypress[j] : olive[j];
+    float lean = t*t*r*.28f;
+    for (int i = 0; i < sides; i++) {
+      float a = angle + 6.2831853f*i/sides + .19f*(j%2);
+      float sx = sinf(a), sz = cosf(a);
+      float d = radius*r*(.73f+.49f*sk_rnd(&seed));
+      float dy = j && j < rows-1 ? (.5f-sk_rnd(&seed))*.24f : 0;
+      t3_vec3 p = sk_v3(x+d*sx+lean*sinf(SK.sun_az), y+h*(t+dy), z+d*sz+lean*cosf(SK.sun_az));
+      t3_vec3 n = sk_norm(sk_v3(sx, (t-.4f+dy)*(narrow ? 1.6f : 4), sz));
+      float light = (.31f+1.28f*t)*(.41f+1.14f*sk_rnd(&seed));
+      float tint[] = { leaf[0]*light*(.65f+t), leaf[1]*light, leaf[2]*(.5f+.49f*light) };
+      int v = sk_vert(p, n, tint);
+      if (j) {
+        int prev = i ? v-1 : base+(j+1)*sides-1;
+        mb_quad(&SK.b, prev-sides, v-sides, v, prev);
+      }
     }
   }
 }
+
 static void sk_tree(uint32_t *rs, float x, float z, bool cypress) {
-  if (x*x + z*z > 140*140) return;
-  float g[3], trunk[3];
-  float y = sk_hill(x, z) - 0.4f;
-  sk_srgb(0.30f, 0.24f, 0.18f, trunk);
+  if (x*x + z*z > 134*134) return;
+  float g[3], y = sk_hill(x,z);
   if (cypress) {
-    sk_srgb(0.10f + sk_rnd(rs) * 0.03f, 0.17f + sk_rnd(rs) * 0.04f, 0.09f, g);
-    float h = 9 + sk_rnd(rs) * 6, r = 0.9f + sk_rnd(rs) * 0.4f;
-    sk_cyl_v(x, y, z, r*.44f, r, h*.28f, 6, g);
-    sk_cyl_v(x, y+h*.28f, z, r, r*.72f, h*.45f, 6, g);
-    sk_cyl_v(x, y+h*.73f, z, r*.72f, .04f, h*.27f, 6, g);
-  } else { /* an olive or a stone pine: a short trunk and a round, flattened crown */
-    sk_srgb(0.22f + sk_rnd(rs) * 0.06f, 0.27f + sk_rnd(rs) * 0.05f, 0.14f, g);
-    float r = 2.0f + sk_rnd(rs) * 1.6f, t = 1.4f + sk_rnd(rs);
-    sk_cyl_v(x, y, z, 0.25f, 0.2f, t + 0.5f, 5, trunk);
-    sk_cyl_v(x, y + t, z, r * 0.45f, r, r * 0.45f, 8, g);
-    sk_cyl_v(x, y + t + r * 0.45f, z, r, r * 0.3f, r * 0.55f, 8, g);
+    sk_srgb(.14f+sk_rnd(rs)*.05f, .23f+sk_rnd(rs)*.07f, .12f, g);
+    float h = 9 + sk_rnd(rs)*6, r = 1.05f + sk_rnd(rs)*.65f;
+    sk_crown(x,y-1.5f,z,r,h+1,g,true,*rs);
+  } else {
+    sk_srgb(.26f+sk_rnd(rs)*.07f, .34f+sk_rnd(rs)*.07f, .16f, g);
+    float r = 2 + sk_rnd(rs)*1.6f, t = 1.4f+sk_rnd(rs);
+    float trunk[3];
+    sk_srgb(.24f,.18f,.12f,trunk);
+    sk_frame f = sk_frame_at(x,y,z,x+z);
+    sk_box(&f,0,0,.44f,.44f,-1.2f,t+1.3f,trunk,false);
+    sk_crown(x,y+t-.5f,z,r,r*1.24f,g,false,*rs);
+    if (x*x+z*z < 100*100) {
+      float a = x+z;
+      sk_crown(x+cosf(a)*r*.72f,y+t,z+sinf(a)*r*.72f,r*.74f,r*1.11f,g,false,*rs+1);
+    }
   }
 }
 
@@ -2409,7 +2434,27 @@ static void sk_church(uint32_t *rs, float x, float z) {
   int nf = sk_faces_toward(&f, 6, 6, fc);
   for (int k = 0; k < nf; k++) /* the belfry: two tall openings a side, a clock below */
     for (int s = -1; s <= 1; s += 2) sk_rect(&fc[k], (float)s * 1.3f, top - 5.2f, 1.2f, 3.0f, 0.06f, dark, -1);
-  for (int k = 0; k < nf; k++) sk_rect(&fc[k], 0, top - 9.5f, 1.6f, 1.6f, 0.06f, plaster, -1);
+  sk_box(&f,0,0,6.45f,6.45f,top-6.4f,top-6,plaster,true);
+  sk_box(&f,0,0,6.2f,6.2f,top-1,top-.65f,tile,true);
+  for (int k = 0; k < nf; k++) {
+    /* Dark clock surround and a pale dial below the bell openings. */
+    t3_vec3 hub = sk_add(fc[k].o,sk_v3(0,top-9.5f,0));
+    for (int ring = 0; ring < 2; ring++) {
+      float radius = ring ? 1.45f : 1.85f;
+      t3_vec3 center = sk_add(hub,sk_mul(fc[k].n, ring ? .13f : .08f));
+      const float *paint = ring ? plaster : dark;
+      int v = sk_vert(center,fc[k].n,paint);
+      for (int i = 0; i < 16; i++) {
+        float a = 6.2831853f*i/16;
+        t3_vec3 p = sk_add(center,sk_mul(fc[k].r,radius*cosf(a)));
+        sk_vert(sk_add(p,sk_v3(0,radius*sinf(a),0)),fc[k].n,paint);
+        if (i) mb_tri(&SK.b,v,v+i,v+i+1);
+      }
+      mb_tri(&SK.b,v,v+16,v+1);
+    }
+    sk_rect(&fc[k],0,top-9.6f,.22f,1.28f,.18f,dark,-1);
+    sk_rect(&fc[k],.48f,top-9.6f,.74f,.22f,.18f,dark,-1);
+  }
   /* the nave beside it: long, a gable roof, a round window over the door */
   sk_frame n = sk_frame_at(x + f.X.x * 12, 0, z + f.X.z * 12, yaw);
   float nhi, nlo = sk_lowest(sk_hill, &n, 18, 10, &nhi);
@@ -2428,8 +2473,10 @@ static void sk_church(uint32_t *rs, float x, float z) {
 static void sk_town(void) {
   uint32_t rs = 0x70E1u;
   nspot = 0;
+  /* Keep the full footprint on the rolling ground. Beyond 140 m the
+   * rock rises abruptly and would lift a whole house onto a tall plinth. */
   static const float VIL[3][5] = { /* bearing, spread (rad), nearest, farthest, houses */
-    { 0.9f, 0.42f, 72, 150, 70 }, { 3.75f, 0.38f, 70, 140, 50 }, { 5.35f, 0.25f, 95, 160, 24 } };
+    { 0.9f, 0.42f, 72, 132, 70 }, { 3.75f, 0.38f, 70, 132, 50 }, { 5.35f, 0.25f, 88, 132, 24 } };
   sk_church(&rs, sinf(0.95f) * 112, cosf(0.95f) * 112);
   for (int v = 0; v < 3; v++)
     for (int i = 0, made = 0; i < (int)VIL[v][4] * 6 && made < (int)VIL[v][4]; i++) {
@@ -2443,7 +2490,7 @@ static void sk_town(void) {
       made++;
     }
   for (int i = 0; i < 16; i++) { /* farmhouses with their cypresses */
-    float a = 6.2831853f * ((float)i + sk_rnd(&rs) * 0.6f) / 16.0f, r = 85 + sk_rnd(&rs) * 75, x = sinf(a) * r, z = cosf(a) * r;
+    float a = 6.2831853f * ((float)i + sk_rnd(&rs) * 0.6f) / 16.0f, r = 78 + sk_rnd(&rs) * 52, x = sinf(a) * r, z = cosf(a) * r;
     if (!sk_free(x, z, 9)) continue;
     sk_house(&rs, x, z, 9 + sk_rnd(&rs) * 5, 7 + sk_rnd(&rs) * 2, 2, atan2f(-x, -z) + (sk_rnd(&rs) - 0.5f) * 0.6f);
     for (int k = 0; k < 4; k++) {
@@ -2718,20 +2765,29 @@ static void skyline(int id) {
         px[(row * SK_W + i) * 4 + k] = (uint8_t)(fminf(fmaxf(c, 0), 1) * 255 + 0.5f);
       }
   t3_texture *lut;
-  bool crags = id == ARENA_SKYVAULT && SK.b.nv == SK.cols*SK.rows;
+  bool crags = id == ARENA_SKYVAULT || id == 1;
   if (crags) {
-    /* The gorge fills the whole skyline mesh. Bake its haze into a polar
-     * strip so the same UVs can sample finer rock detail in the base map. */
-    uint8_t *strip = malloc((size_t)SK.cols*SK.rows*4);
+    /* The first vertices are the terrain, in polar order. Above the
+     * terrain strip reserve the original haze table for the village.
+     * Its matching region in the colour texture is white. */
+    int extra = id == 1 ? SK_HZ : 0, rows = SK.rows + extra;
+    uint8_t *strip = calloc((size_t)SK.cols*rows,4);
+    for (int j = 0; j < extra; j++)
+      memcpy(strip+4*j*SK.cols, px+4*j*SK_W, 4*SK_W);
     for (int v = 0; v < SK.b.nv; v++) {
       float *uv = SK.b.uv+2*v;
+      if (v >= SK.cols*SK.rows) {
+        uv[0] *= (float)SK_W/SK.cols;
+        uv[1] *= (float)SK_ROWS/rows;
+        continue;
+      }
       int col = CW_CLAMP((int)(uv[0]*SK_W),0,SK_W-1);
       int row = CW_CLAMP((int)(uv[1]*SK_ROWS),0,SK_HZ-1);
-      memcpy(strip+4*v, px+4*(row*SK_W+col), 4);
+      memcpy(strip+4*(extra*SK.cols+v), px+4*(row*SK_W+col), 4);
       uv[0] = ((v%SK.cols)+.5f)/SK.cols;
-      uv[1] = ((v/SK.cols)+.5f)/SK.rows;
+      uv[1] = (extra+(v/SK.cols)+.5f)/rows;
     }
-    lut = t3_texture_new(SK.cols, SK.rows, strip);
+    lut = t3_texture_new(SK.cols, rows, strip);
     free(strip);
   } else lut = t3_texture_new(SK_W, SK_ROWS, px);
   free(px);
@@ -2753,7 +2809,7 @@ static void skyline(int id) {
   mt->roughness = 0.9f;
   mt->metalness = 0;
   if (crags) {
-    t3_texture *stone = tex_crags();
+    t3_texture *stone = tex_crags(id == 1 ? (float)SK_HZ/(SK.rows+SK_HZ) : 0);
     t3_material_set_texture(mt, T3_MAP, stone);
     t3_release(stone);
   } else t3_material_set_texture(mt, T3_MAP, tw);

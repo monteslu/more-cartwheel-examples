@@ -22,9 +22,9 @@ try {
     assert.equal(await rd.read('game.arena'), arena);
     assert.equal(await rd.read('game.mode'), mode);
     assert.equal(await rd.read('game.players'), players);
-    if (arena === 2) {
+    if (arena === 1 || arena === 2) {
       assert.equal(await rd.read('level.coplanar_left'), 0);
-      assert.equal(await rd.read('nav.links'), 20);
+      assert.equal(await rd.read('nav.links'), arena === 1 ? 10 : 20);
       assert.equal(await rd.read('nav.links_connected'), await rd.read('nav.links'));
     }
     for (const name of ['cw.three.undrawn', 'cw.three.missing']) assert.equal(await rd.read(name), 0, name);

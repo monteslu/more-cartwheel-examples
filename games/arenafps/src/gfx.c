@@ -1185,14 +1185,24 @@ t3_texture *tex_flash(void) {
   return t;
 }
 
-/* Polar strip for the gorge. Warp two intersecting sets of fractures
+/* Polar strip for the mountain ranges. Warp two intersecting sets of fractures
  * and break the tilted layers into smaller, darker fissures. */
-t3_texture *tex_crags(void) {
+t3_texture *tex_crags(float village) {
   const int w = 2048, h = 256;
   uint8_t *px = malloc((size_t)w*h*4);
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
       float u = (x+.5f)/h, v = (y+.5f)/h;
+      /* Reserve white for the village and fade the fractures in
+       * across the foothills, keeping the low fields unbroken. */
+      float rock = village > 0 ? clamp01((v-village-.27f)*4.5f) : 1;
+      if (rock == 0) {
+        memset(px+4*(w*y+x),255,4);
+        continue;
+      }
+      /* The village ridge occupies a shallow band of the polar grid.
+       * Compress the vertical scale of its strata to match the cliffs. */
+      if (village > 0) v *= 2.4f;
       float fold = fbm(u,v,6,4,301);
       float a = u + .09f*fold + .32f*v;
       float b = v + .08f*fold - .25f*u;
@@ -1201,7 +1211,7 @@ t3_texture *tex_crags(void) {
       float edge = clamp01((fabsf(vein-.45f)-.014f)*13);
       float shade = -.35f + .46f*edge + .94f*shelf + .49f*fold;
       uint8_t *q = px+4*(w*y+x);
-      q[0] = q[1] = q[2] = b8(shade);
+      q[0] = q[1] = q[2] = b8(village > 0 ? 1+.78f*rock*(shade-1) : shade);
       q[3] = 255;
     }
   t3_texture *t = t3_texture_new(w,h,px);
