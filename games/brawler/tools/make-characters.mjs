@@ -2051,34 +2051,46 @@ function kickPose(sp, p, name, f) {
   const end = dash ? 34 : stomp ? 30 : 33;
   const retract = end - 6;
   const up = ss(0,chamber,f) * ss(end,retract,f);
-  const drive = ss(chamber,first,f) * ss(retract,last,f);
+  // Carry the heel through the hit window, then fold the knee along
+  // a shorter path. Jet flicks up, Mika cuts down, Rook pushes through.
+  const standing = name === 'kick' && sp.name !== 'dolly';
+  const jet = sp.name === 'jet', mika = sp.name === 'mika';
+  const follow = standing ? ss(first-2,last+2,f) : 0;
+  const sweep = standing ? (jet ? -.09 : mika ? .10 : .07)*(1-2*follow) : 0;
+  const drive = standing
+    ? ss(chamber,first+(jet ? 1 : mika ? 1.5 : 2),f)*ss(retract,last-(mika ? 1.8 : 1),f)
+    : ss(chamber,first,f)*ss(retract,last,f);
+  const recoil = follow*(up-drive);
+  const reach = (jet ? .04 : mika ? .06 : .09)*follow*drive;
   const pivot = ss(0,first,f) * ss(end,last,f);
   const arc = dash ? ss(3,10,f)*ss(19,10,f) : 0;
   const sink = dash ? gauss(f-21,3) : stomp ? gauss(f-12,4) : gauss(f-5,3);
   const thrust = stomp ? .15 : dash ? .17 : .24;
   const tilt = stomp ? .26 : sp.name === 'jet' ? -.48 : -.35;
-  const yaw = .31*pivot;
-  p.Hips = {p:[.09*up, -drop + .048*up + .14*arc - .086*sink, thrust*pivot],
+  const yaw = .31*pivot + 1.3*reach - .09*recoil;
+  p.Hips = {p:[.09*up, -drop + .048*up + .14*arc - .086*sink, thrust*pivot + .58*reach - .04*recoil],
     r:[0,yaw,-.048*up]};
   // The dash travels 75 mm per tick until tick 17. Push off the street,
   // fold the support leg in flight, then absorb the landing on that leg.
   const support = dash ? lead + (.375*ss(6,18,f) - .075*Math.min(f,5))/sp.scale : lead;
   legTo(sp,p,'L',1,support,.28*arc,.39*arc,.061,.09+.37*pivot);
   const high = sp.name === 'jet' ? 1.12 : sp.name === 'mika' ? 1.02 : .92;
-  const z = lerp(-trail,.27,up) + (stomp ? .39 : .84)*drive;
-  const lift = .49*up + ((stomp ? .18 : dash ? .87 : high) - .49)*drive;
+  const z = lerp(-trail,.27,up) + (stomp ? .39 : .84)*drive + reach - .08*recoil;
+  const lift = .49*up + ((stomp ? .18 : dash ? .87 : high + sweep) - .49)*drive + .075*recoil;
   const toe = lerp(.32,stomp ? .05 : -1.23,drive)*up;
   legTo(sp,p,'R',-1,z,lift,toe,.061,-.39*(1-up),true);
   // Oppose the pelvis with the rib cage. Keep the eyes on the target.
-  const lean = .16 - .24*up + tilt*drive + .23*sink;
+  const lean = .16 - .24*up + tilt*drive + .23*sink + .84*reach + .09*recoil;
   p.Spine = {r:[.64*lean,-.51*yaw,.09*up]};
   p.Chest = {r:[.36*lean,-.84*yaw,.07*up]};
   p.Neck = {r:[.09,.14*yaw,0]};
   p.Head = {r:[-.87*lean+.44*(stomp ? up : 0),.21*yaw,-.1*up]};
   p.UpperArmL = {r:[-.55-.39*up,-.15,.32+.14*up]};
   p.LowerArmL = {r:[-2.15+.47*up,0,.16*up]};
-  p.UpperArmR = {r:[-.75+1.26*pivot,.15,-.25-.6*up]};
-  p.LowerArmR = {r:[-2.25+1.54*pivot,0,0]};
+  // Let the counterbalancing elbow trail the pelvis back to guard.
+  const swing = standing ? ss(5,19,f)*ss(end,20,f) : 0;
+  p.UpperArmR = {r:[-.75+1.26*pivot+.34*swing-.27*recoil,.15,-.25-.6*up+.19*swing]};
+  p.LowerArmR = {r:[-2.25+1.54*pivot-.38*swing-.31*recoil,0,0]};
 }
 
 // Street jumps last 47 ticks. The kick can begin anywhere on that arc,

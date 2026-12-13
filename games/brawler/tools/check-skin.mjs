@@ -109,6 +109,7 @@ for (const name of names.length ? names : ALL) {
     const len = Math.max(...chans.map((c) => c.T[c.T.length - 1]));
     const check = speed[name] && plant[an.name];
     const points = [[], []];
+    const kickArc = [];
     // Keep the original 12 stretch samples. Add 84 poses for foot placement.
     const steps = check ? 96 : 12;
     for (let f = 0; f <= steps; f++) {
@@ -220,6 +221,8 @@ for (const name of names.length ? names : ALL) {
             const dash = an.name === 'dashkick', stomp = an.name === 'stomp';
             if (k) {
               const active = stomp ? tick >= 10 && tick <= 16 : dash ? tick >= 5 && tick <= 18 : tick >= 14 && tick <= 23;
+              if (active && an.name === 'kick' && name !== 'dolly')
+                kickArc.push({tick, y:m[13], z:m[14]});
               if (active && (stomp ? sole < .10 || sole > .29 || m[14] < .50 : sole < .65 || m[14] < .80))
                 badStrikes.add(an.name);
               continue;
@@ -275,13 +278,23 @@ for (const name of names.length ? names : ALL) {
         }
       }
     }
+    if (check && an.name === 'kick' && name !== 'dolly') {
+      // An extended leg can pass the reach test while frozen for the entire hit.
+      const heights = kickArc.map(p => p.y);
+      const stuck = kickArc.some(p => {
+        const q = kickArc.find(next => next.tick >= p.tick + 3);
+        return q && Math.hypot(q.y-p.y, q.z-p.z) < .005;
+      });
+      if (stuck || Math.max(...heights) - Math.min(...heights) < .06)
+        badStrikes.add('kick follow-through');
+    }
     if (check) for (const foot of points) {
       for (const [x,z] of foot) for (const [x0,z0] of foot)
         drift = Math.max(drift, Math.hypot(x-x0, z-z0));
     }
   }
   const missing = speed[name] ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
-  if (badStrikes.size) console.log(name, "missed strike height or reach", [...badStrikes]);
+  if (badStrikes.size) console.log(name, "failed strike checks", [...badStrikes]);
   if (badStrides.size) console.log(name, "missing arm swing at foot plant", [...badStrides]);
   const fail = badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
   if (contacts.size) console.log(name, 'plant drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
