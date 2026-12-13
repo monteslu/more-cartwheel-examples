@@ -1771,7 +1771,7 @@ static const mood MOODS[ARENAS] = {
   /* FOUNDRY: late afternoon sun raking through the roof trusses, warm key, cool steel shadows, sodium lamps */
   { 16.0f, 14, 20, 4.4f, 1.0f, 0.8f, 1.0f, 0.57f, 0.008f, 0.12f, 0.35f, { 0.12f, 0.25f, 0.42f, 1 }, -0.05f, 0.16f, 1.85f, 1, "luts/foundry.cube", 0.18f, 1 },
   /* COURTYARD: clear morning, crisp shadows, warm stone against a deep blue sky */
-  { 9.6f, 20, 130, 3.75f, 1.18f, 0.6f, 1.0f, 0.17f, 0.0038f, 0.1f, 0.35f, { 0.45f, 0.5f, 0.58f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
+  { 9.6f, 20, 130, 3.75f, 1.18f, 0.6f, 1.0f, 0.17f, 0.0038f, 0.1f, 0.35f, { 0.45f, 0.5f, 0.58f, 1 }, -0.45f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
   /* TERRACES: dusk, a low red sun, violet haze, the lamps coming on over wet slate */
   { 17.5f, 10, 250, 3.6f, 1.0f, 1.2f, 1.1f, 0.34f, 0.0055f, 0.1f, 0.6f, { 0.2f, 0.16f, 0.24f, 1 }, 0.04f, 0.29f, 1.6f, 1, "luts/terraces.cube", 0.15f, 1 },
   /* FARMLANDS: late morning over open country, a light haze that pales the far hills */
