@@ -88,9 +88,9 @@ static void g_dirt(float u, float v, texel *t) {
   float d1, d2;
   uint32_t id;
   cells(u, v, 48, 15, &d1, &d2, &id);
-  float pebble = (id & 15) == 0 ? clamp01(1 - d1 * 3.2f) : 0;
+  float pebble = (id & 3) == 0 ? clamp01((.34f - d1) * 6) * clamp01((d2 - d1) * 8) : 0;
   float clod = clamp01((n2 - 0.62f) * 5) * (1 - wet);
-  float k = 0.72f + 0.28f * n1 + 0.1f * (n3 - 0.5f) - 0.1f * rut + 0.08f * clod;
+  float k = 0.62f + 0.53f * n1 + 0.32f * (n3 - 0.5f) - 0.16f * rut + 0.19f * clod;
   rgb(t, 0.36f * k, 0.27f * k, 0.2f * k);
   t->r = mixf(t->r, t->r * 0.5f, wet), t->g = mixf(t->g, t->g * 0.52f, wet), t->b = mixf(t->b, t->b * 0.58f, wet);
   if (pebble > 0) {
@@ -269,13 +269,24 @@ static void g_gravel(float u, float v, texel *t) {
 
 /* late-summer grass: dry, patchy */
 static void g_grass(float u, float v, texel *t) {
-  float n1 = fbm(u, v, 4, 4, 101), n2 = fbm(u, v, 32, 3, 102), blade = h01((int)(u * N), (int)(v * N), 103);
-  float dry = clamp01((fbm(u, v, 3, 3, 104) - 0.35f) * 2);
-  float k = 0.75f + 0.3f * n1 + 0.15f * (blade - 0.5f);
-  rgb(t, mixf(0.3f, 0.55f, dry) * k, mixf(0.42f, 0.46f, dry) * k, mixf(0.16f, 0.22f, dry) * k);
-  t->h = 0.4f + 0.4f * blade * n2;
-  t->rough = 0.92f;
-  t->ao = 0.75f + 0.25f * blade;
+  float patch = fbm(u, v, 4, 4, 101), tuft = fbm(u, v, 32, 3, 102);
+  float dry = clamp01((fbm(u, v, 3, 3, 104) + .36f * tuft - .51f) * 3);
+  /* Two crossing layers of tapered thatch. Integer shears keep both seams periodic. */
+  float straw = 0;
+  for (int layer = 0; layer < 2; layer++) {
+    float x = (u + (layer ? -v : v)) * 96, y = v * 64;
+    int ix = (int)floorf(x), iy = (int)y;
+    float seed = h01(wrapi(ix,96), wrapi(iy,64), 111 + layer);
+    float t = fractf(y), w = fabsf(fractf(x) - .5f + (seed - .5f) * (.4f + .45f*t));
+    straw += clamp01((.22f - .13f*t - w) * 7) * (4*t*(1-t)) * seed;
+  }
+  float soil = clamp01((.37f - patch + .4f*(.5f - tuft)) * 4.5f);
+  float k = .42f + .46f * patch + .52f * tuft + .38f * straw;
+  rgb(t, mixf(.26f + .31f*dry, .39f, soil) * k, mixf(.385f + .12f*dry, .29f, soil) * k,
+      mixf(.15f + .11f*dry, .2f, soil) * k);
+  t->h = .31f + .37f * tuft + .19f * straw - .11f * soil;
+  t->rough = .94f - .12f * straw;
+  t->ao = .66f + .32f * tuft + .09f * straw;
 }
 
 /* chain link: a diamond mesh of wire (alpha cut out), galvanised */

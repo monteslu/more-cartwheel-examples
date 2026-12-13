@@ -43,8 +43,12 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 - Rocket: slow shot, big blast and knockback (you can launch yourself; your own blast hurts half as much).
 - Rail: pierces every fighter on the line; two body hits or one head shot.
 
-Arenas (each two heights: rooms and halls below, roofs above, joined by stairs, jump pads and drops; every room has two
-or more ways out):
+## Arenas
+
+- Skyvault opens by default. Two observatories overlook a gorge. Climb the central causeway or take
+  the lower routes through a flooded rock cut and a ribbed tunnel. Side stairs lead to the lookouts.
+  Edit `levels/skyvault.lvl` directly. Run the native `arenafps_navcheck` with `NAVCHECK_ARENA=4`
+  to check the 21 routes between the five posts and two lookouts.
 - Foundry: an open core hall with a raised deck, open courts east and west, side halls north and south, spawn rooms on
   the diagonals and a corridor all round the outside; the roofs over all of it are the upper level.
 - Courtyard: four houses of four rooms each round a plaza, streets between them and round the outside, bridges from roof
@@ -53,7 +57,8 @@ or more ways out):
   rooms whose stairs come up through the terrace floor.
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
-The layouts are data: tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
+
+For the CSG arenas, tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
 tool into levels/*.cwcsg and checks their flow (loops, dead ends, how far spawns are from the power items).
 
 The HUD shows the time left and the frag leader, and enemies carry a rim of their side's colour that you can read at
@@ -82,7 +87,7 @@ is built for Farmlands.
   faster than 3.6 rad/s, with no cut; the soldier keeps fighting until you arrive, then has 2 s of spawn guard, ended
   by its first shot. With no bot left you watch a teammate ("OUT: watching ..."), the shoulders change who.
 - Command posts: Foundry, Courtyard and Terraces have three (a home post a side, which cannot be taken, and one in the
-  middle); Farmlands has five, from its level file. Stand in a post's ring with no enemy in it to take it: a held
+  middle). Skyvault and Farmlands each have five authored posts. Stand in a post's ring with no enemy in it to take it: a held
   post goes neutral first, then it is yours; two soldiers take it half again as fast, three or more twice as fast.
 - Respawning: at a post your side holds, the one nearest the fight by default (the d-pad picks another while you are
   down); never at a capture post with an enemy in its ring or within 20 m. On Farmlands soldiers come back at the

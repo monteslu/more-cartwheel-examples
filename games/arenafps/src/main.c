@@ -266,6 +266,15 @@ static t3_vec3 eye_pos(const fighter *f) { return v3add(f->mv.position, v3(0, EY
 static bool chase_view(t3_vec3 *eye, t3_vec3 *target) {
   const char *v = getenv("ARENA_CHASE");
   if (!v && keyart_chase[0]) v = keyart_chase;
+  /* A repeatable world-space shot for level reviews independent of bot motion. */
+  if (v && !strncmp(v, "at,", 3)) {
+    t3_vec3 a, b;
+    if (sscanf(v+3, "%f,%f,%f,%f,%f,%f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) != 6 ||
+        !(v3len(v3sub(a, b)) > .01f)) return false;
+    *eye = a;
+    *target = b;
+    return true;
+  }
   int i;
   float fw, rt, up, lh;
   if (!v || sscanf(v, "%d,%f,%f,%f,%f", &i, &fw, &rt, &up, &lh) != 5 ||
@@ -2635,9 +2644,9 @@ static void post_make(post *p) {
 static void battle_posts(void) {
   memset(BT.posts, 0, sizeof BT.posts);
   BT.nposts = 0;
-  if (A.id == ARENA_BATTLE) { /* the battle map: its "post <i> <name> x y z radius home" lines (home -1: a capture post) */
+  if (A.id == ARENA_BATTLE || A.id == ARENA_SKYVAULT) { /* authored posts: its "post <i> <name> x y z radius home" lines (home -1: a capture post) */
     size_t len;
-    char *txt = cw_asset_load("levels/battle.lvl", &len);
+    char *txt = cw_asset_load(A.id == ARENA_SKYVAULT ? "levels/skyvault.lvl" : "levels/battle.lvl", &len);
     for (char *ln = txt, *e; ln && ln < txt + len; ln = e + 1) {
       e = memchr(ln, '\n', (size_t)(txt + len - ln));
       if (!e) e = txt + len;
@@ -4734,8 +4743,10 @@ static void make_viewmodels(void) {
 static void overview_cams(void) {
   for (int h = 0; h < MAXH; h++) {
     float a = (float)h * 1.5708f;
-    cw_node3d_set_position(G.cam[h], v3(cw_sin(a) * 20, 12, cw_cos(a) * 20));
-    cw_node3d_look_at(G.cam[h], v3(0, 1, 0), v3(0, 1, 0));
+    bool vault = G.arena_id == ARENA_SKYVAULT;
+    t3_vec3 eye = vault ? v3(-28, 10, 18) : v3(cw_sin(a) * 20, 12, cw_cos(a) * 20);
+    cw_node3d_set_position(G.cam[h], eye);
+    cw_node3d_look_at(G.cam[h], v3(0, vault ? 7 : 1, 0), v3(0, 1, 0));
     cw_node_set(G.vm[h], "visible", cw_val_bool(false));
   }
 }
@@ -4772,7 +4783,7 @@ static void start(int players, void *user) {
  * with that many seats (the views and HUD follow the shell's count). */
 #ifdef ARENA_AUTOPILOT
 static void cmd_keyart(int argc, const char **argv, cw_reply *r) {
-  if (argc < 2) { cw_reply_error(r, "usage: keyart <i,fwd,right,up,lookh> [hud 0|1] | keyart off"); return; }
+  if (argc < 2) { cw_reply_error(r, "usage: keyart <i,fwd,right,up,lookh> [hud 0|1] | keyart at,x,y,z,tx,ty,tz [hud 0|1] | keyart off"); return; }
   if (!strcmp(argv[1], "off")) keyart_chase[0] = 0, keyart_nohud = 0;
   else snprintf(keyart_chase, sizeof keyart_chase, "%s", argv[1]), keyart_nohud = argc > 2 && atoi(argv[2]) == 0;
   cw_reply_printf(r, "{\"chase\":\"%s\",\"hud\":%d}", keyart_chase, !keyart_nohud);
@@ -4898,7 +4909,7 @@ static void init(void *user) {
   G.grenade = cw_action_find("grenade"), G.melee = cw_action_find("melee");
   G.call = cw_action_find("call"); /* Battle: send squads to the post the marker names */
   G.font = cw_ui_font_sans();
-  G.arena_id = 0;
+  G.arena_id = AUTO ? 0 : ARENA_SKYVAULT;
   G.mode = MODE_DM;
   G.bots_setting = -1; /* AUTO */
   G.bot_level = 1;
@@ -5100,7 +5111,7 @@ static void init_rest(void) {
 #ifdef ARENA_AUTOPILOT
   cw_debug_command("pointblank", "pointblank <metres> [pitch] | pointblank 0: seat 0 fires rockets at the nearest wall from <metres> (the flash sweep close blast)", cmd_pointblank);
   cw_debug_i32("pb.shots", &PB.shots);
-  cw_debug_command("keyart", "keyart <i,fwd,right,up,lookh> [hud 0|1] | keyart off: key art (view 1 from a spot in fighter i's frame, the HUD off)", cmd_keyart);
+  cw_debug_command("keyart", "keyart <i,fwd,right,up,lookh> [hud 0|1] | keyart at,x,y,z,tx,ty,tz [hud 0|1] | keyart off: key art (view 1 from a spot in fighter i's frame, the HUD off)", cmd_keyart);
   { /* each view's camera as drawn (yaw, pitch, eye x and z), one scalar a field so a ranged read gets every frame */
     static const char *const NY[] = { "view.yaw0", "view.yaw1", "view.yaw2", "view.yaw3" }, *const NP[] = { "view.pitch0", "view.pitch1", "view.pitch2", "view.pitch3" };
     static const char *const NX[] = { "view.x0", "view.x1", "view.x2", "view.x3" }, *const NZ[] = { "view.z0", "view.z1", "view.z2", "view.z3" };

@@ -18,6 +18,7 @@ const arena_info ARENA_INFO[ARENAS] = {
   { "COURTYARD", "four houses, streets, a plaza, bridges from roof to roof" },
   { "TERRACES", "a flooded pit, ledges, tunnels and the terrace above" },
   { "FARMLANDS", "open country: five command posts, ruined farms and lanes over low hills" },
+  { "SKYVAULT", "twin observatories over a gorge, a high bridge and two hidden crossings" },
 };
 
 typedef struct palette {
@@ -36,6 +37,8 @@ static palette PAL[ARENAS] = {
     { 0.12f, 0.15f, 0.3f, 1 }, { 0.4f, 0.3f, 0.35f, 1 }, 2.6f, 0.45f, { -0.55f, 0.9f, 0 }, { 1, 0.6f, 0.4f, 1 } },
   { { 0.32f, 0.33f, 0.24f, 1 }, { 0.55f, 0.52f, 0.47f, 1 }, { 0.95f, 0.75f, 0.2f, 1 }, { 0.4f, 0.42f, 0.38f, 1 },
     { 0.3f, 0.46f, 0.75f, 1 }, { 0.68f, 0.72f, 0.78f, 1 }, 4.5f, 0.55f, { -0.8f, 0.4f, 0 }, { 1, 0.95f, 0.86f, 1 } },
+  { { .36f, .34f, .35f, 1 }, { .62f, .5f, .38f, 1 }, { .12f, .77f, .95f, 1 }, { .3f, .44f, .48f, 1 },
+    { .32f, .55f, .92f, 1 }, { .75f, .78f, .85f, 1 }, 4, .55f, { -1, -.5f, 0 }, { 1, .95f, .85f, 1 } },
 };
 
 static cw_node mesh_box(t3_vec3 center, t3_vec3 size, cw_color c, t3_quat q, float rough, bool shadow) {
@@ -67,8 +70,8 @@ static float tune(const char *name, float def);
 #define LAMP_REACH_VL (tune("reach_vl", 0.55f))
 #define LAMP_REACH_LOW (tune("reach_low", 0.55f))
 /* the glow behind each arena's windows (linear) and the colour of its practical lamps (sRGB) */
-static const float WINDOW_GLOW[ARENAS][3] = { { .55f, 1.15f, 1.62f }, { 1.6f, 1.0f, 0.45f }, { 1.8f, 1.2f, 0.65f }, { 1.6f, 1.0f, 0.45f } };
-static const float LAMP_RGB[ARENAS][3] = { { 1.0f, 0.66f, 0.34f }, { 1.0f, 0.7f, 0.35f }, { 1.0f, 0.75f, 0.45f }, { 1.0f, 0.7f, 0.35f } };
+static const float WINDOW_GLOW[ARENAS][3] = { { .55f, 1.15f, 1.62f }, { 1.6f, 1.0f, 0.45f }, { 1.8f, 1.2f, 0.65f }, { 1.6f, 1.0f, 0.45f }, { .24f, .8f, 1 } };
+static const float LAMP_RGB[ARENAS][3] = { { 1.0f, 0.66f, 0.34f }, { 1.0f, 0.7f, 0.35f }, { 1.0f, 0.75f, 0.45f }, { 1.0f, 0.7f, 0.35f }, { .24f, .8f, 1 } };
 static mesh_build MB[K_KINDS];
 static float TINT[K_KINDS][3];
 
@@ -138,6 +141,22 @@ static const kmat KMAT[ARENAS][K_KINDS] = {
     [K_WINDOW] = { TEX_WINDOWS, 2, 1, 0, 0.5f, { 0.12f, 0.12f, 0.13f } },
     [K_GIRDER] = { TEX_WOOD, 4, 1, 0, 1, { 0.6f, 0.45f, 0.35f } },
     [K_PILLAR] = { TEX_BLOCKS, 4, 1, 0, 1, { 0.8f, 0.78f, 0.74f } },
+    [K_PAINT] = { TEX_PAINT, 1, 1, 0, 1, { 1, 1, 1 } },
+    [K_LAMP] = { TEX_GLASS, 1, 1, 0, 0.3f, { 1, 1, 1 } },
+  },
+  { /* SKYVAULT: limestone, brass, basalt and the spring bed */
+    [K_FLOOR] = { TEX_TILES_SAND, 4.35f, 1, 0, .74f, { 1, 1, 1 } },
+    [K_WALL] = { TEX_BLOCKS, 3.2f, 1, 0, .78f, { 1, 1, 1 } },
+    [K_ACCENT] = { TEX_TILES_SLATE, 4, 1, 0, 1, { 0.9f, 0.85f, 0.8f } },
+    [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.8f, 1, { 0.55f, 0.52f, 0.5f } },
+    [K_CRATE] = { TEX_WOOD, 4, 1, 0, 1, { 1, 0.9f, 0.75f } },
+    [K_LEAF] = { TEX_DIRT, 5, 1, 0, 1, { 1, .86f, .65f } },
+    [K_CLAD] = { TEX_GRAVEL, 5, 1, 0, 1, { .45f, .42f, .4f } },
+    [K_TRIM] = { TEX_STEEL, 2, .7f, .6f, 1, { 0.75f, 0.55f, 0.4f } },
+    [K_GRATE] = { TEX_GRATE, 1, 1, 0.7f, 1, { 1, 1, 1 } },
+    [K_WINDOW] = { TEX_WINDOWS, 2, 1, 0, 0.5f, { 0.12f, 0.12f, 0.13f } },
+    [K_GIRDER] = { TEX_WOOD, 4, 1, 0, 1, { 0.6f, 0.45f, 0.35f } },
+    [K_PILLAR] = { TEX_BLOCKS, 4, 1, 0, 1, { 0.95f, 0.95f, 0.95f } },
     [K_PAINT] = { TEX_PAINT, 1, 1, 0, 1, { 1, 1, 1 } },
     [K_LAMP] = { TEX_GLASS, 1, 1, 0, 0.3f, { 1, 1, 1 } },
   },
@@ -565,6 +584,12 @@ static void field_normals(void) {
       b->nor[3*i] = n.x;
       b->nor[3*i+1] = n.y;
       b->nor[3*i+2] = n.z;
+      /* Vary texture phase continuously across the field so the same clump
+       * does not repeat in a line across a hillside. */
+      if (kind == K_LEAF) {
+        b->uv[2*i] += .41f*sinf(.19f*z + .11f*x) + .12f*sinf(.37f*x);
+        b->uv[2*i+1] += .38f*sinf(.22f*x - .13f*z) + .13f*sinf(.35f*z);
+      }
       /* Worn, sandy verge. Fade the vegetation towards ochre and
        * carry a strip of cooler, darker soil into the track. */
       int layers = field_surface[field_cell(x,z)];
@@ -805,7 +830,7 @@ static void bridge_rails(float x0, float z0, float x1, float z1, float y) {
 }
 
 static bool load_layout(int id) {
-  static const char *FILE[ARENAS] = { "foundry", "courtyard", "terraces", "battle" };
+  static const char *FILE[ARENAS] = { "foundry", "courtyard", "terraces", "battle", "skyvault" };
   char path[64];
   snprintf(path, sizeof path, "levels/%s.lvl", FILE[id]);
   size_t len = 0;
@@ -1331,6 +1356,8 @@ static struct {
   double sep_ms;
 } AB;
 
+#include "skyvault.inc"
+
 static void ab_head(int id, cw_node world_root) {
   CW_PROFILE_SCOPE("arena.head");
   nstand = 0;
@@ -1359,6 +1386,7 @@ static void ab_head(int id, cw_node world_root) {
   switch (id) {
     case 0: dress_foundry(p); break;
     case 1: dress_courtyard(p); break;
+    case ARENA_SKYVAULT: dress_skyvault(); break;
     case 2: dress_terraces(p); break;
     case ARENA_BATTLE:
       if (bg_have) {
@@ -1368,7 +1396,7 @@ static void ab_head(int id, cw_node world_root) {
       }
       break;
   }
-  if (tune("skyline", 1) > 0.5f && id < ARENA_BATTLE) { if (id == 0) skyline_foundry(); else skyline(id); } /* ARENA_T_skyline=0 (autopilot): the void, for before and after */
+  if (tune("skyline", 1) > 0.5f && id != ARENA_BATTLE) { if (id == 0) skyline_foundry(); else skyline(id); } /* ARENA_T_skyline=0 (autopilot): the void, for before and after */
   AB.sep_on = tune("separate", 1) > 0.5f;
 }
 
@@ -1475,7 +1503,7 @@ static void ab_extras(void) {
   /* clouds: a sky plane high over the arena, added over the procedural sky and faded out well before the far plane */
   if (tune("clouds", 1) > 0.01f) {
     static const float CL[ARENAS][5] = { /* coverage, tint r g b (linear), height */
-      { 0.49f, 1.9f, 1.7f, 1.45f, 54 }, { 0.51f, 1.63f, 1.67f, 1.75f, 54 }, { 0.55f, 1.5f, 0.7f, 0.55f, 60 }, { 0.56f, 1.68f, 1.77f, 1.92f, 42 } };
+      { 0.49f, 1.9f, 1.7f, 1.45f, 54 }, { 0.51f, 1.63f, 1.67f, 1.75f, 54 }, { 0.55f, 1.5f, 0.7f, 0.55f, 60 }, { 0.56f, 1.68f, 1.77f, 1.92f, 42 }, { .47f, 1.91f, 1.68f, 1.55f, 48 } };
     const float *cl = CL[id];
     mesh_build g = { 0 };
     const int cells = 24;
@@ -1748,6 +1776,7 @@ static const mood MOODS[ARENAS] = {
   { 17.5f, 10, 250, 3.6f, 1.0f, 1.2f, 1.1f, 0.34f, 0.0055f, 0.1f, 0.6f, { 0.2f, 0.16f, 0.24f, 1 }, 0.04f, 0.29f, 1.6f, 1, "luts/terraces.cube", 0.15f, 1 },
   /* FARMLANDS: late morning over open country, a light haze that pales the far hills */
   { 8.4f, 18, 60, 4.3f, 1.12f, 0.7f, 1.0f, 0.32f, 0.0031f, 0.05f, 0.4f, { 0.55f, 0.6f, 0.66f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
+  { 16.4f, 18, 24, 4.3f, 1.12f, .7f, 1, .34f, .004f, .05f, .4f, { .55f, .6f, .66f, 1 }, -.15f, .25f, 1.8f, 0, "luts/courtyard.cube", .3f, 0 },
 };
 
 void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_node post) {
@@ -1758,8 +1787,8 @@ void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_n
   cw_node_set(env, "ground_color", cw_val_color(p->floor.r * 0.5f, p->floor.g * 0.5f, p->floor.b * 0.5f, 1));
   cw_node_set(env, "ambient_energy", cw_val_float(tune("ambient", m->ambient)));
   /* Blue skylight keeps the shaded stone and steel distinct from the warm pools of light. */
-  cw_node_set(env, "ambient_color", id == 0 ? cw_val_color(.46f,.73f,1,1) : id == 1 ? cw_val_color(.54f,.76f,1,1) : cw_val_color(1,1,1,1));
-  cw_node_set(env, "hemi_energy", cw_val_float(id == 0 ? .72f : id == 1 ? .47f : 0));
+  cw_node_set(env, "ambient_color", id == 0 ? cw_val_color(.46f,.73f,1,1) : (id == 1 || id == ARENA_SKYVAULT) ? cw_val_color(.54f,.76f,1,1) : cw_val_color(1,1,1,1));
+  cw_node_set(env, "hemi_energy", cw_val_float(id == 0 ? .72f : id == 1 ? .47f : id == ARENA_SKYVAULT ? .36f : 0));
   cw_node_set(sky, "time_of_day", cw_val_float(tune("tod", m->tod)));
   cw_node_set(sky, "declination", cw_val_float(m->decl));
   cw_node_set(sky, "north", cw_val_float(m->north));
@@ -1975,7 +2004,7 @@ static float sk_hill(float x, float z) {
      * so the light picks out layered, diagonal ribs of rock. */
     float u = a + (r-144)*.0016f;
     float teeth = fabsf(sinf(17*u+.4f))*.19f + fabsf(sinf(27*u+1.6f))*.14f
-                + fabsf(sinf(59*u+1.1f))*.12f + fabsf(sinf(83*u-.9f))*.063f;
+                + fabsf(sinf(59*u+1.1f))*.12f + fabsf(sinf(83*u-.9f))*.03f;
     h += (r-140)*(1.02f + .34f*sinf(4*a+1.3f) + .28f*sinf(7*a) + .24f*sinf(11*a+2) - teeth);
   }
   h += ease * (2.2f * sinf(x * 0.071f + 0.4f) * sinf(z * 0.063f + 1.1f) + 1.1f * sinf(x * 0.17f + z * 0.13f));
@@ -1988,7 +2017,7 @@ static float sk_city(float x, float z) { (void)x, (void)z; return -0.3f; }
 static void sk_ground(float (*hf)(float, float), bool town) {
   const int NA = town ? 384 : 128, NR = 34;
   float rad[NR + 1];
-  for (int j = 0; j <= NR; j++) { float t = (float)j / NR; rad[j] = 33 + 142 * t * (0.55f + 0.45f * t); }
+  for (int j = 0; j <= NR; j++) { float t = (float)j / NR; rad[j] = SK.id == ARENA_SKYVAULT ? 1 + 174*t : 33 + 142 * t * (0.55f + 0.45f * t); }
   int base = SK.b.nv;
   for (int j = 0; j <= NR; j++)
     for (int i = 0; i <= NA; i++) {
@@ -2000,7 +2029,7 @@ static void sk_ground(float (*hf)(float, float), bool town) {
         float m = 0.5f + 0.5f * sinf(x * 0.05f + 0.3f) * sinf(z * 0.043f + 1.7f), q = 0.5f + 0.5f * sinf(x * 0.11f - z * 0.09f + 0.8f);
         float g[3], dry[3], field[3];
         sk_srgb(0.27f, 0.32f, 0.15f, g), sk_srgb(0.48f, 0.43f, 0.27f, dry), sk_srgb(0.40f, 0.30f, 0.19f, field);
-        float stone = CW_CLAMP((r-137)/23, 0, 1);
+        float stone = SK.id == ARENA_SKYVAULT ? .94f : CW_CLAMP((r-137)/23, 0, 1);
         float ridge = .54f+.36f*q+.1f*sinf(.64f*p.y+.13f*x-.23f*z);
         float snow = CW_CLAMP((p.y-57+5*m)/12,0,1)*CW_CLAMP((n.y-.39f)*2.4f,0,1);
         for (int k = 0; k < 3; k++) {
@@ -2095,6 +2124,7 @@ static void sk_cyl_v(float x, float y0, float z, float r0, float r1, float h, in
   }
 }
 static void sk_tree(uint32_t *rs, float x, float z, bool cypress) {
+  if (x*x + z*z > 140*140) return;
   float g[3], trunk[3];
   float y = sk_hill(x, z) - 0.4f;
   sk_srgb(0.30f, 0.24f, 0.18f, trunk);
@@ -2352,6 +2382,22 @@ bool arena_outside_ground(float x, float z, float clear, float *y) {
   return false;
 }
 
+static float sk_gorge(float x, float z) {
+  float r = sqrtf(x * x + z * z);
+  float a = atan2f(x, z);
+  /* Three overlapping ridgelines. Phase and slope vary independently so
+   * the far range peeks through the saddles of the nearest one. */
+  float h = -38;
+  for (int i = 0; i < 3; i++) {
+    float u = a + 1.31f*i + .0014f*r;
+    float crest = 85 + 42*i + 8*sinf(5*u) + 4*sinf(13*u);
+    float tooth = fabsf(sinf(9*u)) + .38f*fabsf(sinf(21*u)) + .22f*fabsf(sinf(49*u));
+    float y = 17 + 24*i + (7+5*i)*sinf(4*u) - (10+6*i)*tooth;
+    h = fmaxf(h, y - fabsf(r-crest)*1.25f);
+  }
+  return h + 1.6f*sinf(.32f*x)*sinf(.27f*z);
+}
+
 static void skyline(int id) {
   const mood *m = &MOODS[id];
   /* the sun, as the sky places it (sky.c sun_direction, latitude 35) */
@@ -2364,11 +2410,12 @@ static void skyline(int id) {
   memset(&SK, 0, sizeof SK);
   SK.id = id;
   SK.sun_az = atan2f(sun.x, sun.z);
-  if (id == 1) SK.k = tune("hzk", 1 / 194.0f), SK.hscale = 168, SK.fmax = tune("hzmax", 0.85f); /* morning: the far ridges pale toward the sky */
+  if (id == 1 || id == ARENA_SKYVAULT) SK.k = tune("hzk", 1 / 194.0f), SK.hscale = 168, SK.fmax = tune("hzmax", 0.85f); /* morning: the far ridges pale toward the sky */
   else SK.k = tune("hzk", 1 / 200.0f), SK.hscale = 110, SK.fmax = tune("hzmax", 0.6f); /* dusk: the towers toward the sunset stay dark against it */
-  sk_ground(id == 1 ? sk_hill : sk_city, id == 1);
+  if (id == ARENA_SKYVAULT) sk_ground(sk_gorge, true);
+  else sk_ground(id == 1 ? sk_hill : sk_city, id == 1);
   if (id == 1) sk_town();
-  else sk_city_build();
+  else if (id != ARENA_SKYVAULT) sk_city_build();
 
   /* the table: the sky's horizon radiance by bearing from the sun times the haze; the glows hazed the same way */
   static float L[SK_ROWS][SK_W][3];
