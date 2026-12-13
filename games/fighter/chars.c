@@ -658,6 +658,44 @@ static void tempo_special(pose *out, const pose *base, int nr, int move, const f
   }
 }
 
+/* Keep the heels on the floor as the hips move under the chest. Angles
+ * here are in the sagittal plane, before rotating into the pelvis frame. */
+static void recover(pose *p, const pose *guard, const spec *s, int nr, int state, float tick) {
+  bool rising = state == S_GETUP;
+  float t = rising ? tick : 0;
+  float recoil = rising ? 0 : sm(0, 4, tick) * (1 - sm(4, 13, tick));
+  float curl = sm(0, 8, t), load = sm(4, 13, t), drive = sm(9, 20, t);
+  float sit = curl * (1 - drive);
+  float h = .146f + .053f*(s->bulk-1) + .045f*recoil;
+  float height = h + (.39f-h)*load + .47f*drive;
+  float shift = -.54f + .12f*curl + .35f*load + .07f*drive;
+  *p = (pose){0};
+  p->off[1] = height - .95f;
+  p->off[2] = shift * s->scale;
+  p->tilt = -1.57f + .48f*curl + 1.09f*load;
+  p->r[SPINE][0] = .59f*sit;
+  p->r[CHEST][0] = .35f*sit + .08f*recoil;
+  p->r[HEAD][0] = .065f + .36f*sm(0, 5, t)*(1-load) + .12f*recoil - .18f*load;
+  p->r[HEAD][1] = (nr ? .24f : -.24f)*(1-curl);
+  for (int lead = 0; lead < 2; lead++) {
+    /* The rear heel draws in first. The front foot stays ahead of the
+     * hips for leverage, then takes the fighter's weight in the squat. */
+    float tuck = lead ? sm(2, 10, t) : sm(0, 11, t);
+    float z = lead ? .311f - .125f*tuck : .153f - .303f*tuck;
+    float reach = z - shift;
+    float drop = height - .02f*cw_cos(p->tilt) - .083f - (lead ? .16f : .065f)*recoil;
+    float half = cw_acos(cw_clampf(sqrtf(reach*reach + drop*drop) / .86f, 0, 1));
+    float pitch = cw_atan2(reach, drop);
+    leg(p, lead, nr, pitch + half + p->tilt, lead ? .095f : .18f, 2*half);
+    p->r[lead == nr ? FOO_R : FOO_L][0] = pitch - half - (lead ? 1.26f : .79f)*(1-tuck);
+  }
+  /* The near arm reaches past the knees while the far arm braces. */
+  arm(p, 1, nr, -.04f + .14f*recoil + 1.54f*curl, .64f - .31f*load, .17f + .43f*curl, 0);
+  arm(p, 0, nr, -.12f - .43f*curl + .45f*load, .88f - .38f*load, .26f + .83f*curl, 0);
+  hands(p, .11f + .34f*load);
+  if (rising) blend(p, p, guard, sm(13, 20, t));
+}
+
 static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   const ft_fighter *f = &g->f[who];
   const spec *s = m->sp;
@@ -783,22 +821,19 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     arm(out, 1, nr, 0.6f, 0.9f, 0.4f, 0); arm(out, 0, nr, 0.3f, 1.0f, 0.4f, 0);
     leg(out, 1, nr, 0.5f, 0.2f, 0.7f); leg(out, 0, nr, 0.0f, 0.3f, 0.4f);
     hands(out, 0.15f);
+    if (f->state == S_AIRHIT && f->vy < 0) {
+      /* Roll onto the back on descent. A relaunch can interrupt this at
+       * any height, so follow the current arc rather than an animation timer. */
+      float drop = sm(0, 38, -(float)f->vy) * (1 - sm(0, 820, (float)f->y));
+      pose floor_pose;
+      recover(&floor_pose, &base, s, nr, S_KD, 0);
+      blend(out, out, &floor_pose, drop);
+    }
     break;
   }
-  case S_KD: case S_KO: {
-    out->tilt = -1.57f; out->off[1] = -0.62f + 0.62f * 0.0f; out->off[2] = -0.55f;
-    arm(out, 1, nr, 0.4f, 0.4f, 0.3f, 0); arm(out, 0, nr, 0.2f, 0.6f, 0.3f, 0);
-    leg(out, 1, nr, 0.1f, 0.2f, 0.2f); leg(out, 0, nr, 0.0f, 0.3f, 0.1f);
-    out->r[HEAD][0] = 0.3f;
-    hands(out, 0.1f);
+  case S_KD: case S_KO: case S_GETUP:
+    recover(out, &base, s, nr, f->state, (float)f->t);
     break;
-  }
-  case S_GETUP: {
-    float k = cw_clampf((float)f->t / 20.0f, 0, 1);
-    pose down; memset(&down, 0, sizeof down); down.tilt = -1.57f; down.off[1] = -0.62f; down.off[2] = -0.55f; hands(&down, 0.1f);
-    blend(out, &down, &base, sm(0.0f, 1.0f, k));
-    break;
-  }
   case S_WIN: {
     float k = (float)cw_sin((float)f->t * 0.15f);
     leg(out, 1, nr, 0.1f, 0.14f, 0.1f); leg(out, 0, nr, 0.0f, 0.14f, 0.1f);
@@ -977,8 +1012,9 @@ static void plant_feet(fighter_model *m, float elevation, bool dance) {
   float upright = 1 - sm(0.03f, 0.36f, fabsf(m->tilt));
   float air = sm(0, 1.65f, elevation);
   float sc = m->sp->scale;
-  contact_place(m->contact[2], (t3_vec3){ hips->position.x, 0.003f - elevation, hips->position.z * upright },
-                (0.53f + air * 0.22f) * sc, (1.05f + air * 0.22f) * sc, 0.036f - 0.03f * air);
+  float grounded = sm(1.0f, 1.5f, -m->tilt) * (1 - sm(.20f, .43f, hips->position.y + elevation));
+  contact_place(m->contact[2], (t3_vec3){ hips->position.x, 0.003f - elevation, hips->position.z * (upright + grounded) },
+                (0.53f + air * 0.22f) * sc, (1.05f + air * 0.22f + .59f*grounded) * sc, 0.036f - 0.03f * air + .15f*grounded);
   for (int i = 0; i < 2; i++) {
     t3_object *thigh = m->bones[i ? THI_R : THI_L], *shin = m->bones[i ? SHI_R : SHI_L], *foot = m->bones[i ? FOO_R : FOO_L];
     t3_vec3 hip = t3_vec3_add(hips->position, t3_vec3_apply_quat(thigh->position, hips->quaternion));
@@ -1067,7 +1103,8 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   float k = m->inited ? 1.0f - cw_exp(-dt * 28.0f) : 1.0f;
   if (f->state == S_ATTACK) k = 1.0f - cw_exp(-dt * 60.0f);
   bool dance = m->def == TEMPO && f->state == S_ATTACK && f->mv >= M_SP1;
-  if (dance) k = 1; /* These poses already blend into and out of their floor contacts. */
+  if (f->state == S_AIRHIT && f->vy < 0) k = 1 - cw_exp(-dt * 63);
+  if (dance || f->state == S_GETUP || f->state == S_KD) k = 1; /* These poses already blend into and out of their floor contacts. */
   if (f->state == S_ATTACK && f->t > g->roster->d[f->def].mv[f->mv].su) k = 1.0f; /* active frames: the limb is where the hitbox is, no easing lag */
   for (int j = 0; j < JN; j++) for (int c = 0; c < 3; c++) m->cur[j][c] += (p.r[j][c] - m->cur[j][c]) * k;
   for (int c = 0; c < 3; c++) m->root_off[c] += (p.off[c] - m->root_off[c]) * k;
