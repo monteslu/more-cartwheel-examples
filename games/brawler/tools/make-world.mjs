@@ -44,6 +44,9 @@ const DEFS = {
   ochre: { set: null, tint: [.46,.115,.017], rough: .95 },
   packing: { set: null, tint: [.28,.151,.064], rough: .95 },
   slate: { set: null, tint: [.024,.034,.052], rough: .95 },
+  iron: { set: null, tint: [.145,.157,.16], rough: .59, metal: .55 },
+  brass: { set: null, tint: [.88,.43,.041], rough: .64, metal: .35 },
+  tube: { set: null, tint: [.27,.25,.18], emissive: [1.35,1.08,.64] },
   oxide: { set: null, tint: [.38,.087,.022], rough: .62 },
   rice_paper: { set: null, tint: [.21,.075,.03], emissive: [.95,.33,.065] },
   glow_orange: { set: null, emissive: [3.5, 1.2, 0.3] },
@@ -161,9 +164,16 @@ function street(m, th, stage) {
   for (let x = 2; x < X1; x += 11) lampPost(m, x, th.bulb);
 }
 
+function freeBay(b, salt) {
+  for (let i=0; i<b.n; i++) {
+    const j = (Math.floor(hf(b.bi,salt)*b.n)+i)%b.n;
+    if (j!==b.door && !(b.shop>=0 && (j===b.shop || j===b.shop+1))) return j;
+  }
+  return -1;
+}
+
 function stageDressing(m, th, stage, B) {
   const { cx, w, h, zf, bi, x0, y0, n } = B;
-  const freeBay = (salt) => { for (let t = 0; t < n; t++) { const j = (Math.floor(hf(bi, salt) * n) + t) % n; if (j !== B.door && !(B.shop >= 0 && (j === B.shop || j === B.shop + 1))) return j; } return -1; };
   if (stage === 0) {
     // fire escape landings and ladders on some buildings: centred on a window column, landings on the floor lines
     if (hf(bi, 21) > 0.5 && B.floors >= 4) {
@@ -211,7 +221,7 @@ function stageDressing(m, th, stage, B) {
       }
     }
     // an arcade cabinet against a bay with no door or shopfront
-    const cb = freeBay(44);
+    const cb = freeBay(B,44);
     if (hf(bi, 43) > 0.55 && cb >= 0) {
       const ax = x0 + (cb + 0.5) * BAY;
       m.box('steel_dark', [ax, 0.17 + 0.9, -4.6], [0.8, 1.8, 0.7], { uv: 1 });
@@ -224,7 +234,7 @@ function stageDressing(m, th, stage, B) {
     m.cyl('steel', [cx, y0 - 0.3, zf + 0.35], 0.12, w + 0.2, { axis: 'x', n: 12, uv: 1.2 });
     m.cyl('steel_dark', [cx, y0 + BAY, zf + 0.35], 0.08, w + 0.2, { axis: 'x', n: 10, uv: 1 });
     if (hf(bi, 51) > 0.5) {
-      const vb = freeBay(52), vx = vb >= 0 ? x0 + (vb + 0.5) * BAY : cx;
+      const vb = freeBay(B,52), vx = vb >= 0 ? x0 + (vb + 0.5) * BAY : cx;
       m.box('steel', [vx, 0.17 + 0.5, -4.7], [1.0, 1.0, 0.9], { uv: 1.2 });
       m.box('steel_dark', [vx, 0.17 + 1.05, -4.7], [1.1, 0.1, 1.0], { uv: 1 });
       m.cyl('glow_orange', [vx, 0.17 + 0.9, -4.2], 0.2, 0.02, { axis: 'z', n: 12, uv: 1, r1: 0.2 });
@@ -624,6 +634,85 @@ writeProp('quay', m => {
       }
     }
   }
+});
+
+// Factory Roof. Extend the deck through the service passages and hang
+// pipe bridges between the buildings. Keep the fighting lane clear.
+writeProp('gantries', m => {
+  const box = (mat,x,y,z,w,h,d) => m.box(mat,[x,y,z],[w,h,d]);
+  const bar = (mat,x,y,z,w,h) => {
+    m.quad(mat,[x-w/2,y-h/2,z],[x+w/2,y-h/2,z],[x+w/2,y+h/2,z],[x-w/2,y+h/2,z],
+      [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+  };
+  box('slate',(X0+X1)/2,.065,-11.16,X1-X0,.2,10.04);
+  box('slate',(X0+X1)/2,4,-23,X1-X0,8,.2);
+  let end;
+  for (const b of layout(3,THEMES[3])) {
+    const {cx,w,bi,zf,x0} = b, left=cx-w/2, gap=left-end;
+    if (gap>.85) {
+      const mid=left-gap/2, h=3.17+.77*hf(bi,45);
+      // Grate over the service trench, with a striped toe board at its far edge.
+      for (let i=0;i<8;i++)
+        box('iron',mid,.177,-6.19-i*.116,gap-.08,.018,.061);
+      box('slate',mid,.29,-7.01,gap,.24,.086);
+      for (let x=end+.06;x<left-.28;x+=.46)
+        m.quad('brass',[x,.21,-6.957],[x+.16,.21,-6.957],[x+.28,.37,-6.957],[x+.12,.37,-6.957],
+          [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+      // A second row of risers is visible through the railings.
+      for (let i=0;i<Math.ceil(gap/1.65);i++) {
+        const x=end+.48+i*1.65, z=-10.4-hf(i,bi)*1.8;
+        m.cyl(i%2 ? 'slate' : 'oxide',[x,2.85,z],.37,5.6,{n:10,caps:false});
+        for(const y of [.51,2.44,4.85]) m.cyl('slate',[x,y,z],.415,.105,{n:10});
+      }
+      box('slate',mid,h,-7.83,gap+.28,.29,1.49);
+      for (const y of [h+.42,h+.84])
+        m.cyl(y>h+.5?'oxide':'slate',[mid,y,-7.89],.185,gap+.3,{axis:'x',n:8,caps:false});
+      for(const y of [.69,1.24,h+1.02]) box('brass',mid,y,-7.03,gap+.18,.049,.06);
+      const posts=Math.ceil(gap/1.17);
+      for(let i=0;i<=posts;i++) {
+        const x=end+i*gap/posts;
+        box('slate',x,.71,-7.08,.076,1.14,.1);
+        box('slate',x,h+.58,-7.16,.066,.99,.082);
+      }
+      box('slate',mid,h-.21,-7.47,.83,.14,.4);
+      bar('tube',mid,h-.22,-7.258,.67,.056);
+    }
+    end=cx+w/2;
+    if (cx<-16 || cx>92) continue;
+    // Flanges and stand-off brackets around the two wall mains.
+    for(const side of [-1,1]) {
+      const x=cx+side*(w/2-.45);
+      for (const [y,r] of [[.65,.16],[2.75,.113]]) {
+        m.cyl('oxide',[x,y,zf+.35],r,.105,{axis:'x',n:10});
+        box('slate',x,y,zf+.19,.09,.15,.39);
+      }
+    }
+    // Frame the existing maintenance hatches in a hood with a strip light.
+    if(b.door>=0) {
+      const x=x0+(b.door+.5)*BAY;
+      // The return pipe runs below the threshold. Bring three treads
+      // down to the service deck without reaching the playable lane.
+      for (let i=0;i<3;i++) {
+        const z=zf+(i===0 ? .41 : .62+i*.4), y=.82-i*.216;
+        box('slate',x,(y+.16)/2,z,1.44-i*.013,y-.16,i===0 ? .82 : .425);
+        box('iron',x,y,z,1.50,.042,i===0 ? .86 : .46);
+        bar('brass',x,y-.026,z+(i===0 ? .439 : .239),1.41,.033);
+      }
+      for(const side of [-1,1]) box('slate',x+.674*side,1.31,zf+.29,.087,2.34,.37);
+      box('oxide',x,2.49,zf+.56,1.72,.115,1.02);
+      bar('tube',x,2.427,zf+1.016,1.46,.047);
+      for(let i=0;i<6;i++) bar('slate',x,1.64+i*.081,zf+.197,.86,.047);
+    }
+    // Match the round amber pilot lamps on the existing switch boxes.
+    if (hf(bi,51)>.5) {
+      const bay=freeBay(b,52), x=bay<0 ? cx : x0+(bay+.5)*BAY;
+      m.cyl('slate',[x,1.07,-4.235],.23,.066,{axis:'z',n:16});
+      for(let i=-2;i<=2;i++) bar('slate',x,1.07+i*.072,-4.178,.4*Math.sqrt(1-(i*.36)**2),.031);
+      bar('slate',x,.55,-4.238,.83,.4);
+      for(let i=0;i<5;i++) bar('oxide',x,.408+i*.069,-4.223,.73,.026);
+    }
+  }
+  for (const g of m.groups.values()) g.uv.length=0;
 });
 
 function crate(m) {
