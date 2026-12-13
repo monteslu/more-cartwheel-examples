@@ -52,7 +52,12 @@ for (let i = 0; i < SKIRT_CHAINS; i++) for (let j = 0; j <= SKIRT_BONES; j++) {
 Object.assign(PARENT, SKIRT_PARENT);
 const BI = Object.fromEntries([...BONE_NAMES, ...SKIRT_NAMES].map((n, i) => [n, i]));
 const SKIRT_AT = new Map(); // fighter name -> world position of each skirt bone (build() measures the coat)
-const bonesOf = (sp) => (SKIRT_AT.has(sp.name) ? [...BONE_NAMES, ...SKIRT_NAMES] : BONE_NAMES);
+// Only Grit exposes the full shoulder. His extra joints share the
+// upper arm pivots without changing the roster's common bone indices.
+const CAPS = ['UpperArmCapL','UpperArmCapR'];
+for (const name of CAPS) PARENT[name] = 'Chest';
+const bonesOf = sp => sp.name === 'grit' ? [...BONE_NAMES,...CAPS] :
+  SKIRT_AT.has(sp.name) ? [...BONE_NAMES,...SKIRT_NAMES] : BONE_NAMES;
 
 // joint heights (metres, before the fighter's height scale): the table the hitboxes were drawn against
 const RY = { Hips: 0.95, Spine: 1.05, Chest: 1.28, Neck: 1.50, Head: 1.57, Sh: 1.43, El: 1.13, Wr: 0.86, Hip: 0.93, Kn: 0.50, An: 0.07 };
@@ -79,6 +84,8 @@ function skeleton(sp) {
     world['Thumb' + sd] = add(w, thumbOffset(sx,hand,sp.lod));
     world['Thumb2' + sd] = add(world['Thumb' + sd], [-sx * 0.012 * hand, -0.03 * hand, 0.022 * hand]);
   }
+  if (sp.name === 'grit') for (const side of ['L','R'])
+    world['UpperArmCap'+side] = world['UpperArm'+side];
   faceBones(world, sp);
   const T = {};
   if (SKIRT_AT.has(sp.name)) Object.assign(world, SKIRT_AT.get(sp.name));
@@ -405,17 +412,20 @@ function build(sp) {
           const t = i / 14;
           const end = sd > 0 ? 0 : Math.sign(side) * PI;
           const arc = last.arc.map(a => lerp(a, end, t * t));
+          // A radial offset adds too much height where the shoulder
+          // flattens. Ease into a thin vertical clearance at the crest.
+          const clearance = lerp(offset,.0025,ss(0,.91,t));
           const surface = (a, u) => {
             const x = section(last, lerp(...last.arc, u));
             let lo = height, hi = yN + .035;
             for (let j = 0; j < 12; j++) {
               const y = (lo + hi) / 2;
-              if (section(fit(y,offset), a) > x) lo = y;
+              if (section(fit(y,clearance), a) > x) lo = y;
               else hi = y;
             }
-            const r = fit(lo,offset);
+            const r = fit(lo,clearance);
             const z = r.c[2] + Math.sign(side) * r.rv * Math.abs(Math.sin(a)) ** (2 / r.e) * r.mod(a);
-            return [sd*x, lo + .003*t, z];
+            return [sd*x, lo + .0015*t, z];
           };
           rr.push({ ...last, arc, surface, c: [0, height + .10*t, 0] });
         }
@@ -1002,8 +1012,21 @@ function build(sp) {
           const pit = Math.max(0,-c)**2;
           const mid = [ax+sx*(.023+.086*c+.035*pit), ySh-.032+.093*c+.019*pit, .003+.128*z];
           const p=from.map((x,d)=>lerp(x,to[d],t)+4*t*(1-t)*(mid[d]-(x+to[d])*.5));
-          const f=t*t*(2-t);
+          // The deltoid crests just outside the socket. Let its lateral
+          // head turn down early, before it tapers into the upper arm.
+          const cap = ss(-.36,.93,c);
+          const u = 1-t;
+          const arc = (d,a,b) => from[d]*u*u*u+3*t*u*(a*u+b*t)+to[d]*t*t*t;
+          p[0] = lerp(p[0],arc(0,ax+sx*.071,ax+sx*.183),cap);
+          p[1] = lerp(p[1],arc(1,ySh+.088,ySh+.002),cap);
+          // Pull in the posterior head and let the clavicle carry the
+          // cap until the muscle wraps down toward the arm band.
+          p[2] *= 1 - (.055+.085*Math.max(-z,0))*4*t*u;
+          const f=lerp(t*t*(2-t),t*t,cap);
+          const capWeight = 2.6*f*(1-f)*ss(-.45,.47,c);
           const w=[...torsoW(from,a).map(([b,v])=>[b,v*(1-f)]),...armW(to).map(([b,v])=>[b,v*f])];
+          for (const weight of w) weight[1] *= 1-capWeight;
+          w.push([BONE_NAMES.length+(sx>0 ? 0 : 1),capWeight]);
           row.push(g.pos.length/3);
           m.raw('skin',[{p,w,n:[0,0,0],uv:[j/n,t*.48]}],[]);
         }

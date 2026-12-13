@@ -19,7 +19,7 @@ for (const mesh of json.meshes) for (const p of mesh.primitives) {
     if(!vertices.has(key)) {
       vertices.set(key,adjacent.length);
       adjacent.push([]);
-      labels.push({bone:influences[0][0],y:pos[1]});
+      labels.push({bone:influences[0][0],x:pos[0],y:pos[1],z:pos[2]});
     }
     ids.push(vertices.get(key));
   }
@@ -49,3 +49,31 @@ for(const [key,uses] of edges) {
 }
 assert.ok(paired>0,'no shoulder edges found');
 console.log('Grit chest and both arms connected, shoulder edges paired');
+
+// A watertight mesh can still have a flat shelf above the arm.
+// In a narrow coronal slice the deltoid should crest over the joint,
+// then curve down well before the widest part of the upper arm.
+for (const side of [-1,1]) {
+  const points = Array.from(body,i=>labels[i]).filter(v=>
+    side*v.x>.21 && v.y>1.42 && Math.abs(v.z)<.018);
+  const width = Math.max(...points.map(v=>side*v.x));
+  const crown = Math.max(...points.map(v=>v.y));
+  const edge = Math.max(...points.filter(v=>side*v.x>=.93*width).map(v=>v.y));
+  const drop = crown-edge;
+  assert.ok(drop>.014 && drop<.06, 'shoulder '+side+' drops '+drop+' m toward the arm');
+  console.log('Shoulder',side,'outer curve',Math.round(drop*1000),'mm');
+}
+
+// Each corrective joint follows a fraction of the upper arm's local
+// rotation, so both joints need the same parent and pivot.
+const chest = json.nodes.find(n=>n.name==='Chest');
+for (const side of ['L','R']) {
+  const joint = name => {
+    const id = json.skins[0].joints[skin.indexOf(name+side)];
+    assert.ok(chest.children.includes(id), name+side+' must follow Chest');
+    return json.nodes[id];
+  };
+  const cap = joint('UpperArmCap');
+  assert.deepEqual(cap.translation,joint('UpperArm').translation);
+  assert.ok(bones.has(cap.name),cap.name+' must influence the shoulder');
+}

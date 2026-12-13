@@ -86,6 +86,7 @@ struct fighter_model {
   t3_vec3 look, rival;
   bool look_valid;
   float eye_yaw[2], eye_pitch[2];
+  t3_object *deltoid[2];
   t3_vec3 hips_rest, shoulder_rest[2];
   float cur[JN][3], root_off[3], yaw, tilt, fist[2], claw[2];
   cw_pose grip;
@@ -284,6 +285,8 @@ fighter_model *model_new(int def, cw_node parent, bool second_seat) {
   m->hips_rest = m->bones[HIPS]->position;
   m->shoulder_rest[0] = m->bones[UAR_L]->position;
   m->shoulder_rest[1] = m->bones[UAR_R]->position;
+  m->deltoid[0] = t3_object_get_by_name(m->root, "UpperArmCapL");
+  m->deltoid[1] = t3_object_get_by_name(m->root, "UpperArmCapR");
   m->jaw_bone = t3_object_get_by_name(m->root, "Jaw");
   m->eye[0] = t3_object_get_by_name(m->root, "EyeL");
   m->eye[1] = t3_object_get_by_name(m->root, "EyeR");
@@ -2413,6 +2416,14 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
     pos.z += .033f * reach;
     pos.x *= 1 - .042f * reach;
     m->bones[j]->position = pos;
+    if (m->deltoid[side]) {
+      /* Partial humerus rotation carries the cap over the socket
+       * without collapsing it into the chest during a double flex. */
+      t3_object *cap = m->deltoid[side];
+      cap->position = pos;
+      cap->position.y -= .008f * sm(.35f, 1.35f, fabsf(m->cur[j][2]));
+      cap->quaternion = t3_quat_slerp((t3_quat){0,0,0,1}, m->bones[j]->quaternion, .20f);
+    }
   }
   for (int h = 0; h < 2; h++) hand_pose(m->fing[h], h, m->fist[h], m->claw[h]);
   pose_face(m, g, who, dt, result_tick);
