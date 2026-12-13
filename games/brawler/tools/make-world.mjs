@@ -38,6 +38,9 @@ const DEFS = {
   bulb: { set: null, emissive: [7, 6, 4] },
   neon_pink: { set: null, emissive: [4, 0.6, 2.2] }, neon_cyan: { set: null, emissive: [0.5, 3, 4] }, neon_amber: { set: null, emissive: [4, 2.4, 0.5] },
   neon_violet: { set: null, emissive: [1.8, 0.6, 4] },
+  packing: { set: null, tint: [.28,.151,.064], rough: .95 },
+  slate: { set: null, tint: [.024,.034,.052], rough: .95 },
+  oxide: { set: null, tint: [.38,.087,.022], rough: .62 },
   rice_paper: { set: null, tint: [.21,.075,.03], emissive: [.95,.33,.065] },
   glow_orange: { set: null, emissive: [3.5, 1.2, 0.3] },
   screen: { set: null, emissive: [0.6, 1.6, 2.4] },
@@ -267,6 +270,25 @@ writeProp('stoops', m => {
       // An inset iron gate with a hooded strip light over the service lane.
       // Front-only pickets share one material with the other ironwork.
       const x = left - gap / 2, z = -7.58, n = Math.ceil(gap / .19);
+      // Recessed service lane. Continue the wall past the gate with a
+      // darker lining, conduits and cables sagging between the two posts.
+      for (const side of [-1,1]) {
+        const edge = x + side*(gap*.5-.05);
+        box('slate',edge,3.26,-9.01,.11,6.26,5.21);
+        for (const dx of [.08,.19])
+          box('steel_red',edge-side*dx,2.41,-7.85,.077,4.55,.088);
+        for (const y of [1.28,2.72,3.81])
+          box('steel_dark',edge-side*.15,y,-7.81,.34,.066,.24);
+      }
+      for (let k=0;k<3;k++) {
+        const point = (t,h) => [left-gap*t,
+          4.19+.21*k-(.56+.22*k)*4*t*(1-t)+h,z+.35*k];
+        for (let j=0;j<12;j++) {
+          const a=j/12, b=(j+1)/12;
+          m.quad('steel_dark',point(a,0),point(b,0),point(b,.034),point(a,.034),
+            [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+        }
+      }
       box('steel_dark',x,2.72,z,gap+.08,.19,.42);
       box('rice_paper',x,2.66,z+.22,Math.min(gap*.7,1.38),.052,.024);
       for (const y of [.33,1.39,2.27]) box('steel_dark',x,y,z,gap,.063,.065);
@@ -280,6 +302,28 @@ writeProp('stoops', m => {
       box('label',x-.31,1.59,z+.11,.29,.054,.022);
     }
     lastEdge = b.cx + b.w / 2;
+    if (b.shop >= 0) {
+      // Record store displays. Recessed shelves, sleeves with contrasting
+      // centres and a dark mullion between each pair of display bays.
+      const x=b.x0+(b.shop+1)*BAY, z=b.zf+.24;
+      for (const side of [-1,1]) {
+        const sx=x+side*.81;
+        box('slate',sx,1.74,z,1.59,1.6,.056);
+        for (let row=0;row<3;row++) {
+          const y=1.06+.47*row;
+          box('steel_dark',sx,y,z+.091,1.57,.045,.16);
+          for (let col=0;col<4;col++) {
+            const px=sx+(col-1.5)*.37;
+            const k=Math.floor(hf(b.bi*8+col+side*2,row+8)*4);
+            const sleeve=['steel_red','label','steel_green','slate','slate'][k];
+            box(sleeve,px,y+.198,z+.063,.321,.339,.043);
+            box(k===1?'slate':'label',px,y+.25,z+.089,.169,.087,.016);
+          }
+        }
+        box('rice_paper',sx,2.48,z+.066,1.45,.037,.08);
+      }
+      for (const dx of [-1.63,0,1.63]) box('steel_dark',x+dx,1.73,z+.13,.056,1.63,.14);
+    }
     // Narrow ramen shop under a striped canvas awning. Use the existing
     // facade grid to leave the doors and the upper flats accessible.
     if (b.bi === 4 || (b.bi > 6 && b.bi % 5 === 1 && b.n >= 3)) {
@@ -335,13 +379,34 @@ writeProp('stoops', m => {
           const mat=i%2?'steel_green':'label';
           m.quad(mat,[left,2.33,z+.54],[right,2.33,z+.54],[right,2.09,z+1.19],[left,2.09,z+1.19],
             [0,.938,.347],[0,0],[1,0],[1,1],[0,1]);
-          box(mat,(left+right)/2,2.02,z+1.19,w/13,.14,.03);
+          // Scalloped canvas valance with piping along its lower edge.
+          const edge = (t,dy) => [left+t*(right-left),1.988-.066*Math.sin(Math.PI*t)+dy,z+1.19];
+          for (let j=0;j<6;j++) {
+            const a=j/6,b=(j+1)/6;
+            m.quad(mat,edge(a,0),edge(b,0),[left+b*(right-left),2.09,z+1.19],
+              [left+a*(right-left),2.09,z+1.19],[0,0,1],[0,1],[1,1],[1,0],[0,0]);
+            m.quad('steel_red',edge(a,-.016),edge(b,-.016),edge(b,0),edge(a,0),
+              [0,0,1],[0,1],[1,1],[1,0],[0,0]);
+          }
         }
         for (const side of [-1,1]) {
           const px=x+side*1.47;
-          m.cyl('glow_orange',[px,1.62,z+.96],.144,.46,{n:12,uv:1});
-          for (const h of [1.39,1.85]) m.cyl('steel_dark',[px,h,z+.96],.115,.06,{n:12,uv:1});
-          for (const h of [1.48,1.61,1.74]) m.cyl('steel_red',[px,h,z+.96],.148,.019,{n:12,uv:1});
+          // Barrel-shaped paper lanterns with thin ribs and end caps.
+          const ring = (t,a) => {
+            const r=.091+.067*Math.sin(Math.PI*t)**.58;
+            return [px+r*Math.cos(a),1.39+.46*t,z+.96+r*Math.sin(a)];
+          };
+          for (let j=0;j<12;j++) {
+            const a=j*Math.PI/6, b=(j+1)*Math.PI/6;
+            for (let k=0;k<9;k++) {
+              const u=k/9, v=(k+1)/9, lip=v-.016;
+              const panel = (mat,l,h) => m.quad(mat,ring(l,a),ring(l,b),ring(h,b),ring(h,a),
+                [Math.cos(a+.262),u+v-1,Math.sin(a+.262)],[0,0],[1,0],[1,1],[0,1]);
+              panel('glow_orange',u,lip);
+              panel('steel_red',lip,v);
+            }
+          }
+          for (const h of [1.39,1.85]) m.cyl('steel_dark',[px,h,z+.96],.101,.05,{n:12,uv:1});
           box('steel_dark',px,1.97,z+.96,.024,.21,.024);
         }
       }
@@ -366,6 +431,94 @@ writeProp('stoops', m => {
     for (let i = -3; i <= 3; i++) box('steel_dark', x + i * .16, 1.91, z + .20, .039, .73, .045);
   }
 });
+// The loading bays stand forward of the baked warehouse shells. Keep the
+// shutters and their bumpers behind the walkable edge of the quay.
+writeProp('quay', m => {
+  const box = (mat,x,y,z,w,h,d) => m.box(mat,[x,y,z],[w,h,d],{uv:1.35});
+  box('slate', (X0+X1)/2,.07,-11.15,X1-X0,.19,10.02);
+  box('slate', (X0+X1)/2,4,-15.9,X1-X0,8,.2);
+  let end;
+  for (const b of layout(1,THEMES[1])) {
+    const x = b.cx, z = b.zf+.37, left = x-b.w/2;
+    if (end !== undefined && left-end > .85) {
+      const gap = left-end, mid = left-gap/2;
+      for (const side of [-1,1]) box('slate',mid+side*(gap*.5-.045),3,-8.95,.09,5.72,5.1);
+      if (gap > 3) {
+        // Stagger the tank farm in depth for parallax down the wider lanes.
+        for (let i=0;i<3;i++) {
+          const px=mid+(i-1)*1.64, pz=-12.3-i*.94;
+          const h=2.91+hf(b.bi,i+62)*2.26;
+          m.cyl('steel_dark',[px,h*.5,pz],.84,h,{n:12,uv:1.5});
+          for (const y of [.56,h*.55,h-.12])
+            m.cyl('slate',[px,y,pz],.87,.09,{n:12,uv:1});
+          box('slate',px,h+.23,pz,.16,.48,.16);
+          box('glow_orange',px,h+.51,pz,.118,.119,.118);
+        }
+      }
+      // Overhead steam lines span the lane. A service railing leaves
+      // sight lines into the space behind the sheds.
+      for (const y of [3.48,3.84]) {
+        box('steel_dark',mid,y,-7.04,gap+.24,.23,.27);
+        for (const side of [-1,1]) box('oxide',mid+side*gap*.36,y,-7.04,.09,.33,.35);
+      }
+      for (const y of [.38,.89,1.28]) box('oxide',mid,y,-7.5,gap,.052,.06);
+      const n = Math.ceil(gap/.92);
+      for (let j=0;j<=n;j++) box('slate',end+j*gap/n,.74,-7.5,.074,1.17,.09);
+    }
+    end = left+b.w;
+    // Skip the container stacks. Alternate a service entrance with a
+    // roll-up freight door on the narrowest buildings.
+    if (b.door < 0 && hf(b.bi,31)>.45) continue;
+    if (b.n===2 && b.bi%2===0) {
+      const dx = b.door < 0 ? x : b.x0+(b.door+.5)*BAY;
+      box('slate',dx,2.71,z+.22,1.86,.16,1.32);
+      box('rice_paper',dx,2.61,z+.81,1.34,.056,.08);
+      for (const side of [-1,1]) box('oxide',dx+side*.76,1.39,z,.114,2.45,.31);
+      continue;
+    }
+    const w=Math.min(4.7,b.w-.91);
+    box('slate',x,1.59,z,w+.38,2.86,.18);
+    const open = b.bi%3===2;
+    if (open) {
+      // Warm light through the back grille behind strapped freight.
+      box('rice_paper',x,1.36,z+.104,w-.19,.58,.022);
+      for (let i=-4;i<=4;i++) box('slate',x+i*w*.095,1.36,z+.13,.054,.61,.046);
+      for (let i=0;i<3;i++) {
+        const px=x+(i-1)*.88;
+        box('slate',px,.25,z+.57,.86,.16,.86);
+        for (let j=0;j<(i===0 ? 2 : 1);j++) {
+          const h=.66+.66*j;
+          box('packing',px,h,z+.56,.82,.65,.8);
+          for (const side of [-1,1]) box('slate',px+side*.26,h,z+.97,.034,.65,.022);
+          box('label',px+.11,h+.14,z+.97,.15,.11,.012);
+        }
+      }
+    }
+    for (let j=open ? 9 : 0;j<15;j++)
+      box('steel_dark',x,.34+j*.166,z+.118,w,.148,.076);
+    box('oxide',x,2.98,z+.25,w+.55,.24,.97);
+    box('slate',x,2.82,z+.54,w+.35,.092,.29);
+    box('glow_orange',x,2.76,z+.69,w*.44,.065,.082);
+    for (const side of [-1,1]) {
+      const px=x+side*(w/2+.09);
+      box('oxide',px,1.55,z+.17,.15,2.77,.24);
+      box('slate',px,.78,z+.37,.25,1.21,.22);
+      for (let j=0;j<3;j++) box('label',px,.42+.34*j,z+.49,.21,.088,.034);
+    }
+    // Bay number plates sit above the highest stack.
+    const signX = x-w*.5+.59;
+    box('slate',signX,2.16,z+.185,.93,.69,.05);
+    const digits = ['abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg'];
+    for (const [j,num] of [...String(b.bi).padStart(2,'0')].entries()) {
+      const cx = signX+(j-.5)*.38;
+      for (const [k,[dx,dy]] of [[0,1],[1,.5],[1,-.5],[0,-1],[-1,-.5],[-1,.5],[0,0]].entries()) {
+        if (!digits[num].includes('abcdefg'[k])) continue;
+        box('label',cx+.127*dx,2.16+.24*dy,z+.216,dx ? .051 : .25,dx ? .22 : .048,.012);
+      }
+    }
+  }
+});
+
 function crate(m) {
   m.box('wood', [0, 0, 0], [0.84, 0.84, 0.84], { uv: 0.84 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.box('wood_dark', [sx * 0.4, 0, sz * 0.4], [0.1, 0.9, 0.1], { uv: 0.6 });

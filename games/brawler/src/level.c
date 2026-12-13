@@ -461,6 +461,7 @@ void level_build(int stage) {
     lm_root = s, lm_want = stage & 3, lm_pending = nm > 0;
   }
   if ((stage & 3) == 0) spawn_glb(s, "models/stoops.glb", NULL, false);
+  if ((stage & 3) == 1) spawn_glb(s, "models/quay.glb", NULL, false);
   /* puddles (wet stages): glossy water blended over the street, many shapes, placed where water collects (make-world.mjs) */
   if ((stage & 3) != 2) {
     t3_gltf *pg = NULL;
