@@ -6,8 +6,8 @@ block floor 31 -2 0 20 2 26
 block floor 0 3.6 0 12 0.6 26
 ramp -21 0 0 15 4.2 8 0
 ramp 21 0 0 15 4.2 8 1
-block metal 0 -0.8 9 42 0.8 8
-block leaf 0 -0.8 -9 42 0.8 8
+block metal 0 -0.8 8.425 42 0.8 9.15
+block leaf 0 -0.8 -8.425 42 0.8 9.15
 water 0 0.12 -10.6 21 2.9
 block clad 0 -2 0 12 5.6 12.4
 block clad 0 -2 -12.3 12 5.6 1.4
