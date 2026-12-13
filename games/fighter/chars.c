@@ -460,6 +460,88 @@ static void blend(pose *o, const pose *a, const pose *b, float k) {
   for (int h = 0; h < 2; h++) { o->fist[h] = a->fist[h] + (b->fist[h] - a->fist[h]) * k; o->claw[h] = a->claw[h] + (b->claw[h] - a->claw[h]) * k; }
 }
 
+/* Standing kicks keep the rear leg in its stance for plant_feet. The
+ * contact pose holds for the exact active window, including hitstop. */
+static void standing_kick(pose *out, const pose *base, const spec *s, int nr, bool high, const ft_move *mv, int tick) {
+  pose load = *base, hit = *base, fold;
+  float side = nr ? 1 : -1;
+  leg(&load, 1, nr, high ? 1.58f : 1.41f, high ? .40f : .12f, 2.20f);
+  load.off[2] = -.105f;
+  load.off[1] = -.095f;
+  load.r[SPINE][1] = side * .37f;
+  load.r[HEAD][1] = -side * .42f;
+  load.r[HEAD][0] = .08f;
+  load.r[SPINE][0] = -.075f;
+  arm(&load, 1, nr, 1.24f, .32f, 1.41f, .08f);
+  arm(&load, 0, nr, .92f, .22f, 1.91f, -.14f);
+
+  /* Open the kicking side. Counter the lean at the neck to keep the
+   * opponent in view, with the rear hand protecting the cheek. */
+  leg(&hit, 1, nr, high ? 2.05f : 1.51f, high ? .45f : .05f, high ? .1f : .15f);
+  hit.off[1] = high ? -.07f : -.057f;
+  hit.r[SPINE][0] = high ? -.38f : -.22f;
+  hit.r[SPINE][1] = side * (high ? -.42f : -.18f);
+  hit.r[SPINE][2] = side * (high ? .19f : .07f);
+  hit.r[CHEST][1] = .08f * side;
+  hit.r[HEAD][0] = high ? .36f : .21f;
+  hit.r[HEAD][1] = side * (high ? .34f : .10f);
+  hit.r[HEAD][2] = side * (high ? -.12f : -.05f);
+  arm(&hit, 1, nr, high ? -.42f : .24f, .54f, high ? .63f : 1.13f, .12f);
+  arm(&hit, 0, nr, 1.02f, .21f, 1.87f, -.12f);
+
+  switch (s->kind) {
+  case 0: /* Bolt rolls the outside edge of the shoe into the strike. */
+    hit.r[nr ? FOO_R : FOO_L][2] = side * (high ? .84f : .56f);
+    break;
+  case 1: /* Grit brings the heel down from above an open guard. */
+    load.off[1] -= .055f;
+    hands(&load, .35f);
+    hands(&hit, .48f);
+    arm(&hit, 1, nr, .84f, .48f, .83f, -.15f);
+    if (high) leg(&hit, 1, nr, 1.99f, .12f, .14f);
+    break;
+  case 2: /* Vex hooks the heel in from a wide chamber. */
+    if (high) {
+      leg(&load, 1, nr, 1.46f, .92f, 1.89f);
+      hit.r[CHEST][1] -= side * .31f;
+      hit.r[HEAD][1] += side * .31f;
+    }
+    break;
+  case 3: /* Mara fans an open palm away from the crescent arc. */
+    hand(&hit, 1, nr, .11f);
+    arm(&hit, 1, nr, -.24f, 1.07f, .24f, .26f);
+    if (high) leg(&load, 1, nr, 1.62f, -.11f, 1.46f);
+    break;
+  case TEMPO: /* A wrist lock over the shoulder on the accented beat. */
+    arm(&hit, 1, nr, high ? 2.62f : 1.75f, .68f, .47f, .26f);
+    hit.r[nr ? HAND_R : HAND_L][0] = -.64f;
+    hand(&hit, 1, nr, .12f);
+    break;
+  }
+
+  if (tick <= mv->su) {
+    float u = (float)tick / mv->su;
+    blend(out, base, &load, sm(0, .45f, u));
+    float snap = sm(.41f, 1, u);
+    if (high && s->kind == 1) {
+      pose apex = hit;
+      leg(&apex, 1, nr, 2.59f, .24f, .24f);
+      blend(out, out, &apex, sm(.37f, .73f, u));
+      blend(out, out, &hit, sm(.73f, 1, u));
+    } else blend(out, out, &hit, snap * snap);
+  } else if (tick <= mv->su + mv->ac) *out = hit;
+  else {
+    /* Fold the heel under a raised knee before setting the foot down. */
+    float r = (float)(tick - mv->su - mv->ac) / mv->rc;
+    blend(&fold, &hit, &load, .49f);
+    leg(&fold, 1, nr, high ? 1.62f : 1.26f, high ? .33f : .12f, 1.89f);
+    if (high && s->kind == 3) leg(&fold, 1, nr, 1.55f, .82f, 1.27f);
+    fold.off[2] = -.089f;
+    blend(out, &hit, &fold, sm(0, .36f, r));
+    blend(out, out, base, sm(.31f, 1, r));
+  }
+}
+
 /* the extended pose of each move slot, in the same terms as the stance */
 static void strike(pose *p, const spec *s, int nr, int slot, int strength) {
   (void)strength;
@@ -471,11 +553,7 @@ static void strike(pose *p, const spec *s, int nr, int slot, int strength) {
   case M_2P: arm(p, 1, nr, 1.4f, 0.1f, 0.2f, 0); p->off[1] = -0.35f; leg(p, 1, nr, 1.1f, 0.1f, 1.1f); leg(p, 0, nr, 0.7f, 0.2f, 1.9f); p->r[SPINE][0] = 0.25f; break;
   case M_6P: arm(p, 0, nr, 1.5f, 0.1f, 0.1f, 0); p->r[SPINE][0] = 0.25f; p->r[SPINE][1] = -0.6f; p->r[CHEST][1] = -0.35f; p->off[2] = 0.3f; p->off[1] -= 0.08f;
              leg(p, 1, nr, 0.95f, s->stance, 1.1f); leg(p, 0, nr, -0.55f, s->stance, 0.15f); break;
-  /* kicks: mid front kick, high roundhouse, low sweep, the stepping kick */
-  case M_5K: leg(p, 1, nr, 1.4f, 0.05f, 0.15f); leg(p, 0, nr, 0.0f, s->stance, 0.25f); p->r[SPINE][0] = -0.22f; p->off[1] = -0.02f;
-             arm(p, 1, nr, 1.1f, 0.3f, 1.6f, 0); arm(p, 0, nr, 0.7f, 0.4f, 1.4f, 0); break;
-  case M_8K: leg(p, 1, nr, 2.05f, 0.45f, 0.1f); leg(p, 0, nr, -0.05f, s->stance, 0.2f); p->r[SPINE][0] = -0.38f; p->r[SPINE][1] = -0.45f; p->r[SPINE][2] = 0.2f;
-             arm(p, 1, nr, 0.9f, 0.6f, 1.3f, 0); arm(p, 0, nr, 0.3f, 0.9f, 0.6f, 0); break;
+  /* low sweep and stepping kick */
   case M_2K: p->off[1] = -0.5f; p->off[2] = 0.25f; leg(p, 1, nr, 1.45f, 0.05f, 0.05f); leg(p, 0, nr, 0.5f, 0.5f, 2.2f); p->r[SPINE][0] = 0.5f; p->r[CHEST][0] = 0.4f;
              arm(p, 1, nr, 0.3f, 0.7f, 0.6f, 0); arm(p, 0, nr, -0.5f, 0.9f, 0.3f, 0); break;
   case M_6K: leg(p, 1, nr, 1.55f, 0.12f, 0.2f); leg(p, 0, nr, -0.35f, s->stance, 0.35f); p->r[SPINE][0] = -0.15f; p->r[SPINE][1] = -0.3f; p->off[2] = 0.28f;
@@ -509,8 +587,7 @@ static void windup(pose *p, const spec *s, int nr, int slot) {
   case M_5P: case M_2P: case M_JP: arm(p, 1, nr, 0.65f, 0.3f, 2.15f, 0); p->r[SPINE][1] = 0.45f; p->r[CHEST][1] = 0.25f; p->off[2] = -0.04f; break;
   case M_6P: arm(p, 0, nr, 0.45f, 0.35f, 2.2f, 0); p->r[SPINE][1] = 0.55f; p->r[CHEST][1] = 0.3f; p->off[2] = -0.06f; p->off[1] -= 0.04f; break;
   case M_8P: arm(p, 0, nr, 0.25f, 0.3f, 1.9f, 0); p->r[SPINE][1] = 0.4f; p->r[SPINE][0] = 0.2f; p->off[1] -= 0.1f; break;
-  case M_5K: case M_6K: case M_JK: leg(p, 1, nr, 1.25f, 0.08f, 2.1f); p->r[SPINE][0] = -0.12f; p->off[2] = -0.04f; break;
-  case M_8K: leg(p, 1, nr, 1.05f, 0.5f, 2.15f); p->r[SPINE][1] = 0.35f; p->r[SPINE][0] = -0.1f; break;
+  case M_6K: case M_JK: leg(p, 1, nr, 1.25f, 0.08f, 2.1f); p->r[SPINE][0] = -0.12f; p->off[2] = -0.04f; break;
   case M_2K: p->off[1] = -0.32f; leg(p, 1, nr, 0.9f, 0.1f, 1.6f); leg(p, 0, nr, 0.8f, 0.3f, 1.9f); p->r[SPINE][1] = 0.35f; break;
   default: /* specials, the super, the throw: a low coil, both hands drawn back */
     p->off[1] -= 0.09f; p->off[2] = -0.05f; p->r[SPINE][1] = 0.4f; p->r[SPINE][0] = 0.18f;
@@ -869,6 +946,10 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       tempo_special(out, &base, nr, f->mv, mv, f->t);
       break;
     }
+    if (f->mv == M_5K || f->mv == M_8K) {
+      standing_kick(out, &base, s, nr, f->mv == M_8K, mv, f->t);
+      break;
+    }
     pose ex = base, wu = base, ft;
     strike(&ex, s, nr, f->mv, f->strength);
     windup(&wu, s, nr, f->mv);
@@ -1007,7 +1088,7 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt) {
  * eased rotations in model space, before the root's yaw. Preserve the authored
  * horizontal ankle position where reachable. During a kick only the support
  * leg plants. Offsets on the hips and the contact frames in the sim stay put. */
-static void plant_feet(fighter_model *m, float elevation, bool dance) {
+static void plant_feet(fighter_model *m, float elevation, bool dance, int support) {
   t3_object *hips = m->bones[HIPS];
   float upright = 1 - sm(0.03f, 0.36f, fabsf(m->tilt));
   float air = sm(0, 1.65f, elevation);
@@ -1027,6 +1108,12 @@ static void plant_feet(fighter_model *m, float elevation, bool dance) {
     drop -= m->lift[i] * m->walk;
     reach.z += (m->stride[i] - reach.z) * m->walk;
     float plant = dance ? 0 : upright * (1 - sm(0.035f, 0.145f, clearance)) * (1 - sm(0, 0.08f, elevation));
+    if (i == support) {
+      /* The rear leg retains its stance rotations throughout both kicks.
+       * Cancel the pelvis travel along the mat before solving the knee. */
+      reach.z -= m->root_off[2];
+      plant = 1;
+    }
     if (plant > 0 && drop > 0.04f) {
       /* The two bones are equal in length. The bend axis is local X;
        * rotate the plane of flexion outwards for the stance width. */
@@ -1148,7 +1235,8 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt) {
   t3_quat yq;
   quat_euler(yaw, &yq);
   t3_vec3 pos = { (float)f->x / 1000.0f, (float)f->y / 1000.0f, 0 };
-  plant_feet(m, pos.y, dance);
+  bool kick = f->state == S_ATTACK && (f->mv == M_5K || f->mv == M_8K);
+  plant_feet(m, pos.y, dance, kick ? (f->facing < 0) : -1);
   cw_node3d_set_quaternion(m->node, yq);
   cw_node3d_set_position(m->node, pos);
   /* the belly: a hit jolts it away from the attacker, then it follows the pose (hair and coat: model_springs) */
