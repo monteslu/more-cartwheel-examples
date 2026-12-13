@@ -13,7 +13,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Glb } from './gltf-writer.mjs';
-import { SkinMesh, add, sub, mul, norm } from './charmesh.mjs';
+import { SkinMesh, add, sub, mul, norm, cross } from './charmesh.mjs';
 import { writeSet } from './texlib.mjs';
 import { workwear } from './workwear.mjs';
 import { pompDir, pompTA, pompEdge, pompHeight } from './pompadour.mjs';
@@ -156,7 +156,7 @@ function headOf(sp, world) {
     features.browThick *= .9;
     features.socket *= .84;
     features.tm = -.555;
-    features.mw *= sp.name === 'mika' ? 1.16 : 1.045;
+    features.mw *= sp.name === 'mika' ? 1.08 : 1.045;
     features.relax = .96;
     features.naso *= .8;
   }
@@ -1295,26 +1295,30 @@ function build(sp) {
   }
   if (hairCut === 'ponytail') { // swept back over the scalp to a tie at the crown, the tail on its spring bones
     slick();
-    if (hero) for (const s of [-1,1]) {
-      const p=add(hc,[s*.76*R,.49*HY,.50*RZ]);
-      // The loose hair at the temples curves back under each ear.
-      const strands = Array.from({length:8}, (_,j)=>{
-        const t = j/7;
-        return add(p,[s*.017*Math.sin(t*PI),-.132*t,.022*Math.sin(t*PI)-.017*t*t]);
-      });
-      m.loft('hair',strands.map((q,j)=>({c:q,U:X,V:Z,ru:.012*(1-j/8),rv:.019*(1-j/8)})),
-        {bone:BI.Head,n:10,tile:.14});
-      card(strands,.025,.004,0,onHead);
-      // Wisps leave the main lock at different heights and sweep behind
-      // the cheek, breaking the straight silhouette at the temple.
-      for (let j = 0; j < 6; j++) {
-        const lock = strands.map((q,k) => {
-          const u = k/7;
-          return add(q,[s*(.004*j+.008*Math.sin(u*PI+j)), u*(.013*j-.009),
-            .009*Math.cos(j+u*4)-.004*j*u*u]);
-        });
-        card(lock, .009, .0015, .07*j, onHead);
-      }
+    if (hero) {
+      // Lay the fringe over the wrap, then turn it back toward the ear.
+      // Follow the skull in angle and height so the locks hold in profile.
+      const lock = (side, start, sweep, end, width, offset) => {
+        const points = [], rings = [];
+        for (let i=0;i<=12;i++) {
+          const u=i/12, a=PI/2+side*(start+sweep*Math.sin(u*1.55));
+          const y=.87-(.87-end)*u**1.26;
+          const [center,normal]=scalpPt(y,a,-.005+.011*ss(0,.3,u)+offset+.006*gauss(y-.53,.165));
+          const w=width*(.62+.42*Math.sin(PI*u))*(1-.95*ss(.48,1,u));
+          rings.push({c:center,V:normal,ru:w,rv:.61*w});
+          points.push(add(center,mul(normal,w*.44)));
+        }
+        for (let i=0;i<rings.length;i++) {
+          const tangent=sub(rings[Math.min(i+1,12)].c,rings[Math.max(0,i-1)].c);
+          rings[i].U=norm(cross(rings[i].V,tangent));
+        }
+        m.loft('hair',rings,{bone:BI.Head,n:8,tile:.18});
+        card(points,width*1.8,.001,0,onHead);
+      };
+      lock(1,-.16,1.16,-.12,.016,.001);
+      lock(1,.19,.98,-.41,.012,0);
+      lock(-1,.47,.56,-.34,.013,.001);
+      lock(-1,.47,.81,-.07,.009,0);
     }
     const tie = add(hc, [0, HY * 0.5, -RZ * 1.03]);
     m.capsule('band', add(tie, [0, 0.008, 0.012]), add(tie, [0, -0.006, -0.01]), 0.02 * HS, 0.02 * HS, { bone: BI.Head, n: 12, caps: 2 });
@@ -1486,7 +1490,7 @@ function build(sp) {
   }
   if (hero && sp.headband) {
     // Folded bands sit below the hairline, rolling under at both edges.
-    const wrap = [[-.019,.002],[-.016,.010],[-.008,.013],[.003,.011],[.008,.014],[.019,.010],[.022,.002]];
+    const wrap = sp.name === 'mika' ? [[-.015,.002],[-.013,.006],[-.008,.008],[.003,.006],[.008,.009],[.013,.006],[.015,.002]] : [[-.019,.002],[-.016,.010],[-.008,.013],[.003,.011],[.008,.014],[.019,.010],[.022,.002]];
     m.loft('band',wrap.map(([h,d])=>({...headRing(.527+h/HY,1.02,d),
       dy:a=>.006*Math.cos(a)-.009*Math.cos(a*2)+.002*Math.sin(4*a)
     })),{n:38,bone:BI.Head,tile:.24});
@@ -1589,6 +1593,7 @@ function build(sp) {
       cuff(tape,.04,.026,.009);
       const palmPad = (mat, x, y, z, w, h, d) => m.ellipsoid(mat,
         [hx+sx*x*s,hy-y*s,z*s],w*s,h*s,d*s,{bone:H,n:12,steps:5,e:3.1});
+      if (sp.name === 'mika') palmPad(tape,.001,.013,0,.031,.041,.042);
       palmPad(tape,.006,.048,.002,.029,.047,.057);
       palmPad(sp.gloves ? 'glove' : 'sole',.026,.044,.005,.008,.016,.034);
       for (const z of [-.034,-.011,.012,.035]) palmPad(tape,.011,.075,z,.023,.026,.016);
@@ -1609,8 +1614,14 @@ function build(sp) {
         if (!sp.gloves) {
           m.ellipsoid('nail',add(tip(.83),[sx*.70*r,0,0]),.003*s,.008*s,.65*r,{bone:F2,steps:3,n:6,e:3});
           // Short finger loops carry the hand wrap over the first joint.
-          m.capsule('band', [kx,ky,z], [kx,ky-.019*s,z], r*1.15,r*1.12,
-            {n:10,caps:2,rings:1,weights:t=>[[H,.45*(1-t)],[F1,.55+.45*t]]});
+          if (sp.name === 'mika') {
+            // The wrap crosses the entire proximal phalanx. Rotate its
+            // leading edge with the knuckle to keep a closed guard covered.
+            m.capsule('band',K,[kx,ky-.032*s,z],r*1.16,r*1.13,{bone:F1,n:10,caps:2,rings:1});
+          } else {
+            m.capsule('band', [kx,ky,z], [kx,ky-.019*s,z], r*1.15,r*1.12,
+              {n:10,caps:2,rings:1,weights:t=>[[H,.45*(1-t)],[F1,.55+.45*t]]});
+          }
         }
         continue;
       }
@@ -1619,6 +1630,11 @@ function build(sp) {
     }
     const tb = hg.tb, dT = norm([-sx * 0.3, -0.75, 0.6]), tm = add(tb, mul(dT, 0.036 * s)), tt = add(tm, mul(norm(hero ? [-sx*.05,-.99,.07] : [-sx * 0.25, -0.85, 0.45]), 0.036 * s));
     m.capsule(hm, tb, tm, 0.017 * s, 0.014 * s, { n: 10, caps: 2, rings: 3, weights: (t) => [[H, 0.6 * (1 - t)], [TH, 0.4 + 0.6 * t]] });
+    if (sp.name === 'mika') {
+      // A thumb loop joins the wrist tape to the base of the thumb.
+      m.capsule('band',tb,tm,.019*s,.016*s,{n:10,caps:2,rings:3,
+        weights:t=>[[H,.6*(1-t)],[TH,.4+.6*t]]});
+    }
     m.capsule(hm, tm, tt, 0.0135 * s * padding, 0.011 * s * padding, { n: 10, caps: 2, rings: 3, bone: TH });
   }
 
@@ -2224,7 +2240,9 @@ function fighterPose(sp, clip, t, pose) {
   // guard. Keep the tip outside the padded knuckles.
   const foldedThumb = side => ({r:[1.155,side*.25,-side*.45]});
   for (const [sd,s] of [['L',1],['R',-1]]) {
-    if (Math.abs(pose['Fing'+sd+'1'].r[2]) === FIST[0])
+    if (sp.name === 'mika' && Math.abs(pose['Fing'+sd+'1'].r[2]) > 1.6)
+      pose['Thumb'+sd] = {r:[1.19,s*.36,-s*.42]};
+    else if (Math.abs(pose['Fing'+sd+'1'].r[2]) === FIST[0])
       pose['Thumb'+sd] = foldedThumb(s);
   }
   const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
@@ -2438,7 +2456,7 @@ export const SPECS = [
     scale: 1.13, width: 1.5, chest: 1.2, sw: 0.255, hw: 0.125, arm: 1.32, armLen:1.05, leg: 1.115, head: 1.03, hand: 1.2, jaw: 1.05, neck: 1.05, hair: 'bun', headband: true, boots: true, gloves: true, tiedSleeves: true,
     top: 'tank', shirtFab: 'cloth', bottom: 'cargo', pantsFab: 'cloth', temper: 'anger',
     colors: { skin: 0x8c5c3c, shirt: 0xb6b1a2, pants: 0x3f5a4c, shoes: 0x2a1c12, hair: 0x8f897e, accent: 0xc8601e, band: 0xc8601e, glove: 0x7a5a30, belt: 0x1a1510 } },
-  { name: 'mika', hero: true, fig: { waist: .939, hip: 1.04, bust: .76 }, neckShort: .026, neck: .86, hairlineH: .53, shoulders: 2.055, heads: 7.48, skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: 1.08, jaw:.98, cheek:.978 }, adam: false, face: { eyeR: .158, lidUp: .185, lidLow: -.297, browTilt: -.021, noseLen: 0.85, noseW: 0.82, noseProj: 0.85, tipUp: 1, lipU: .93, lipL: .94, mw: 0.23, cheek: .87, hollow:.15, ear:.85, jawAng: 0.6, chin: 0.8, chinW: 0.8, brow: 0.78, browThick: .048, browArch: .034, tilt: 0.08, socket: 0.9, naso: 0.4 }, paint: { freckles: 1, liner: .54, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: .16, iris: [0.25, 0.42, 0.22], hairline: true },
+  { name: 'mika', hero: true, fig: { waist: .939, hip: 1.04, bust: .76 }, neckShort: .026, neck: .86, hairlineH: .53, shoulders: 2.055, heads: 7.48, skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: .99, jaw:.925, cheek:.992 }, adam: false, face: { eyeR: .165, lidUp: .233, lidLow: -.286, browTilt: -.021, noseLen: .93, noseW: .91, noseProj: .98, tipUp: 1, lipU: .93, lipL: .94, mw: 0.23, cheek: .87, hollow:.15, ear:.85, jawAng: 0.6, chin: 0.8, chinW: 0.8, brow: 0.78, browThick: .041, browArch: .054, tilt: 0.08, socket: 0.9, naso: 0.4 }, paint: { freckles: 1, liner: .54, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: .16, iris: [0.25, 0.42, 0.22], hairline: true },
     scale: 0.97, width: .98, chest: .99, sw: 0.185, hw: .093, armLen:1.055, arm: 1.17, leg: 1.227, head: 1.14, hand: 1.10, jaw: 0.75, nose: 0.8, hair: 'ponytail', hairRoot: [0, 0.203, -0.1], hairB: [0, -0.13, -0.06], headband: true, wristband: true,
     top: 'tank', bottom: 'tight', pantsFab: 'cloth', lip: 0x9d3741,
     colors: { skin: 0xeab089, shirt: 0xf5a925, pants: 0x262836, shoes: 0xe8e8e8, hair: 0x8a2d1a, accent: 0xd03040, band: 0xd03040 } },
