@@ -893,6 +893,53 @@ writeProp('midway', m => {
     box('slate',x,.202,-4.57,.92,.092,1.04);
   }
 
+  // Cutout cityscapes in the lit shop windows. Leave the baked glass
+  // visible between the towers, with two layers set back from the sill.
+  function display(x,z,id,ink,shopfront) {
+    const alt=ink==='lagoon' ? 'sherbet' : 'lagoon';
+    const bottom=1.17;
+    for (const side of [-1,1]) {
+      box('plum',x+side*.68,1.8,z+.092,.069,1.33,.17);
+      panel('slate',x+side*.617,1.8,z+.048,.064,1.24);
+    }
+    box('slate',x,1.119,z+.119,1.436,.105,.265);
+    panel(ink,x,1.11,z+.257,1.32,.017);
+    for(let j=0;j<6;j++) {
+      const h=.199+.39*hf(id,j+83);
+      panel('plum',x+(j-2.5)*.21,bottom+h/2,z+.056,.21,h);
+    }
+    for(let j=0;j<5;j++) {
+      const u=x+(j-2)*.25, h=.106+.316*hf(id,j+95), y=bottom+h;
+      panel('slate',u,bottom+h/2,z+.111,.25,h);
+      if(h>.29) {
+        panel('slate',u,y+.036,z+.111,.122,.072);
+        panel('slate',u+.038,y+.135,z+.111,.014,.126);
+        panel(alt,u+.038,y+.208,z+.123,.024,.024);
+      }
+      for(let k=0;k<3;k++) {
+        if(hf(id+13*j,107+k)<.34 || h<.079+k*.077) continue;
+        panel(k===0 ? ink : alt,u+(k%2 ? .043 : -.043),y-.053-k*.077,z+.121,.105,.021);
+      }
+    }
+    // A different part of the game across each bay of a shop.
+    const side=id%2 ? 1 : -1;
+    if(shopfront==='SODA') {
+      pixels(alt,[3,2,31,17,17,10,14],x+side*.298,2.038,z+.066,.048);
+    } else if(shopfront==='TOKENS') {
+      pixels(ink,[14,17,21,21,21,17,14],x+side*.312,2.038,z+.066,.048);
+    } else if(id%3===0) {
+      const u=x+side*.279;
+      for(let j=-4;j<=4;j++)
+        panel(ink,u,2.016+j*.045,z+.064,.408*Math.sqrt(1-j*j/21),j>0 ? .045 : .035+j*.005);
+    } else {
+      pixels(alt,id%3===1 ? [14,31,10,31,17] : [4,14,21,31,10],x+side*.307,2.011,z+.066,.049);
+      for(let k=0;k<3;k++)
+        panel(ink,x-side*(.09+k*.14),2.015,z+.068,.068,.026);
+    }
+    for(let j=0;j<7;j++)
+      panel('tube',x+.51*(j%2 ? 1 : -1)*(.2+.8*hf(id,125+j)),2.23+.11*hf(id,136+j),z+.068,.016,.016);
+  }
+
   box('slate',(X0+X1)/2,.065,-11.16,X1-X0,.2,10.04);
   box('slate',(X0+X1)/2,4,-23,X1-X0,8,.2);
   let end;
@@ -915,6 +962,18 @@ writeProp('midway', m => {
     const bay=freeBay(b,44);
     if(hf(bi,43)>.55 && bay>=0) cabinet(x0+(bay+.5)*BAY,bi);
     const ink=bi%2?'sherbet':'lagoon';
+    const word=shop>=0 ? 'TOKENS' : bi===13 ? 'SODA' : bi%3===0 ? 'TURBO' : 'ARCADE';
+    for(let j=0;j<b.n;j++) {
+      if(j===door || (shop>=0 && (j===shop || j===shop+1))) continue;
+      const x=x0+(j+.5)*BAY;
+      display(x,zf,bi*5+j,ink,word);
+      // Louvred vents under the windows. Skip the cabinet's service bay.
+      if(j!==bay && (bi+j)%2===0) {
+        box('plum',x,.554,zf+.153,1.051,.446,.078);
+        panel('slate',x,.554,zf+.201,.97,.372);
+        for(let i=-2;i<=2;i++) panel('plum',x,.554+i*.064,zf+.211,.914,.028);
+      }
+    }
     if (door>=0) {
       const x=x0+(door+.5)*BAY;
       box('plum',x,1.35,zf+.219,1.44,2.36,.062);
@@ -923,6 +982,12 @@ writeProp('midway', m => {
         panel(ink,x+.661*s,1.38,zf+.269,.029,2.18);
         panel('plum',x+.32*s,1.772,zf+.301,.494,1.18);
         for(const y of [1.393,1.442]) panel(ink,x+.32*s,y,zf+.312,.485,.019);
+        // Matched slashes of smoked film above the push bars.
+        for(const [offset,width] of [[0,.082],[.121,.027]]) {
+          const u=x+.32*s+offset, z=zf+.313;
+          m.quad('slate',[u-.217,1.65,z],[u-.217+width,1.65,z],
+            [u+.076+width,2.26,z],[u+.076,2.26,z],[0,0,1],[0,0],[1,0],[1,1],[0,1]);
+        }
         panel('plum',x+.32*s,.58,zf+.302,.494,.315);
         box('tube',x+.079*s,1.224,zf+.336,.028,.307,.048);
       }
@@ -946,7 +1011,6 @@ writeProp('midway', m => {
     } else if (door>=0 && (bi===7 || bi===9 || bi===14)) {
       canopy(x0+(door+.5)*BAY,zf,ink);
     } else if (door>=0 || w>5) {
-      const word=bi===13 ? 'SODA' : bi%3===0 ? 'TURBO' : 'ARCADE';
       marquee(cx,zf,Math.min(5.05,w-.33),word,ink);
     }
   }

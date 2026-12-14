@@ -44,29 +44,61 @@ void ui_draw(void) {
   float u = sz.y / 36.0f;
   static const cw_color PC[4] = { { 0.95f, 0.35f, 0.3f, 1 }, { 1.0f, 0.75f, 0.2f, 1 }, { 0.3f, 0.85f, 0.55f, 1 }, { 0.4f, 0.6f, 1.0f, 1 } };
   cw_r2d_begin(NULL);
-  /* the fighter cards: name, life bar, score and lives, each line under the last by its drawn size. When the score
-   * line is wider than the card (a big text size, a narrow screen) the lives go up beside the name instead */
-  float g_name = grow(u * 1.0f), g_score = grow(u * 0.9f), card_bottom = 0;
-  for (int i = 0; i < W.players; i++) {
-    const ent *p = &W.p[i];
-    float x = u * 1.2f + (float)i * (sz.x - u * 2.4f) / 4.0f, y = u * 1.0f, w = (sz.x - u * 2.4f) / 4.0f - u;
-    float bar_y = y + u * 1.3f * g_name, score_y = bar_y + u * 0.8f, ch = u * 3.8f + (score_y - (y + u * 2.1f)) + u * 1.1f * (g_score - 1);
-    cw_r2d_round_rect(cw_rect_make(x - u * 0.3f, y - u * 0.3f, w + u * 0.6f, ch), u * 0.4f, 6, cw_rgba(0, 0, 0, 0.45f));
-    if (y - u * 0.3f + ch > card_bottom) card_bottom = y - u * 0.3f + ch;
-    char b[64], lives[16];
-    snprintf(b, sizeof b, "%07d   x%d", p->score, p->lives);
-    snprintf(lives, sizeof lives, "x%d", p->lives);
-    bool split = text_w(b, u * 0.9f) > w;
-    if (split) snprintf(b, sizeof b, "%07d", p->score);
-    text(b, x, score_y, u * 0.9f, cw_rgba(1, 1, 1, 0.95f), false);
-    if (split) text(lives, x + w - text_w(lives, u * 1.0f), y, u * 1.0f, cw_rgba(1, 1, 1, 0.95f), false);
-    snprintf(b, sizeof b, "P%d %s", i + 1, DEFS[p->def].name);
-    text(b, x, y, u * 1.0f, PC[i], false);
-    bar(cw_rect_make(x, bar_y, w, u * 0.7f), p->hp / p->maxhp, p->hp / p->maxhp > 0.3f ? cw_rgba(0.9f, 0.25f, 0.2f, 1) : cw_rgba(1, 0.5f, 0.1f, 1), cw_rgba(0.1f, 0.1f, 0.1f, 0.8f));
-    if (p->refund > 0 && p->hp < p->maxhp) { /* the special's cost still to win back by landing blows: green after the bar */
-      float f0 = p->hp / p->maxhp, f1 = fminf(1, (p->hp + p->refund) / p->maxhp);
-      cw_r2d_round_rect(cw_rect_make(x + w * f0, bar_y + u * 0.12f, w * (f1 - f0), u * 0.46f), u * 0.15f, 4, cw_rgba(0.35f, 0.9f, 0.4f, 0.85f));
+  /* Match the number, stripe and health meter to the fighter's
+   * marker. Let the score wrap as a unit when larger type needs it. */
+  const cw_color ink=cw_rgba(.032f,.033f,.072f,.89f), paper=cw_rgba(1,.98f,.93f,1);
+  float name_h=u*1.3f*grow(u), score_h=u*1.17f*grow(.9f*u), card_bottom=0;
+  float step=(sz.x-1.8f*u)/4, w=step-1.32f*u;
+  /* Keep all meters on one baseline even when only the longest
+   * name needs the second row. Measure once for both passes. */
+  struct card {
+    char id[8], score[32], lives[16];
+    const char *name;
+    float name_x, life_x, score_x;
+  } cards[MAXP];
+  bool wrap=false;
+  for (int i=0;i<W.players;i++) {
+    const ent *p=&W.p[i];
+    struct card *c=&cards[i];
+    snprintf(c->id,sizeof c->id,"P%d",i+1);
+    snprintf(c->score,sizeof c->score,"%07d",p->score);
+    snprintf(c->lives,sizeof c->lives,"x%d",p->lives);
+    c->name=DEFS[p->def].name;
+    c->name_x=text_w(c->id,u)+.36f*u;
+    c->life_x=w-text_w(c->lives,.9f*u);
+    c->score_x=c->life_x-.48f*u-text_w(c->score,.9f*u);
+    if(c->score_x<c->name_x+text_w(c->name,u)+.5f*u) wrap=true;
+  }
+  for (int i=0;i<W.players;i++) {
+    const ent *p=&W.p[i];
+    const struct card *c=&cards[i];
+    float x=1.54f*u+i*step, y=.88f*u;
+    float by=y+name_h+(wrap ? score_h : 0), h=.57f*u;
+    float left=x-.39f*u, top=y-.16f*u, right=x+w+.37f*u, bottom=by+h+.2f*u;
+    cw_vec2 shape[5]={cw_v2(left,top),cw_v2(right,top),cw_v2(right,bottom-.36f*u),
+                      cw_v2(right-.36f*u,bottom),cw_v2(left,bottom)};
+    cw_r2d_polygon(shape,5,ink);
+    cw_r2d_rect(cw_rect_make(left,top,.13f*u,bottom-top),PC[i]);
+    card_bottom=fmaxf(bottom,card_bottom);
+    text(c->id,x,y,u,PC[i],false);
+    text(c->name,x+c->name_x,y,u,paper,false);
+    float sy=y+(wrap ? name_h : .06f*u);
+    text(c->score,wrap ? x : x+c->score_x,sy,.9f*u,paper,false);
+    text(c->lives,x+c->life_x,sy,.9f*u,PC[i],false);
+
+    float hp=fminf(1,fmaxf(0,p->hp/p->maxhp));
+    cw_r2d_rect(cw_rect_make(x,by,w,h),cw_rgba(.23f,.21f,.27f,1));
+    if (hp>0) {
+      cw_color fill=hp>.3f ? PC[i] : cw_rgba(1,.32f,.09f,1);
+      cw_r2d_rect(cw_rect_make(x,by,w*hp,h),fill);
+      cw_r2d_rect(cw_rect_make(x,by,w*hp,.1f*u),cw_rgba(1,1,1,.36f));
     }
+    /* The recoverable part of a special stays thin, even for P3. */
+    if (p->refund>0 && hp<1)
+      cw_r2d_rect(cw_rect_make(x+w*hp,by+h*.29f,w*fminf(1-hp,p->refund/p->maxhp),h*.42f),
+                  cw_rgba(.52f,1,.52f,1));
+    for(int j=1;j<10;j++)
+      cw_r2d_rect(cw_rect_make(x+w*.1f*j-.029f*u,by,.058f*u,h),ink);
   }
   /* a number over every fighter's head in its colour (players differ by more than colour) */
   for (int i = 0; i < W.players; i++) {
