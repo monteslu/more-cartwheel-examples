@@ -11,7 +11,7 @@
 
 #define MAXPART 32
 typedef struct anim_part { t3_object *o; int kind; float phase; t3_quat rest; } anim_part;
-enum { PK_FAN, PK_BLINK, PK_LAMP, PK_SIGN };
+enum { PK_FAN, PK_BLINK, PK_LAMP, PK_SIGN, PK_TRAIN };
 
 typedef struct stage_light { cw_node n; int kind; float score; bool shown; } stage_light;
 static struct {
@@ -89,12 +89,12 @@ void stage_load_head(int stage, cw_node parent) {
   for (int i = 0; i < sc->child_count && S.nparts < MAXPART; i++) {
     t3_object *o = sc->children[i];
     const char *nm = o->name ? o->name : "";
-    int kind = !strncmp(nm, "Fan", 3) ? PK_FAN : !strncmp(nm, "Blink", 5) ? PK_BLINK : !strncmp(nm, "Lamp", 4) ? PK_LAMP : !strncmp(nm, "Sign", 4) ? PK_SIGN : -1;
+    int kind = !strncmp(nm, "Fan", 3) ? PK_FAN : !strncmp(nm, "Blink", 5) ? PK_BLINK : !strncmp(nm, "Lamp", 4) ? PK_LAMP : !strncmp(nm, "Sign", 4) ? PK_SIGN : !strcmp(nm, "HarbourLine") ? PK_TRAIN : -1;
     if (kind < 0) continue;
     anim_part *p = &S.part[S.nparts++];
     p->o = o; p->kind = kind; p->rest = o->quaternion;
     p->phase = (float)(S.nparts * 37 % 100) * 0.0628f;
-    if (kind == PK_BLINK || kind == PK_SIGN) shadows(o, false);
+    if (kind == PK_BLINK || kind == PK_SIGN || kind == PK_TRAIN) shadows(o, false);
   }
   for (int i = 0; i < 2; i++) {
     char nm[8];
@@ -191,6 +191,10 @@ void stage_frame(const ft_game *g, float dt) {
   for (int i = 0; i < S.nparts; i++) {
     anim_part *p = &S.part[i];
     switch (p->kind) {
+    case PK_TRAIN:
+      /* Cross at 12 m/s. Both ends of the loop are beyond the widest shot. */
+      p->o->position.x = -96.0f + .2f * (float)((g->tick + 240u) % 960u);
+      break;
     case PK_FAN: { float s, c; cw_sincos(t * 6.0f + p->phase, &s, &c); p->o->quaternion = (t3_quat){ 0, s, 0, c }; break; }
     case PK_BLINK: { float k = (float)((g->tick + (unsigned)(p->phase * 40)) % 90) < 12 ? 1.0f : 0.0f; p->o->visible = k > 0; break; }
     case PK_LAMP: { /* a slow sway, stirred by the wind of the fight */

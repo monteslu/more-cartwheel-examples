@@ -3,7 +3,7 @@
 // The fight happens on the plane z = 0 between x = -4.4 and 4.4; the camera looks down -z from 5 to 15 m away, so the
 // floor runs toward the camera and everything else is layered behind (near dressing, mid buildings, far silhouettes)
 // for depth. Animated pieces are separate named nodes the game moves: Fan* (spin about y), Blink* (aircraft lights),
-// Lamp* (swaying lanterns, pivot at the top), Sign* (neon that flickers). Every model here is made by our own code.
+// Lamp* (swaying lanterns, pivot at the top), Sign* (neon that flickers). HarbourLine (train crossing the suspension bridge).
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Glb } from './gltf-writer.mjs';
@@ -15,6 +15,7 @@ const hf = (i, salt) => { let h = (Math.imul(i + 1, 2654435761) ^ Math.imul(salt
 const PI = Math.PI;
 
 const DEFS = {
+  carriage: { set:null, tint:[.055,.043,.036], emissive:[.56,.27,.11] },
   drum_skin: { set:null, tint:[.84,.65,.41], rough:.89 },
   brass: { set: 'lacquer', tint: [.9,.53,.17], rough: .36, metal: .64 },
   petal: { set:null, tint:[.95,.29,.31], rough:.86 },
@@ -107,6 +108,40 @@ function acUnit(st, m, x, y, z, i) {
   st.part('Fan' + i, [x, y + 1.2, z], (f) => { for (let k = 0; k < 4; k++) { const a = (k / 4) * PI * 2; f.box('steel', [Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2], [0.34, 0.015, 0.09], { uv: 1 }); } f.cyl('steel_dark', [0, 0, 0], 0.07, 0.04, { n: 10, uv: 1 }); });
 }
 
+// Seen across the harbour from a narrow range of angles. Give the cars
+// depth with a roof and underframe, then batch the near-side details.
+function harbourLine(st, deck, z) {
+  st.part('HarbourLine', [-48,deck,z], b => {
+    const panel = (mat,x,y,w,h,d) => b.quad(mat,
+      [x-w/2,y-h/2,d],[x+w/2,y-h/2,d],[x+w/2,y+h/2,d],[x-w/2,y+h/2,d],
+      [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+    b.box('steel_dark',[0,.54,0],[41.3,.52,2.2],{uv:2});
+    for (let car=0; car<3; car++) {
+      const x = (car-1)*14;
+      b.box('steel',[x,1.86,0],[13.6,2.38,2.6],{uv:2});
+      b.box('steel_dark',[x,3.14,0],[9.4,.23,2.05],{uv:2});
+      panel('steel_red',x,1.09,13.52,.46,1.32);
+      panel('steel_dark',x,2.18,13.52,1.22,1.32);
+      for (let i=0; i<10; i++) {
+        const u = x+(i-4.5)*1.32, door = i===1 || i===8;
+        const blind = door ? 0 : .28*hf(i+car*10,32);
+        panel('carriage',u,2.16-blind/2,door ? .96 : 1.11,door ? .98 : .84-blind,1.35);
+        if (door) panel('steel_dark',u,1.76,.12,2.05,1.39);
+        else if (hf(car,i)>.42) {
+          const seat = u+.53*hf(i,car)-.26, y = 1.89+.2*hf(i,car+18);
+          b.quad('steel_dark',[seat-.25,1.7,1.38],[seat+.25,1.7,1.38],
+            [seat+.13,y-.07,1.38],[seat-.13,y-.07,1.38],
+            [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+          b.cyl('steel_dark',[seat+.023,y,1.4],.126,.05,{axis:'z',n:8});
+        }
+      }
+      for (const side of [-1,1]) panel('steel_dark',x+side*4.7,.26,2.1,.5,1.15);
+    }
+    panel('bulb_warm',20.52,1.23,.44,.28,1.4);
+    panel('red_light',-20.52,1.23,.44,.28,1.4);
+  });
+}
+
 // ── stage 1: a rooftop at dusk over the city ─────────────────────────────
 function stage1() {
   const st = new Stage(), m = st.m;
@@ -175,10 +210,13 @@ function stage1() {
   // share the rail material. The lamps follow the sag of the main cable.
   const deck = -1.6, z = -57, crown = 8.45;
   m.box('steel_dark', [0, deck-.36, z], [104,.72,4], {uv:3});
+  harbourLine(st,deck,z);
   for (const x of [-13, 27]) {
     for (const side of [-1,1]) {
       const px = x+side*.92;
-      m.box('concrete_dark', [px, (crown+Y0)/2, z], [.78,crown-Y0,4.8], {uv:2});
+      // Leave a clear opening for the train between the tower legs.
+      for (const dz of [-2,2])
+        m.box('concrete_dark', [px, (crown+Y0)/2, z+dz], [.78,crown-Y0,.8], {uv:2});
       m.box('steel', [px,crown,z], [.98,.55,5], {uv:1});
       m.box('red_light', [px,crown+.44,z], [.22,.36,.22]);
     }
@@ -214,9 +252,24 @@ function stage1() {
     m.box('steel_dark', [x, 2.4, -23.09], [0.86, 0.32, 0.32], { uv: 1 });
   }
   m.box('steel', [12.8, 2.18, -23.7], [11.9, 0.13, 1.02], { uv: 1 });
+  // Insulated pipe runs, split collars and brackets behind the ring.
+  for (const x of [-2.2,-.42,1.5,3.42,5.2]) {
+    m.box('steel_dark',[x,.48,-9.7],[.13,.97,.18],{uv:1});
+    for (const [y,z,r] of [[.35,-9.4,.2],[.75,-9.5,.14]]) {
+      m.cyl('steel_dark',[x,y,z],r,.11,{axis:'x',n:12});
+      m.box('steel',[x,y-r-.024,z],[.22,.05,.48],{uv:1});
+    }
+  }
+  for (const x of [-1.62,3.92]) {
+    for (const dx of [-.07,.07])
+      m.cyl('steel_red',[x+dx,.35,-9.4],.237,.085,{axis:'x',n:14});
+  }
   // Edge detail on the parapet and louvres on the ducts behind the spectators.
   m.box('steel', [0, 1, -10.2], [32, 0.065, 0.52], { uv: 1 });
   for (const [x, z] of [[-4.5, -8.6], [-2.9, -8.6], [5.5, -8.8]]) {
+    for (const side of [-1,1])
+      m.box('steel',[x+side*.565,.55,z+.585],[.052,.97,.084],{uv:1});
+    m.box('steel_red',[x+.37,1.022,z+.56],[.25,.069,.026],{uv:1});
     m.box('steel_dark', [x, 0.55, z + 0.559], [1.08, 0.78, 0.02], { uv: 1 });
     for (let i = 0; i < 7; i++)
       m.box('steel', [x, 0.245 + i * 0.102, z + 0.593], [1, 0.041, 0.06], { uv: 1 });
