@@ -373,6 +373,7 @@ static void shell_walls(float half, float h, int wall, int floor, cw_color trim)
   block(0, 0, half + 0.5f, half * 2 + 2, h, 1, wall);
   block(-half - 0.5f, 0, 0, 1, h, half * 2, wall);
   block(half + 0.5f, 0, 0, 1, h, half * 2, wall);
+  if (A.id == 2) return; /* Gallery windows and route signs have their own lighting. */
   strip(0, 2.2f, -half + 0.1f, half * 2 - 2, 0.08f, 0.05f, trim, 2.5f);
   strip(0, 2.2f, half - 0.1f, half * 2 - 2, 0.08f, 0.05f, trim, 2.5f);
   strip(-half + 0.1f, 2.2f, 0, 0.05f, 0.08f, half * 2 - 2, trim, 2.5f);
@@ -2454,8 +2455,8 @@ static void basin_intake(float x, float z) {
 
 /* Read the four tunnel mouths clockwise from the central island.
  * Keep both ends of each lintel inside the stair openings. */
+static const int terrace_bay[] = {1,3,4,2};
 static void basin_sign(int i) {
-  static const int bay[] = {1,3,4,2};
   wall_frame f = wall_of(i,12);
   on_wall(&f,0,-.02f,3.39f,2.04f,1.58f,.11f,K_METAL);
   on_wall(&f,0,.08f,3.47f,1.84f,1.41f,.043f,K_GIRDER);
@@ -2468,7 +2469,59 @@ static void basin_sign(int i) {
   }
   f.cx += .136f*f.nx;
   f.cz += .136f*f.nz;
-  bay_number(f,bay[i],4.17f,&MB[K_LAMP]);
+  bay_number(f,terrace_bay[i],4.17f,&MB[K_LAMP]);
+}
+
+/* The return corridor faces away from the pit. Carry the same bay
+ * number through to both approaches, with chevrons toward the water.
+ * Stop short of the stair doors at 15 m on N/S and 16.8 m on E/W. */
+static void terrace_return(int i) {
+  wall_frame f = wall_of(i^1,-21.6f);
+  float limit = (i<2 ? 15.f : 16.8f)-1.48f;
+  on_wall(&f,0,-.012f,3.03f,limit*2,.48f,.23f,K_GIRDER);
+  on_wall(&f,0,.21f,3.09f,3.36f,.31f,.062f,K_METAL);
+  on_wall(&f,0,.26f,3.17f,2.52f,.12f,.03f,K_LAMP);
+  for (int side=-1; side<=1; side+=2) {
+    float c = side*(limit+1.76f)*.5f, len = limit-1.76f;
+    on_wall(&f,c,-.012f,.01f,len,.76f,.06f,K_CLAD);
+    on_wall(&f,c,.037f,.73f,len,.102f,.067f,K_METAL);
+    on_wall(&f,c,.027f,.14f,len,.078f,.053f,K_GIRDER);
+    on_wall(&f,c,.19f,3.37f,len,.052f,.11f,K_METAL);
+    for (int j=0;j<3;j++) {
+      float s=side*(1.9f+j*(limit-2.05f)*.5f);
+      on_wall(&f,s,-.01f,.012f,.19f,3.48f,.16f,K_METAL);
+      on_wall(&f,s,.13f,2.77f,.23f,.76f,.19f,K_GIRDER);
+      on_wall(&f,s,.13f,.015f,.27f,.51f,.058f,K_GIRDER);
+    }
+    float s=side*3.47f;
+    on_wall(&f,s,-.008f,1.03f,2.72f,1.60f,.063f,K_METAL);
+    on_wall(&f,s,.044f,1.11f,2.55f,1.44f,.054f,K_GIRDER);
+    wall_frame sign=f;
+    sign.cx += f.tx*side*3.83f + .11f*f.nx;
+    sign.cz += f.tz*side*3.83f + .11f*f.nz;
+    bay_number(sign,terrace_bay[i],1.83f,&MB[K_LAMP]);
+    t3_quat yaw=t3_quat_from_axis_angle(v3(0,1,0),f.yaw);
+    for (int k=-1;k<=1;k+=2) {
+      t3_quat tilt=t3_quat_from_axis_angle(v3(0,0,1),side*k*.79f);
+      t3_vec3 p=v3(f.cx+f.tx*side*2.68f+.113f*f.nx,1.83f+.187f*k,f.cz+f.tz*side*2.68f+.113f*f.nz);
+      mb_box(&MB[K_LAMP],p,t3_quat_multiply(yaw,tilt),v3(.606f,.116f,.041f),1,TINT[K_LAMP]);
+    }
+    /* The louvres sit inside a folded steel frame. Two return pipes
+     * share its upper edge, with separate collars at each bracket. */
+    float vent=side*(limit-2.94f);
+    on_wall(&f,vent,-.015f,1.19f,3.72f,1.26f,.079f,K_METAL);
+    on_wall(&f,vent,.058f,1.295f,3.52f,1.05f,.026f,K_GRATE);
+    for (int j=0;j<5;j++)
+      on_wall(&f,vent,.077f,1.39f+.20f*j,3.47f,.063f,.057f,K_METAL);
+    for (int j=0;j<2;j++)
+      on_wall(&f,vent+side*(j-.5f)*1.17f,.08f,1.27f,.07f,1.10f,.086f,K_GIRDER);
+    for (int j=0;j<2;j++) {
+      float y=2.71f+.14f*j;
+      on_wall(&f,c,.042f,y,len,.086f,.085f,K_CLAD);
+      for (int k=0;k<4;k++)
+        on_wall(&f,c+(k-1.5f)*len*.24f,-.008f,y-.019f,.086f,.124f,.154f,K_METAL);
+    }
+  }
 }
 
 static void dress_terraces(const palette *p) {
@@ -2495,6 +2548,7 @@ static void dress_terraces(const palette *p) {
     for (int k = -3; k <= 3; k++) {
       float s = k*7.3f;
       on_wall(&f, s, -.01f, 1.44f, 3.54f, 1.29f, .075f, K_METAL);
+      on_wall(&f, s, .048f, 1.39f, 3.71f, .106f, .22f, K_METAL);
       on_wall(&f, s, .06f, 1.57f, 3.24f, 1.03f, .04f, K_WINDOW);
       for (int j = -1; j <= 1; j++)
         on_wall(&f, s+j*.81f, .09f, 1.53f, .072f, 1.14f, .067f, K_METAL);
@@ -2508,6 +2562,7 @@ static void dress_terraces(const palette *p) {
     wall_frame island = wall_of(i^1, -3.5f);
     float sx = (i&1) ? 1 : -1, sz = (i&2) ? 1 : -1;
     terrace_station(sx,sz);
+    terrace_return(i);
     basin_sign(i);
     float x = sx*6.75f, z = sz*6.75f;
     basin_intake(x,z);
@@ -4540,6 +4595,10 @@ static void skyline(int id) {
   t3_mesh *mesh = t3_mesh_new(geo, mt);
   mesh->base.cast_shadow = false;
   mesh->base.receive_shadow = true; /* out past the shadow's reach it reads as lit; kept for the level's program */
+  /* The skyline surrounds the map, so sorting by its centre often
+   * shades a whole city behind an opaque tunnel. Draw it after the
+   * nearer opaque level meshes, still before transparency. */
+  mesh->base.render_order = 1;
   cw_node n = cw_node_new("MeshInstance3D", "Skyline");
   cw_node_add_child(A.root, n);
   cw_mesh3d_set_procedural(n, mesh);

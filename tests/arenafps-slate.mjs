@@ -7,7 +7,7 @@ import {resolve} from 'node:path';
 import {readImage} from '../deps/cartwheel-engine/tools/lib/png.mjs';
 import {romdev} from './lib/romdev.mjs';
 
-function floorStats({w,h,rgba}, x0,y0,x1,y1) {
+function patchStats({w,h,rgba}, x0,y0,x1,y1) {
   const light = i => (rgba[i]+2*rgba[i+1]+rgba[i+2])/4;
   let n=0, edges=0, bright=0, total=0;
   for (let y=Math.floor(y0*h); y<y1*h; y++) for (let x=Math.floor(x0*w); x<x1*w; x++) {
@@ -37,12 +37,27 @@ try {
     const path=resolve(dir,gpu+'.png');
     await rd.shot(path,6);
     const image=readImage(path);
-    const far=floorStats(image,.04,.644,.49,.726);
-    const near=floorStats(image,.02,.8,.58,.977);
+    const far=patchStats(image,.04,.644,.49,.726);
+    const near=patchStats(image,.02,.8,.58,.977);
     console.log(gpu,{far,near});
     assert.ok(near.mean>18 && near.mean<55,'foreground exposure');
     assert.ok(near.edges>.005 && near.edges<.065,'missing texture or harsh grid');
     assert.ok(far.bright>.0006 && far.bright<.02,'missing or excessive lamp highlights');
+    // From the return corridor, both signs should stand out from the
+    // wall and the panes should still have dark gaps between them.
+    await rd.cmd('keyart at,.3,1.6,25.45,0,1.52,21.4 0');
+    const gate=resolve(dir,gpu+'-bay03.png');
+    await rd.shot(gate,6);
+    const signs=readImage(gate);
+    for(const x of [.11,.71]) {
+      const ink=patchStats(signs,x,.24,x+.18,.60).bright;
+      assert.ok(ink>.08 && ink<.21,'missing or washed-out bay sign '+ink);
+    }
+    await rd.cmd('keyart at,-1,1.65,-22.15,2,1.8,-26 0');
+    const panes=resolve(dir,gpu+'-north.png');
+    await rd.shot(panes,6);
+    const glass=patchStats(readImage(panes),.04,.32,.41,.51).bright;
+    assert.ok(glass>.13 && glass<.27,'missing glazing or light across panes '+glass);
     for(const key of ['cw.three.undrawn','cw.three.missing','level.coplanar_left'])
       assert.equal(await rd.read(key),0,key);
   }
