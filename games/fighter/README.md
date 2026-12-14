@@ -96,6 +96,8 @@ Press punch on the select screen to switch Versus to Training. It shows the last
 
 - `tools/framedata.mjs`: the frame data table from `assets/data/moves.txt` (`--json`, `--csv`, `--fighter id`), and a checker. The file is the one the game reads: edit a move, run the tool, play it.
 - Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs specials node tests/fighter-specials.mjs` after building `fighter_test`. The GL and WebGPU runs play 16 specials. Tempo’s four moves also check both heel and toe clearances through the return to guard. They measure the drawn head, chest, hands, knee and ankles on the move clock to catch mismatched poses, slipping feet and a spin that reverses during recovery.
+- Run `node tests/fighter-sockets.mjs` after regenerating the roster. It checks that each eye is covered from the temple and the centre of the pupil faces out through the lids in the rest pose.
+- Run `node tests/fighter-beard.mjs` after changing Grit’s face. It checks the central beard weights and the clearance below his lower teeth as the jaw opens.
 - Run `node tests/fighter-soles.mjs` after regenerating the fighters. It checks the exported heel and forefoot against the points used by the leg solver and verifies that each sole moves rigidly with its foot.
 - Run `node tests/fighter-obi.mjs` after changing Bolt. It checks both belt chains, the skin weights at each bend and the stripes on the free ends.
 - Run `node tests/fighter-shoulders.mjs` after changing Grit. It checks that the exported chest connects to both arms and that adjacent triangles agree along the shoulder seams. It also checks that the outer edges of the trunks tuck inside the belt.

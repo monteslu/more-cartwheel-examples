@@ -1028,16 +1028,33 @@ function build(sp) {
     }
   }
   if (sp.goatee) {
-    // Beard follows the jaw, keeping the upper lip free to articulate.
-    for (let i=-9;i<=9;i++) {
-      const x=i*.0066, h=Math.abs(i)/9;
-      const jaw = () => [[BI.Jaw,1]];
-      const y = head.layout.yE-.097+.024*h;
-      const root = head.surf(x,y,-.007);
-      lock(root,add(root,[0,-.021,.017]),add(root,[-x*.32,-.038+.018*h+.003*Math.cos(4*i),-.005]),.009,1.32,jaw);
-      // Shorter tufts graduate the contour into the painted stubble.
-      const fringe = head.surf(x,y+.009+.002*Math.sin(4*i),-.002);
-      lock(fringe,add(fringe,[0,-.008,.006]),add(root,[-x*.06,-.016,.005]),.004,.92,jaw);
+    // Wrap the chin in a single tapered mass. The contour dips below the
+    // lip and rises toward the ear, fading into the stubble at each end.
+    const beard = (t,phi) => {
+      const side = Math.abs(phi);
+      const top = -.084+.039*ss(.30,1.36,side)+.0012*Math.sin(43*phi);
+      const y = lerp(-.126+.033*ss(.15,1.48,side),top,t);
+      const {point,jaw} = head.jawSurface(y,phi);
+      const fade = ss(1.49,.71,side);
+      const fibers = .0008*Math.cos(49*phi+t)+.0005*Math.cos(76*phi-2*t);
+      const depth = (.005+.005*(1-t)+fibers)*fade*ss(1,.60,t)-.0015;
+      const drop = .007*fade*(1-t)**2;
+      return {p:add(point,[depth*Math.sin(phi),-drop,depth*Math.cos(phi)]),jaw};
+    };
+    const rings = Array.from({length:17},(_,i)=>({
+      c:head.layout.toWorld([0,-.126+.04*i/16,.04]),ru:.065,rv:.06,
+      surface:a=>beard(i/16,FRONT-a).p
+    }));
+    m.loft('hair',rings,{n:80,arc:[FRONT-1.5,FRONT+1.5],tile:.14,
+      weights:(k,p,a)=>{
+        const w=beard(k/16,FRONT-a).jaw;
+        return [[BI.Jaw,w],[BI.Head,1-w]];
+      }});
+    // A few tapered curls turn under the point of the chin.
+    for (let i=-6;i<=6;i++) {
+      const a=i*.112, root=beard(.56,a).p, tip=beard(.09,a).p;
+      const arch=add(beard(.29,a).p,[.002*Math.sin(i),-.004,.006]);
+      lock(root,arch,add(tip,[0,-.001+.001*Math.sin(5*i),-.003]),.004,.78,()=>[[BI.Jaw,1]]);
     }
   }
   // A continuous hairline from the temples around the ears to the nape.
