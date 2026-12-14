@@ -968,8 +968,13 @@ function build(sp) {
   if (sp.shades) {
     // Dual inset lenses follow the brow and wrap around the temples.
     const glass = headRing(.36,1.05,.006);
-    m.loft('shades',[headRing(.30,1.05,.006),headRing(.4,1.05,.006)],
-           {arc:[FRONT-1.62,FRONT+1.62],bone:BI.Head,n:22,tile:.28});
+    // Continue the band behind the ear pieces. The rolled edges tuck
+    // into the scalp so the band stays closed during a profile turn.
+    m.loft('shades', [.24,.26,.30,.40,.44,.46].map((t,i)=>
+      headRing(t,1.05,[-.008,.004,.006,.006,.004,-.008][i])),
+      {bone:BI.Head,n:40,tile:.28});
+    m.loft('trim',[headRing(.32,1.05,.007),headRing(.36,1.05,.007)],
+      {arc:[BACK-1.62,BACK+1.62],bone:BI.Head,n:24,tile:.25});
     for (const s of [-1,1]) {
       const angle = s*.37, u=[Math.cos(angle),0,-Math.sin(angle)];
       const v=[Math.sin(angle),0,Math.cos(angle)];
@@ -982,19 +987,14 @@ function build(sp) {
       m.capsule('glow',add(frame,add(mul(v,.023),[-.014,.005,0])),
                 add(frame,add(mul(v,.023),[.014,.008,0])),.002,.002,{bone:BI.Head,caps:1,n:5});
     }
-    for (let i=0;i<8;i++) {
-      const a=.61-i*.24;
-      const root=add(hc,[0,Math.cos(a)*HY*.8,Math.sin(a)*RZ*.84]);
-      lock(root,add(root,[.022*Math.sin(i),.164,.068-i*.027]),
-           add(root,[.036*Math.sin(i),.164+.033*Math.sin(4*i)-.016*i,-.056-i*.03]),.035,1.1);
-      for (const s of [-1,1]) {
-        lock(add(root,[s*.017,.008,0]),add(root,[s*.042,.15,.08-i*.025]),
-             add(root,[s*.027+.026*Math.cos(i*3),.159+.019*Math.cos(i)-.016*i,-.075-i*.031]),.014,.93);
-      }
-    }
     for (const s of [-1,1]) {
       m.ellipsoid('shades',add(hc,[s*R,HY*.27,.012]),.014,.033,.031,{n:10,steps:5,bone:BI.Head});
-      m.ellipsoid('glow',add(hc,[s*(R+.012),HY*.27,.012]),.005,.017,.016,{n:10,steps:5,bone:BI.Head});
+      const hub = (material,x,r) => m.ellipsoid(material,add(hc,[s*(R+x),HY*.27,.012]),
+        .005,r,r,{n:14,steps:6,bone:BI.Head});
+      hub('metal',.011,.025);
+      hub('trim',.013,.020);
+      hub('shades',.015,.016);
+      hub('glow',.017,.009);
     }
   }
   if (sp.goatee) {
@@ -1078,21 +1078,44 @@ function build(sp) {
       card(pts, 0.024 * HS, 0.006 * HS, 0, onHead);
     }
   }
-  if (cardStyle && hairCut === 'mohawk') { // a crest of tall stiff tufts along the midline, splayed a little, tips raked back, over a solid core
-    for (let i = 0; i < 7; i++) {
-      const u = i / 6, ang = lerp(0.55, -1.75, u), dir = norm([0, Math.cos(ang) * 0.9 + 0.1, Math.sin(ang) + 0.15]);
-      const base = add(hc, [0, Math.cos(ang) * HY * 0.9, Math.sin(ang) * RZ * 0.9]);
-      const h = (0.1 + 0.05 * Math.sin(u * PI)) * HS * (sp.mohawk ?? 1);
-      m.cone('hair', base, add(base, mul(dir, h)), 0.026 * HS, { ratio: 0.4, U: [0, -dir[2], dir[1]], V: X, weights: () => (u > 0.6 ? [[BI.Head, 0.6], [BI.HairA, 0.4]] : [[BI.Head, 1]]), n: 8, bend: [0, -0.01, -0.035] });
-    }
-    for (let i = 0; i < 70; i++) {
-      const u = i / 69, ang = lerp(0.62, -1.7, u), base = add(hc, [(rnd() - 0.5) * 0.022 * HS, Math.cos(ang) * HY * 0.97, Math.sin(ang) * RZ * 0.97]);
-      const h = (0.072 + 0.041 * Math.sin(u * PI) + 0.016 * rnd()) * HS * (sp.mohawk ?? 1), n = norm(sub(base, hcC));
-      const dir = add(n, [(rnd() - 0.5) * 0.25, 0.25, -0.15]);
-      const pts = grow(base, dir, h, 5, (k, q, d) => add(d, [0, -0.02 * k, -0.07 * k]));
-      const w = (u > 0.55 ? [[BI.Head, 0.6], [BI.HairA, 0.4]] : [[BI.Head, 1]]), tw = rnd() * PI;
-      card(pts, 0.03 * HS, 0.004 * HS, PI / 2 + (rnd() - 0.5) * 0.4, () => w); card(pts, 0.022 * HS, 0.004 * HS, tw, () => w);
-    }
+  if (cardStyle && hairCut === 'mohawk') {
+    // Sweep the crest from the forehead down to the nape. Each row
+    // sets the root angle, lift, rake and lateral sweep in head space.
+    const crest = [
+      [.69,.139,.048,-.022], [.49,.171,.088,.019],
+      [.27,.149,.119,-.009], [.04,.154,.153,.018],
+      [-.21,.128,.161,.006], [-.48,.092,.151,-.012],
+      [-.78,.073,.148,.014], [-1.04,.041,.113,-.008],
+      [-1.30,.033,.091,.005], [-1.57,.013,.055,-.004],
+    ];
+    crest.forEach(([a,lift,rake,sweep],i) => {
+      const size = HS * (sp.mohawk ?? 1), taper = 1 - .46 * ss(5,10,i);
+      const base = add(hc,[0,Math.cos(a)*HY*.86,Math.sin(a)*RZ*.88]);
+      const flex = .16 + .41*ss(1,8,i);
+      // Keep the roots fixed to the skull. Give the longer tips the
+      // same spring influence on solid locks and translucent strands.
+      const skin = t => {
+        const w = flex * ss(.16,1,t);
+        return [[BI.Head,1-w],[BI.HairA,w]];
+      };
+      for (const side of [0,-1,1]) {
+        const spread = side*taper;
+        const root = add(base,[spread*.014,0,0]);
+        const bend = add(root,mul([spread*.023-sweep*.3,lift*.96+.016*taper,
+          .039*taper-rake*.45],size));
+        const tip = add(root,mul([sweep+spread*.03,lift*(side ? .79+.1*rnd() : 1),
+          -rake*(side ? .72+.2*rnd() : 1)],size));
+        lock(root,bend,tip,(side ? .014 : .026)*taper*size,1.02,k=>skin(k/8));
+        for (let j=0;j<3;j++) {
+          const end = add(tip,mul([(rnd()-.5)*.015,.010*rnd(),-.012*rnd()],size*taper));
+          const path = Array.from({length:7},(_,k)=>{
+            const t=k/6;
+            return add(add(mul(root,(1-t)**2),mul(bend,2*t*(1-t))),mul(end,t*t));
+          });
+          card(path,.023*size*taper,.003*size,(rnd()-.5)*2.4,skin);
+        }
+      }
+    });
   }
   if (cardStyle && hairCut === 'ponytail') { // hair swept back over the scalp to a tie at the crown, the tail on its spring bones
     const tie = add(hc, [0, HY*.43, -RZ*.94]);
