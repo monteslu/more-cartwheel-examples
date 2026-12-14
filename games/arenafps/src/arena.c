@@ -707,11 +707,12 @@ static float sk_rnd(uint32_t *s);
 
 /* Half-buried clusters of weathered stones. Share the gravel batch.
  * Sink each corner into its own triangle even on a convex ridge. */
-static void field_stone(float x, float z, float size, uint32_t *seed) {
+static void ground_stone(float x, float z, float size, uint32_t *seed, float (*surface)(float,float)) {
   mesh_build *b = &MB[K_CLAD];
+  float base = surface(x,z);
   float h = size * (.31f + .29f*sk_rnd(seed));
   float tint = .54f + .46f*sk_rnd(seed);
-  int top = mb_vert(b, v3(x,bg_height(x,z)+h,z), v3(0,1,0), .5f,.5f);
+  int top = mb_vert(b, v3(x,base+h,z), v3(0,1,0), .5f,.5f);
   mb_color(b, top, tint, tint*.95f, tint*.86f);
   for (int i=0; i<5; i++) {
     float sn, cs;
@@ -719,8 +720,8 @@ static void field_stone(float x, float z, float size, uint32_t *seed) {
     float r = size*(.76f+sk_rnd(seed)*.44f);
     float u = x+sn*r, v = z+cs*r*.73f;
     t3_vec3 n = v3(.8f*sn,.6f,.8f*cs);
-    int a = mb_vert(b, v3(u,bg_height(u,v)-.05f,v), n, .5f+sn*r,.5f+cs*r);
-    int d = mb_vert(b, v3(x+sn*r*.68f,bg_height(x,z)+h*(.52f+.4f*sk_rnd(seed)),z+cs*r*.51f), n, .5f+sn*r*.7f,.5f+cs*r*.7f);
+    int a = mb_vert(b, v3(u,surface(u,v)-.05f,v), n, .5f+sn*r,.5f+cs*r);
+    int d = mb_vert(b, v3(x+sn*r*.68f,base+h*(.52f+.4f*sk_rnd(seed)),z+cs*r*.51f), n, .5f+sn*r*.7f,.5f+cs*r*.7f);
     mb_color(b, a, .24f,.22f,.19f);
     mb_color(b, d, tint*.82f,tint*.75f,tint*.68f);
   }
@@ -729,6 +730,10 @@ static void field_stone(float x, float z, float size, uint32_t *seed) {
     mb_quad(b,a,d,d+1,a+1);
     mb_tri(b,a+1,d+1,top);
   }
+}
+
+static void field_stone(float x, float z, float size, uint32_t *seed) {
+  ground_stone(x,z,size,seed,bg_height);
 }
 
 /* Share the opaque ivy batch so distant slopes need no alpha sorting. */

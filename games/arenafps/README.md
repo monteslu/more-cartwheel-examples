@@ -242,8 +242,11 @@ is built for Farmlands.
   sample rock strata in world space. In Courtyard the rock normals fade out below the cliffs
   to keep the plaster and foliage smooth. Check the ridge and village at 1920 × 1080 with
   `node deps/cartwheel-engine/tools/with-gpu-suite.mjs village node tests/arenafps-courtyard.mjs`.
-  Skyvault samples each mountain texel on the same triangle split used by the renderer. Tilted beds
-  of rock form shelves across the near slopes. Deep cracks expose stone through the snow.
+  Skyvault samples each mountain texel on the same triangle split used by the renderer.
+  The snow mask blends the slope of that face with its smoothed normal so the snow
+  settles on ledges and leaves the cliffs exposed. The texture builder caches both
+  face slopes for one ring of cells at a time. The causeway ends use a lower central
+  shelf to keep the cable cars in view. The rock and sedge meshes are decorative.
   Mist collects on the gorge floor and between ridges, leaving the inner shelves clearer.
   Firs take root on triangles whose face normals have an up component of at least 0.65.
   The apparent height of a tree from the causeway determines whether it gets three, four
