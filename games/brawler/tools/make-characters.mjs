@@ -1859,7 +1859,9 @@ function build(sp) {
     }
     const legLod = m.lod;
     if (hero) m.lod = 1;
-    m.loft(bottom === 'none' ? 'skin' : 'pants', rr, { n: hero ? 32 : 24, weights: (k, P) => legW(P, sd), tile: 0.5, uvFn:legUV });
+    // Mirror the denim cut so its pockets only appear on the outer hips.
+    const cutUV = sp.name==='rook' && sx<0 ? (p,k,j,n,a)=>legUV(p,k,j,n,PI-a) : legUV;
+    m.loft(bottom === 'none' ? 'skin' : 'pants', rr, { n: hero ? 32 : 24, weights: (k, P) => legW(P, sd), tile: 0.5, uvFn:cutUV });
     m.lod = legLod;
     if (sp.cuffs) { // turned-up hems: a band of the lighter reverse of the denim, a rolled top edge and a stitched lower fold
       const cy = pantsEnd - 0.004, ch = 0.068, cl = loose + 0.016;
@@ -1939,14 +1941,39 @@ function build(sp) {
       };
       const outerA = sx > 0 ? 0 : PI;
       if (bottom === 'cargo') {
+        // Match the trouser mesh's angular samples and ring heights. Offset
+        // after shaping the seat so the pocket stays outside the upper leg.
+        const lod = m.lod;
+        m.lod = 1;
+        const step = PI/16;
+        const rows = rr.filter(r=>r.c[1] <= yHip-.122 && r.c[1] >= yHip-.323);
+        const layer = (mat,start,end,half,n,depth,uvFn) => {
+          const rings = rows.slice(start,end+1).map((r,i)=>({
+            ...r, shape:(p,a)=>{
+              r.shape?.(p,a);
+              const d = depth(i,Math.abs(a-outerA)/step);
+              p[0] += d*Math.cos(a);
+              p[2] += d*Math.sin(a);
+            }
+          }));
+          m.loft(mat,rings,{arc:[outerA-half,outerA+half],n,weights:ww,tile:.27,uvFn});
+        };
+        const last = rows.length-1;
+        // Turn the gusset into the trouser seam and roll the lower edge
+        // of the flap back against the pouch. Separate UVs for the hems.
+        layer('pants',0,last,3*step,6,(i,j)=>
+          Math.min(i,last-i,3-j)<.5 ? .0015 : .022+.003*j,
+          (p,k,j,n)=>[.06+.36*j/n,.944-.063*k/last]);
+        layer('pants',0,4,3*step,6,(i,j)=>
+          .003+[0,.031,.034,.036,.021][i]*(1-.96*ss(2,3,j)),
+          (p,k,j,n)=>[.56+.36*j/n,.941-.014*k]);
+        layer('belt',1,5,.094,3,i=>[.034,.042,.043,.033,.022][i]);
+        const r=rows[2], p=[lx+sx*r.ru*r.mod(outerA),r.c[1],0];
+        r.shape?.(p,outerA);
+        p[0]+=sx*.043;
+        m.ellipsoid('buckle',p,.004,.008,.008,{n:8,steps:4,weights:ww});
+        m.lod = lod;
         panel('belt',yKn+.14,yKn+.087,null,.007);
-        const pocket = (mat, dy, height, depth) => m.ellipsoid(mat,
-          [lx+sx*(legR*1.06+.019), yHip-dy,.008],depth,height,.078,
-          {e:5,n:13,steps:7,weights:ww,tile:.28,uvFn:spareUV});
-        pocket('pants',.235,.095,.038);
-        pocket('belt',.18,.026,.042);
-        m.ellipsoid('buckle',[lx+sx*(legR*1.06+.062), yHip-.18,.01],.005,.009,.009,
-          {n:7,steps:4,weights:ww});
         if (sp.kneepads) {
           panel('pad',yKn+.086,yKn-.11,[FRONT-1.04,FRONT+1.04],.018);
           panel('band',yKn-.055,yKn-.105,[FRONT-.94,FRONT+.94],.022);
@@ -1954,9 +1981,6 @@ function build(sp) {
       } else if (bottom === 'tight') {
         panel('band',yKn+.13,pantsEnd,[outerA-.18,outerA+.18],.004);
         panel('shoe',yKn+.16,yKn+.072,[outerA-.38,outerA+.38],.006);
-      } else {
-        panel('pants',yHip-.024,yHip-.24,[outerA-.58,outerA+.36],.008);
-        panel('belt',yHip-.066,yHip-.124,[outerA-.61,outerA+.37],.011);
       }
       // Ankle collars, stacked soles, laces and reinforced toes share the
       // existing material groups with the footwear.
@@ -2305,6 +2329,10 @@ function kickPose(sp, p, name, f) {
   // a shorter path. Jet flicks up, Mika cuts down, Rook pushes through.
   const standing = name === 'kick' && sp.name !== 'dolly';
   const jet = sp.name === 'jet', mika = sp.name === 'mika';
+  // On the running kick carry momentum through the torso and ankle.
+  // Jet rises through contact. Dolly drives down with her body weight.
+  const travel = dash ? ss(first-2,last+2,f) : 0;
+  const carry = travel*ss(retract,last,f);
   const follow = standing ? ss(first-2,last+2,f) : 0;
   const sweep = standing ? (jet ? -.09 : mika ? .10 : .07)*(1-2*follow) : 0;
   const drive = standing
@@ -2317,8 +2345,8 @@ function kickPose(sp, p, name, f) {
   const sink = dash ? gauss(f-21,3) : stomp ? gauss(f-12,4) : gauss(f-5,3);
   const thrust = stomp ? .15 : dash ? .17 : .24;
   const tilt = stomp ? .26 : sp.name === 'jet' ? -.48 : -.35;
-  const yaw = .31*pivot + 1.3*reach - .09*recoil;
-  p.Hips = {p:[.09*up, -drop + .048*up + .14*arc - .086*sink, thrust*pivot + .58*reach - .04*recoil],
+  const yaw = .31*pivot + 1.3*reach - .09*recoil + .16*carry;
+  p.Hips = {p:[.09*up, -drop + .048*up + .14*arc - .086*sink, thrust*pivot + .58*reach - .04*recoil + .076*carry],
     r:[0,yaw,-.048*up]};
   // The dash travels 75 mm per tick until tick 17. Push off the street,
   // fold the support leg in flight, then absorb the landing on that leg.
@@ -2326,11 +2354,13 @@ function kickPose(sp, p, name, f) {
   legTo(sp,p,'L',1,support,.28*arc,.39*arc,.061,.09+.37*pivot);
   const high = sp.name === 'jet' ? 1.12 : sp.name === 'mika' ? 1.02 : .92;
   const z = lerp(-trail,.27,up) + (stomp ? .39 : .84)*drive + reach - .08*recoil;
-  const lift = .49*up + ((stomp ? .18 : dash ? .87 : high + sweep) - .49)*drive + .075*recoil;
-  const toe = lerp(.32,stomp ? .05 : -1.23,drive)*up;
+  const dashHeight = jet ? .81+.22*travel : mika ? 1.02-.23*travel :
+    sp.name==='dolly' ? .92-.18*travel : .88+.115*arc-.078*travel;
+  const lift = .49*up + ((stomp ? .18 : dash ? dashHeight : high + sweep) - .49)*drive + .075*recoil;
+  const toe = lerp(.32,stomp ? .05 : -1.23,drive)*up - .18*carry;
   legTo(sp,p,'R',-1,z,lift,toe,.061,-.39*(1-up),true);
   // Oppose the pelvis with the rib cage. Keep the eyes on the target.
-  const lean = .16 - .24*up + tilt*drive + .23*sink + .84*reach + .09*recoil;
+  const lean = .16 - .24*up + tilt*drive + .23*sink + .84*reach + .09*recoil + .118*carry;
   p.Spine = {r:[.64*lean,-.51*yaw,.09*up]};
   p.Chest = {r:[.36*lean,-.84*yaw,.07*up]};
   p.Neck = {r:[.09,.14*yaw,0]};
@@ -2338,7 +2368,7 @@ function kickPose(sp, p, name, f) {
   p.UpperArmL = {r:[-.55-.39*up,-.15,.32+.14*up]};
   p.LowerArmL = {r:[-2.15+.47*up,0,.16*up]};
   // Let the counterbalancing elbow trail the pelvis back to guard.
-  const swing = standing ? ss(5,19,f)*ss(end,20,f) : 0;
+  const swing = standing ? ss(5,19,f)*ss(end,20,f) : carry;
   p.UpperArmR = {r:[-.75+1.26*pivot+.34*swing-.27*recoil,.15,-.25-.6*up+.19*swing]};
   p.LowerArmR = {r:[-2.25+1.54*pivot-.38*swing-.31*recoil,0,0]};
 }

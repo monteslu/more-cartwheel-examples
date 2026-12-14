@@ -282,6 +282,9 @@ static rig *rig_get(int def) {
   for (int i = 0; i < r->gltf->animation_count; i++) {
     cw_anim a = cw_anim_from_t3_clip(r->gltf->animations[i], "Model");
     cw_anim_set_stored(a, false);
+    /* Hold the planted recovery while the guard fades in. Repeating the
+     * first dash frames here brings the striking knee back up. */
+    if (!strcmp(r->gltf->animations[i]->name, "dashkick")) cw_anim_set_loop(a,CW_LOOP_NONE);
     /* the hit windows live in ATK (fixed ticks, so the simulation never waits on the render-side animation clock);
        a clip shorter than its window would swing at the air: say so once per model */
     for (int k = 1; k < A_COUNT && !clip_checked[def]; k++)
@@ -833,7 +836,7 @@ static void start_attack(ent *e, akind k) {
     /* The advancing steps already start in guard. Finish blending
      * before the first tick of travel so the rear shoe stays planted. */
     bool step = k == A_PUNCH1 || k == A_PUNCH2 || k == A_BACK;
-    char_restart(e, atk_clip(e, k), step ? 1.0f / TPS : 0.04f);
+    char_restart(e, atk_clip(e, k), step ? 1.0f / TPS : k == A_DASH ? DASH_BLEND_TICKS / (float)TPS : 0.04f);
   }
   if (k == A_SLAM || k == A_SPIN || k == A_BSPIN) sfx(SFX_WHIFF);
   if (k == A_HAYMAKER) W.heckler.hay++;

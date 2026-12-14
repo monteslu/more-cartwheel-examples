@@ -381,7 +381,11 @@ void rag_tick(void) {
     int rid = rig_id_of(e);
     if (rid < 0) continue;
     rstate *s = &RS[rid];
-    if (e->player && e->st == S_ATK) fit_step(rid, e);
+    /* A running kick can start on either leg. Apply the stride solver
+     * during the crossfade so a bent knee cannot push the shoe below
+     * the street. The authored kick takes over before contact. */
+    if (e->player && e->st == S_ATK && e->atk == A_DASH && e->t < DASH_BLEND_TICKS) turn_step(rid,e);
+    else if (e->player && e->st == S_ATK) fit_step(rid, e);
     else if (e->player && (e->turn_yaw || e->settle || e->transfer) && (e->st == S_WALK || e->st == S_IDLE)) turn_step(rid,e);
     bool down = e->st == S_FALL || e->st == S_THROWN || e->st == S_DOWN || e->st == S_DEAD;
     bool fell = (e->st == S_FALL || e->st == S_THROWN) && !(prev == S_FALL || prev == S_THROWN);

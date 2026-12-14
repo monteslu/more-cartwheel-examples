@@ -13,6 +13,7 @@
 #define MAXPROP 24
 #define MAXITEM 16
 #define TRANSFER_TICKS 10
+#define DASH_BLEND_TICKS 3
 #define TPS 60
 #define LANE_Z 1.9f /* the street's depth band each side of its middle (2.6 until the camera came down: a shallower band reads on screen) */
 /* The game camera, in one place (the view rules in sim.c, the HUD's projection in ui.c and the camera node agree): at

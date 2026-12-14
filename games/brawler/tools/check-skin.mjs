@@ -338,7 +338,7 @@ for (const name of names.length ? names : ALL) {
             const dash = an.name === 'dashkick', stomp = an.name === 'stomp';
             if (k) {
               const active = stomp ? tick >= 10 && tick <= 16 : dash ? tick >= 5 && tick <= 18 : tick >= 14 && tick <= 23;
-              if (active && an.name === 'kick' && name !== 'dolly')
+              if (active && (dash || (!stomp && name !== 'dolly')))
                 kickArc.push({tick, y:m[13], z:m[14]});
               if (active && (stomp ? sole < .10 || sole > .29 || m[14] < .50 : sole < .65 || m[14] < .80))
                 badStrikes.add(an.name);
@@ -416,15 +416,15 @@ for (const name of names.length ? names : ALL) {
         }
       }
     }
-    if (check && an.name === 'kick' && name !== 'dolly') {
+    if (check && (an.name === 'dashkick' || (an.name === 'kick' && name !== 'dolly'))) {
       // An extended leg can pass the reach test while frozen for the entire hit.
       const heights = kickArc.map(p => p.y);
       const stuck = kickArc.some(p => {
         const q = kickArc.find(next => next.tick >= p.tick + 3);
         return q && Math.hypot(q.y-p.y, q.z-p.z) < .005;
       });
-      if (stuck || Math.max(...heights) - Math.min(...heights) < .06)
-        badStrikes.add('kick follow-through');
+      if (!heights.length || stuck || Math.max(...heights) - Math.min(...heights) < .06)
+        badStrikes.add(an.name+' follow-through');
     }
     if (check) for (const foot of points) {
       for (const [x,z] of foot) for (const [x0,z0] of foot)
