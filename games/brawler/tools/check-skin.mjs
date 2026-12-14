@@ -72,8 +72,8 @@ for (const name of names.length ? names : ALL) {
   const parent = new Map();
   json.nodes.forEach((n, i) => (n.children || []).forEach((c) => parent.set(c, i)));
   const jname = joints.map((j) => json.nodes[j].name);
-  const side = jname.map((n) => (/(Arm|Leg|Foot|Patella|Hand|Fing|Thumb|Coat)L/.test(n) || /L\d?$/.test(n) && /Fing|Thumb/.test(n) ? 'L' : /(Arm|Leg|Foot|Patella|Hand|Fing|Thumb|Coat)R/.test(n) ? 'R' : ''));
-  const limb = jname.map((n) => (/Leg|Foot|Patella/.test(n) ? 'leg' : /Arm|Hand|Fing|Thumb/.test(n) ? 'arm' : ''));
+  const side = jname.map((n) => (/(Arm|Deltoid|Elbow|Leg|Foot|Patella|Hand|Fing|Thumb|Coat)L/.test(n) || /L\d?$/.test(n) && /Fing|Thumb/.test(n) ? 'L' : /(Arm|Deltoid|Elbow|Leg|Foot|Patella|Hand|Fing|Thumb|Coat)R/.test(n) ? 'R' : ''));
+  const limb = jname.map((n) => (/Leg|Foot|Patella/.test(n) ? 'leg' : /Arm|Deltoid|Elbow|Hand|Fing|Thumb/.test(n) ? 'arm' : ''));
   // geometry
   const prims = [];
   for (const node of json.nodes) if (node.mesh != null && node.skin != null) for (const p of json.meshes[node.mesh].primitives)
@@ -123,6 +123,25 @@ for (const name of names.length ? names : ALL) {
     for (let k = 0; k < 4; k++) { const j = p.J[v * 4 + k], w = p.W[v * 4 + k]; if (side[j] && limb[j]) s[side[j]][limb[j]] += w; }
     if ((s.L.leg > 0.02 && s.R.leg > 0.02) || (s.L.arm > 0.02 && s.R.arm > 0.02)) { cross++; crossMats.set(p.mat, (crossMats.get(p.mat) || 0) + 1); }
   }
+  // Measure the outside of each elbow independently of its skin weights.
+  // A straight arm can hide substantial collapse in a high guard.
+  const elbows = speed[name] ? ['L','R'].map(side => {
+    const joint = jname.indexOf('LowerArm'+side);
+    const x = -ibm[joint*16+12], y = -ibm[joint*16+13];
+    const points = [];
+    for (const p of prims) if (p.mat==='skin_skin') {
+      for (let i=0;i<p.P.length;i+=3) {
+        const dx=p.P[i]-x, dy=p.P[i+1]-y, z=p.P[i+2];
+        if (Math.abs(dx)<.024 && Math.abs(dy)<.013 && z<-.023 && z>-.09)
+          points.push({i,r:Math.hypot(dx,dy,z)});
+      }
+    }
+    if (!points.length) throw new Error(name+' missing elbow probes '+side);
+    const upper = joints[jname.indexOf('UpperArm'+side)];
+    const shoulder = joints[jname.indexOf('Deltoid'+side)];
+    return {joint,points,upper,shoulder};
+  }) : [];
+  let elbowRadius = 1, shoulderGap = 0;
   // Sample the exported trousers independently of their weights. On a
   // deep bend, the kneecap should stay out in front of the hinge. The
   // middle third of the thigh should follow the femur, even in a kick.
@@ -173,6 +192,13 @@ for (const name of names.length ? names : ALL) {
       }
       const world = new Map();
       const W = (i) => { if (world.has(i)) return world.get(i); const l = trs(loc[i].t, loc[i].r, loc[i].s); const m = parent.has(i) ? mm(W(parent.get(i)), l) : l; world.set(i, m); return m; };
+      // The upper arm slides with the scapula, including on a straight
+      // punch. A stationary helper would pull the shoulder apart.
+      for (const {upper,shoulder} of elbows) {
+        if (shoulder===undefined) { shoulderGap=Infinity; continue; }
+        const a = W(upper), b = W(shoulder);
+        shoulderGap = Math.max(shoulderGap,Math.hypot(a[12]-b[12],a[13]-b[13],a[14]-b[14]));
+      }
       if (check) {
         contacts.add(an.name);
         const tick = t*60;
@@ -346,6 +372,13 @@ for (const name of names.length ? names : ALL) {
           }
           Q[v * 3] = ox; Q[v * 3 + 1] = oy; Q[v * 3 + 2] = oz;
         }
+        if (p.mat==='skin_skin') for (const {joint,points} of elbows) {
+          const arm = W(joints[joint]), scale = Math.hypot(arm[0],arm[1],arm[2]);
+          for (const {i,r} of points) {
+            const dist = Math.hypot(Q[i]-arm[12],Q[i+1]-arm[13],Q[i+2]-arm[14]);
+            elbowRadius = Math.min(elbowRadius,dist/(scale*r));
+          }
+        }
         if (p.mat.endsWith('_pants') && kicks.includes(an.name)) {
           for (const leg of legs) {
             const knee = W(joints[leg.shin]), m = skinM[leg.thigh];
@@ -397,7 +430,8 @@ for (const name of names.length ? names : ALL) {
     console.log(name, 'knee radius retained', (100*retention).toFixed(1)+'%, thigh drift', (1000*bendError).toFixed(1), 'mm');
   // Leave room for cloth motion up to 5 mm and 10% compression over the kneecap.
   const legFit = retention >= .90 && bendError <= .005;
-  const fail = !legFit || !Number.isFinite(treadError) || treadError > .002 || badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
+  if (elbows.length) console.log(name,'elbow radius retained',(100*elbowRadius).toFixed(1)+'%, shoulder pivot gap',(1000*shoulderGap).toFixed(2),'mm');
+  const fail = !(elbowRadius >= .90 && shoulderGap < .0001) || !legFit || !Number.isFinite(treadError) || treadError > .002 || badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
   if (contacts.size) console.log(name, 'plant drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
   if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;

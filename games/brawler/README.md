@@ -79,6 +79,12 @@ landings it checks the support ankle and sole clearance. Each measurement must s
 the rig’s coordinate system. When a ground probe is within 1 mm of the street, the lowest exported tread
 vertex on that shoe must also be within 2 mm of the street. The head and garment tests check the full cast and deliberately malformed controls.
 
+The playable rigs use separate shoulder, elbow and knee joints that rotate halfway through the bend.
+The shoulder joint also follows the upper arm’s translation as the fighter reaches forward. The skin check
+samples both elbows from the exported mesh and requires at least 90% of the rest radius at the point of
+the elbow. The shoulder pivots must stay within 0.1 mm of one another through the clips. After physics
+or inverse kinematics changes the pose, `src/rag.c` updates the same joints before drawing.
+
 ## Who you fight
 
 - Thugs and punks swing and kick; runners charge from a distance; knifers stab.

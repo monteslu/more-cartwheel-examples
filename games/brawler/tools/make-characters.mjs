@@ -28,16 +28,19 @@ mkdirSync(OUT, { recursive: true });
 
 // ── the skeleton: names and parents are fixed; translations come from each character's proportions ──
 const COAT_BONES = ['L', 'R'].flatMap((sd) => ['Upper', 'Waist', 'Skirt', 'Grip', 'Hem'].map((n) => 'Coat' + n + sd));
-const KNEES = ['PatellaL','PatellaR'];
+// Each helper shares its driven bone's origin and parent. It carries
+// the outside of the hinge without shortening the hand or foot chain.
+const HINGES = {LowerLeg:'Patella',LowerArm:'Elbow',UpperArm:'Deltoid'};
+const HELPERS = Object.values(HINGES).flatMap(n=>[n+'L',n+'R']);
 const EYES = ['EyeL', 'EyeR'];
-const bonesOf = (sp) => [...BONE_NAMES.filter((n) => sp.flashCoat || !COAT_BONES.includes(n)), ...(SKIRT_AT.has(sp.name) ? SKIRT_NAMES : sp.flashCoat || sp.outerKind === 'tailcoat' ? TAIL_ENDS : []), ...(sp.hero ? [...EYES,...KNEES] : [])];
+const bonesOf = (sp) => [...BONE_NAMES.filter((n) => sp.flashCoat || !COAT_BONES.includes(n)), ...(SKIRT_AT.has(sp.name) ? SKIRT_NAMES : sp.flashCoat || sp.outerKind === 'tailcoat' ? TAIL_ENDS : []), ...(sp.hero ? [...EYES,...HELPERS] : [])];
 const BONE_NAMES = ['Hips', 'Spine', 'Chest', 'Neck', 'Head', 'UpperArmL', 'LowerArmL', 'HandL', 'UpperArmR', 'LowerArmR', 'HandR',
   'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR', 'Belly', 'HairA', 'HairB', 'CoatL', 'CoatR',
   // the face (expressions; the game blinks the lids) and the hands (two finger bones curl all four fingers, and the thumb)
   ...FACE_BONES, 'FingL1', 'FingL2', 'ThumbL', 'FingR1', 'FingR2', 'ThumbR',
   // the creep's coat fronts, last so no other figure's joint numbers move and only he carries them (see coatPose)
   ...COAT_BONES];
-const PARENT = { PatellaL: 'UpperLegL', PatellaR: 'UpperLegR', EyeL: 'Head', EyeR: 'Head', Hips: -1, Spine: 'Hips', Chest: 'Spine', Neck: 'Chest', Head: 'Neck', UpperArmL: 'Chest', LowerArmL: 'UpperArmL', HandL: 'LowerArmL',
+const PARENT = { EyeL: 'Head', EyeR: 'Head', Hips: -1, Spine: 'Hips', Chest: 'Spine', Neck: 'Chest', Head: 'Neck', UpperArmL: 'Chest', LowerArmL: 'UpperArmL', HandL: 'LowerArmL',
   UpperArmR: 'Chest', LowerArmR: 'UpperArmR', HandR: 'LowerArmR', UpperLegL: 'Hips', LowerLegL: 'UpperLegL', FootL: 'LowerLegL',
   UpperLegR: 'Hips', LowerLegR: 'UpperLegR', FootR: 'LowerLegR', Belly: 'Spine', HairA: 'Head', HairB: 'HairA', CoatL: 'Hips', CoatR: 'Hips',
   ...Object.fromEntries(FACE_BONES.map((n) => [n, 'Head'])), FingL1: 'HandL', FingL2: 'FingL1', ThumbL: 'HandL', FingR1: 'HandR', FingR2: 'FingR1', ThumbR: 'HandR',
@@ -53,6 +56,8 @@ for (let i = 0; i < SKIRT_CHAINS; i++) for (let j = 0; j <= SKIRT_BONES; j++) {
   PARENT[n] = j ? SKIRT_NAMES[SKIRT_NAMES.length - 1] : 'Hips';
   SKIRT_NAMES.push(n);
 }
+for (const [bone,helper] of Object.entries(HINGES))
+  for (const side of ['L','R']) PARENT[helper+side] = PARENT[bone+side];
 PARENT.CoatL_end = 'CoatL'; PARENT.CoatR_end = 'CoatR';
 const BI = Object.fromEntries([...BONE_NAMES, ...TAIL_ENDS].map((n, i) => [n, i]));
 const SKIRT_AT = new Map(); // character name -> each skirt bone's place (build() measures the coat)
@@ -87,8 +92,10 @@ function skeleton(sp) {
   const M = headOf(sp, world);
   for (const n of FACE_BONES) world[n] = M.bones[n];
   if (sp.hero) for (const side of ['L','R']) {
-    world['Patella'+side] = world['LowerLeg'+side];
-    T['Patella'+side] = T['LowerLeg'+side];
+    for (const [bone,helper] of Object.entries(HINGES)) {
+      world[helper+side] = world[bone+side];
+      T[helper+side] = T[bone+side];
+    }
     world['Eye'+side] = M.E[side].c;
     T['Eye'+side] = sub(M.E[side].c, world.Head);
   }
@@ -749,6 +756,18 @@ function build(sp) {
     const cap = ss(sw-.065,sw+.04,Math.abs(P[0]));
     const a = hero ? ss(ySh + .014 + .036*cap, ySh - .131 + .05*cap, y) : ss(ySh + .07, ySh - .05, y);
     const b = ss(yEl + d, yEl - d, y), c = ss(yWr + .03, yWr - .02, y);
+    if (hero && y > ySh-.14) {
+      const support = 4*a*(1-a)*(.32+.68*cap);
+      return [[BI.Chest,(1-support)*(1-a)],[skinJoints['Deltoid'+sd],support],
+        [BI['UpperArm'+sd],(1-support)*a]];
+    }
+    if (hero && Math.abs(y-yEl)<.09) {
+      // The point of the elbow travels around the outside of the
+      // forearm. Leave the softer inner crease free to compress.
+      const support = ss(.09,.014,Math.abs(y-yEl))*ss(.026,-.023,P[2]);
+      return [[BI['UpperArm'+sd],(1-support)*(1-b)],[skinJoints['Elbow'+sd],support],
+        [BI['LowerArm'+sd],(1-support)*b]];
+    }
     return [[BI.Chest, 1 - a], [BI['UpperArm' + sd], a * (1 - b)], [BI['LowerArm' + sd], a * b * (1 - c)], [BI['Hand' + sd], a * b * c]];
   };
   const legW = (P, side) => {
@@ -1601,21 +1620,35 @@ function build(sp) {
       + 0.13 * gauss(y - (yEl - 0.07), 0.05) // forearm
       - 0.3 * ss(yEl - 0.07, yWr + 0.01, y); // the wrist
     if (hero) {
-      const shoulder = gauss(y-ySh+.074, .071), biceps = gauss(y-ySh+.168, .064);
-      const elbow = gauss(y-yEl,.039), fore = gauss(y-yEl+.084,.065);
-      return [armR*(k+.022*shoulder+.11*biceps-.116*elbow+.014*fore),
-        armR*(k+.096*shoulder+.16*biceps-.089*elbow+.021*fore)];
+      const shoulder = gauss(y-ySh+.048, .060), biceps = gauss(y-ySh+.169, .057);
+      const elbow = gauss(y-yEl,.043), fore = gauss(y-yEl+.084,.062);
+      return [armR*(k+.077*shoulder+.104*biceps-.149*elbow+.047*fore),
+        armR*(k+.142*shoulder+.154*biceps-.132*elbow+.011*fore)];
     }
     return [armR * k * 1.05, armR * k];
   };
   const armMod = (y) => (a) => 1 + 0.1 * gauss(y - (ySh - 0.13), 0.05) * gauss(wrapA(a - FRONT), 0.6) + 0.06 * gauss(y - (ySh - 0.12), 0.06) * gauss(wrapA(a - BACK), 0.8);
+  // The triceps narrows into the point of the elbow. Keep the
+  // brachioradialis high on the outer forearm and taper into the wrist.
+  const armSurface = (y,sx) => {
+    const base = armMod(y);
+    if (!hero) return base;
+    const tendon = gauss(y-yEl-.054,.047);
+    const extensor = gauss(y-yEl+.079,.095);
+    return a => base(a) - .112*tendon*gauss(wrapA(a-BACK),.87)
+      + .068*extensor*gauss(wrapA(a-(sx>0 ? .48 : PI-.48)),.58);
+  };
   for (const sx of [1, -1]) {
     const ax = sx * sw; const sd = sx > 0 ? 'L' : 'R';
-    const ringA = (y, k = 1, add = 0, fl = null) => { const [ru, rv] = armRad(y); return { c: [ax + sx * 0.008 * gauss(y - ySh, 0.05), y, 0.004], U: X, V: Z, ru: ru * k + add, rv: rv * k + add, e: 2.15, mod: fl ? (a) => armMod(y)(a) + folds(y, a, fl) : armMod(y) }; };
+    const ringA = (y, k = 1, add = 0, fl = null) => {
+      const [ru, rv] = armRad(y), shape = armSurface(y,sx);
+      return { c: [ax + sx*.008*gauss(y-ySh,.05), y, .004], U:X, V:Z, ru:ru*k+add, rv:rv*k+add,
+        e:2.15, mod:fl ? a=>shape(a)+folds(y,a,fl) : shape };
+    };
     const yTop = ySh + (hero ? -.026 : cutoff ? 0 : .02), yWristEnd = yWr + (hero ? .031 : -.005); // a cut-off shirt keeps the cloth over the top of the shoulder
     const sleeveEnd = outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
     const sFolds = [[yEl + 0.04, 0.05, 0.012, BACK, 0.9], [yEl - 0.0, 0.045, 0.012, FRONT, 0.6], [yEl - 0.035, 0.04, 0.012, BACK, 0.9], [yEl + 0.08, 0.03, 0.014, null], [yWr + 0.06, 0.035, 0.012, null]];
-    const skinY = ys(yWristEnd, Math.min(yTop, sleeveEnd + 0.02), 0.02).reverse();
+    const skinY = ys(yWristEnd, Math.min(yTop, sleeveEnd + 0.02), hero ? .012 : .02).reverse();
     // Blend the shoulder into the trapezius instead of ending the arm
     // in a flat disk. Progressively draw the crown inward toward the neck.
     const dome = (k, add) => hero
@@ -1625,7 +1658,7 @@ function build(sp) {
         const theta = (10-j)*.152;
         const w = Math.cos(theta), pull = 1-w;
         const r = ringA(yTop,w*k,add*w);
-        r.c[0] -= sx*.046*pull*pull;
+        r.c[0] -= sx*.031*pull;
         r.c[1] += Math.sin(theta)*(cutoff ? .074 : .079);
         return r;
       })
@@ -2670,7 +2703,7 @@ function emit(sp) {
       return coatPose(sp, T, c.name, t, armsOut(sp, shieldArm(sp, c.name, t, pose)));
     }), chans = [];
     for (const name of BONES) {
-      if (KNEES.includes(name)) continue;
+      if (HELPERS.includes(name)) continue;
       const rot = [], pos = [];
       let prev = null;
       poses.forEach((p, i) => {
@@ -2688,20 +2721,23 @@ function emit(sp) {
       // face and hand bones are keyed in every clip (the game layers blinks over the lids and reads the clip's value back)
       const always = FACE_BONES.includes(name) || HAND_BONES.includes(name) || COAT_BONES.includes(name);
       if (always || rot.some((v, i) => Math.abs(v - [0, 0, 0, 1][i % 4]) > 1e-6)) chans.push({ node, path: 'rotation', times, values: rot });
-      // The kneecap bisects the bend. Bake its track beside the shin
-      // so it follows clip blends without changing the ankle hierarchy.
-      if (sp.hero && name.startsWith('LowerLeg')) {
+      // Bake the helper alongside its source track for clip blends.
+      const helper = HINGES[name.slice(0,-1)];
+      if (sp.hero && helper) {
         const values = [];
         for (let i=0; i<rot.length; i+=4) {
           const q = rot.slice(i,i+4);
           q[3] += q[3]<0 ? -1 : 1;
           values.push(...qnorm(q));
         }
-        chans.push({node:jointNodes[JI['Patella'+name.at(-1)]],path:'rotation',times,values});
+        chans.push({node:jointNodes[JI[helper+name.at(-1)]],path:'rotation',times,values});
       }
       if (sp.hero && name.startsWith('UpperArm')) {
         const values = poses.flatMap((p,i)=>add(T[name],(c.loop && i===n-1 ? poses[0] : p)[name].pivot));
         chans.push({node,path:'translation',times,values});
+        // The scapula slides forward before the punch extends. Both
+        // rotations must pivot at the translated shoulder.
+        chans.push({node:jointNodes[JI['Deltoid'+name.at(-1)]],path:'translation',times,values});
       }
       if (name === 'Hips') chans.push({ node, path: 'translation', times, values: pos });
       if (COAT_BONES.includes(name)) chans.push({ node, path: 'translation', times, values: poses.flatMap((p, i) => (c.loop && i === n - 1 ? poses[0] : p)[name].tr) });

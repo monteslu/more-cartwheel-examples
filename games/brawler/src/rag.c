@@ -56,10 +56,11 @@ static const cw_ragdoll_part PARTS[] = {
 #define P_HIPS 0
 #define P_CHEST 2
 
+enum { HINGE_COUNT = 6 };
 enum { M_NONE, M_LIMP, M_GETUP, M_STILL, M_SINK };
 typedef struct rstate {
   bool bound;
-  int cap[2], shin[2];
+  int helper[HINGE_COUNT], driver[HINGE_COUNT];
   float step_x, step_z, landing, side; /* origin and lead foot placement for the current attack */
   cw_pose pose, still;   /* the rig's skeleton; a dead body's last pose */
   cw_ragdoll *rd;
@@ -144,20 +145,26 @@ static bool bind(int rid) {
   if (s->bound) return true;
   t3_object *o = cw_node3d_object(rig_model(rid));
   if (!o || !cw_pose_bind(&s->pose, o)) return false;
-  for (int i=0; i<2; i++) {
-    s->cap[i] = cw_pose_find(&s->pose,i ? "PatellaR" : "PatellaL");
-    s->shin[i] = cw_pose_find(&s->pose,i ? "LowerLegR" : "LowerLegL");
+  static const char *const hinges[HINGE_COUNT][2] = {
+    {"PatellaL","LowerLegL"},{"PatellaR","LowerLegR"},
+    {"ElbowL","LowerArmL"},{"ElbowR","LowerArmR"},
+    {"DeltoidL","UpperArmL"},{"DeltoidR","UpperArmR"}
+  };
+  for (int i=0; i<HINGE_COUNT; i++) {
+    s->helper[i] = cw_pose_find(&s->pose, hinges[i][0]);
+    s->driver[i] = cw_pose_find(&s->pose, hinges[i][1]);
   }
   return s->bound = true;
 }
-/* IK and physics replace the baked shin rotation. Restore the half
- * rotation on the kneecap before writing the pose back to the rig. */
-static void flush_legs(rstate *s) {
-  for (int i=0; i<2; i++) {
-    if (s->cap[i]<0 || s->shin[i]<0) continue;
-    t3_quat q = s->pose.rot[s->shin[i]];
+/* IK and physics replace the clip rotations. Restore the half-angle
+ * helpers after blending the pose, including during the get-up. */
+static void flush_pose(rstate *s) {
+  for (int i=0; i<HINGE_COUNT; i++) {
+    if (s->helper[i]<0 || s->driver[i]<0) continue;
+    s->pose.pos[s->helper[i]] = s->pose.pos[s->driver[i]];
+    t3_quat q = s->pose.rot[s->driver[i]];
     q.w += q.w<0 ? -1.f : 1.f;
-    s->pose.rot[s->cap[i]] = t3_quat_normalize(q);
+    s->pose.rot[s->helper[i]] = t3_quat_normalize(q);
   }
   cw_pose_flush(&s->pose);
 }
@@ -201,7 +208,7 @@ static void turn_step(int rid, const ent *e) {
     target.y = fmaxf(target.y, -char_scale(e->def)*fminf(heel,toe));
     cw_ik_two_bone(p,thigh,knee,foot,target,&opt);
   }
-  flush_legs(&RS[rid]);
+  flush_pose(&RS[rid]);
 }
 
 /* The authored steps assume an unobstructed lunge. Subtract the actual
@@ -255,7 +262,7 @@ static void fit_step(int rid, const ent *e) {
     goal.z += dz;
     cw_ik_two_bone(p, thigh, knee, foot, goal, &opt);
   }
-  if (captured) flush_legs(s);
+  if (captured) flush_pose(s);
 }
 
 static void end_ragdoll(rstate *s) {
@@ -420,7 +427,7 @@ void rag_tick(void) {
       s->off = (t3_vec3){ s->off.x * (1 - k), 0, s->off.z * (1 - k) };
       if (s->t > 50 || e->st != S_GETUP) { s->mode = M_NONE, s->off = (t3_vec3){ 0, 0, 0 }; end_ragdoll(s); continue; }
     }
-    flush_legs(s);
+    flush_pose(s);
   }
   if (h != 2166136261u) rag_hash = cw_hash32(&h, sizeof h, rag_hash); /* every tick with a ragdoll, folded: a cross-host check of the presentation */
   /* corpses the simulation removed: lie still, sink into the street, then the rig goes back to the pool */
@@ -430,7 +437,7 @@ void rag_tick(void) {
     s->t++;
     float k = s->t < 60 ? 0 : (float)(s->t - 60) / 70.0f;
     cw_node3d_set_position(rig_root(rid), (t3_vec3){ s->sink_at.x, s->sink_at.y - 0.45f * k, s->sink_at.z });
-    if (s->bound && s->still.count) { cw_pose_copy_locals(&s->pose, &s->still); flush_legs(s); }
+    if (s->bound && s->still.count) { cw_pose_copy_locals(&s->pose, &s->still); flush_pose(s); }
     if (s->t > 130) { s->mode = M_NONE; s->off = (t3_vec3){ 0, 0, 0 }; end_ragdoll(s); rig_release(rid); }
   }
   us_last = (float)(cw_profile_now_ns() - t0) * 1e-3f;
