@@ -1531,6 +1531,68 @@ static void air_strike(pose *p, int nr, const ft_fighter *f, const ft_move *mv) 
   p->r[HEAD][1] -= turn;
 }
 
+/* Only the round clock advances during the countdown. Start on the
+ * guard footprint and finish the gesture before controls go live. */
+static void entrance(pose *p, int kind, int nr, float tick) {
+  float show = 1-sm(64,93,tick);
+  if (show <= 0) return;
+  float side = nr ? 1 : -1;
+  float load = sm(3,24,tick)*(1-sm(25,45,tick));
+  float rise = sm(24,47,tick);
+  int wrist = nr ? HAND_R : HAND_L;
+  pose q = *p;
+  switch (kind) {
+  case BOLT: /* Bow, then bring the fists up in succession. */
+    q.r[SPINE][0] += .56f*load;
+    q.r[HEAD][0] += .21f*load-.12f*rise;
+    q.off[1] -= .045f*load;
+    for (int i=0; i<2; i++) {
+      float lift = sm(31-6*i,55-6*i,tick);
+      arm(&q,i,nr,.17f+.46f*load+.86f*lift,.22f+.15f*lift,.18f+1.62f*lift,-.08f);
+      hand(&q,i,nr,.24f+.76f*lift);
+    }
+    break;
+  case GRIT: /* Stretch wide, then sink low and close both hands. */
+    q.off[1] += .024f*(1-rise)-.065f*rise;
+    q.r[SPINE][0] -= .24f*load-.16f*rise;
+    q.r[CHEST][0] -= .12f*load;
+    q.r[HEAD][0] += .18f*load;
+    for (int i=0; i<2; i++)
+      arm(&q,i,nr,.32f+.48f*load+.86f*rise,.47f+.82f*load,.62f+.82f*rise,.11f);
+    hands(&q,.16f+.82f*sm(38,54,tick));
+    claws(&q,.16f);
+    break;
+  case VEX: { /* Slip under the lead shoulder and flick out a quick double feint. */
+    float jab = sm(18,27,tick)*(1-sm(28,37,tick)) + sm(39,47,tick)*(1-sm(49,62,tick));
+    q.r[CHEST][1] -= side*.17f*jab;
+    q.r[HEAD][1] += side*.15f*jab;
+    q.off[1] -= .078f*load;
+    q.r[SPINE][0] += .18f*load;
+    arm(&q,1,nr,.64f+1.05f*jab,.19f,2.02f-1.91f*jab,.05f);
+    arm(&q,0,nr,.86f,.19f,1.94f,-.14f);
+    break;
+  }
+  case MARA: /* Sweep an open hand overhead, then press the palm forward. */
+    arm(&q,1,nr,.48f+2.13f*load+1.08f*rise,.43f+.29f*load,.58f-.33f*rise,.06f);
+    arm(&q,0,nr,.84f-.62f*rise,.34f,1.43f,-.18f);
+    q.r[wrist][0] = .36f*load-.95f*sm(37,58,tick);
+    q.r[CHEST][1] += side*(.27f*load-.17f*rise);
+    q.r[HEAD][1] -= side*(.24f*load-.17f*rise);
+    hands(&q,.09f);
+    break;
+  case TEMPO: /* Pass a wave from wrist to wrist through the shoulders. */
+    for (int lead=0; lead<2; lead++) {
+      float phase = .10471976f*tick - (lead ? 0 : 2.35f);
+      float lift = cw_sin(phase-.76f);
+      arm(&q,lead,nr,.92f+.53f*lift,.68f,.82f+.28f*cw_sin(phase),-.17f);
+      q.r[lead == nr ? HAND_R : HAND_L][0] = .69f*cw_sin(phase+.8f);
+    }
+    hands(&q,.09f);
+    break;
+  }
+  blend(p,p,&q,show);
+}
+
 static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
   const ft_fighter *f = &g->f[who];
   const spec *s = m->sp;
@@ -1545,26 +1607,10 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
     guard_motion(&base, s, nr, t);
   *out = base;
   switch (f->state) {
-  case S_INTRO: {
-    if (s->kind == TEMPO) {
-      guard_motion(out, s, nr, t);
-      /* A wave travels from the lead wrist, across the elbows and
-       * out the rear wrist over two counts. */
-      float beat = .10471976f * f->t;
-      for (int lead = 0; lead < 2; lead++) {
-        float phase = beat + (lead ? 0 : -2.35f);
-        float rise = cw_sin(phase - .76f);
-        arm(out, lead, nr, .92f + .53f*rise, .68f, .82f + .28f*cw_sin(phase), -.17f);
-        out->r[lead == nr ? HAND_R : HAND_L][0] = .69f*cw_sin(phase + .8f);
-      }
-      hands(out, .09f);
-      break;
-    }
-    float k = (float)cw_sin((float)f->t * 0.1f);
-    out->r[HEAD][1] = 0.2f * k; arm(out, 1, nr, 2.5f, 0.2f, 0.6f, 0); arm(out, 0, nr, 1.2f, 0.7f, 1.4f, 0);
-    hand(out, 1, nr, 0.1f);
+  case S_INTRO:
+    guard_motion(out,s,nr,t);
+    entrance(out,s->kind,nr,g->phase_t);
     break;
-  }
   case S_WALKF: case S_WALKB: {
     /* Shuffle without crossing the ankles. While one sole travels back
      * at the fighter's speed, the other lifts and passes it in an arc. */
@@ -2030,7 +2076,7 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
      * let Tempo rock over his feet without carrying them along. */
     if (f->state == S_CROUCH || f->state == S_BLOCK || f->state == S_HIT)
       reach.z -= hip.z; /* include the hip joint's travel when the pelvis pitches */
-    else if (f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB)
+    else if (f->state == S_INTRO || f->state == S_IDLE || f->state == S_WALKF || f->state == S_WALKB)
       reach.z -= cw_clampf(hip.z, -.05f, .05f);
     float weight = m->walk;
     if (m->settling) {
