@@ -885,11 +885,8 @@ function build(sp) {
   let rs = sp.name.length * 977 + 13;
   const rnd = () => { rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0; return rs / 4294967296; };
   const hcC = [0, hc[1] - 0.02 * HS, hc[2]];
-  const ell = (p) => Math.hypot(p[0] / R, (p[1] - hc[1]) / HY, (p[2] - hc[2]) / RZ); // 1 on the skull ellipsoid
   /** a point on the scalp at ring height t and loft angle a (PI/2 the front), and its outward direction */
   const scalpPt = (t, a, out = 0) => { const r = headRing(t); const cs = Math.cos(a), sn = Math.sin(a); const p = [r.ru * Math.sign(cs) * Math.pow(Math.abs(cs), 2 / r.e), r.c[1], r.c[2] + r.rv * Math.sign(sn) * Math.pow(Math.abs(sn), 2 / r.e)]; const n = norm(sub(p, hcC)); return [add(p, mul(n, out)), n]; };
-  /** grow a curve: from p along dir, steps of len/seg, bending by bend(i, p, d) -> new dir; keep it off the skull by off */
-  const grow = (p, dir, len, seg, bend, off = 0) => { const pts = [p]; let d = norm(dir); for (let i = 0; i < seg; i++) { d = norm(bend(i, pts[pts.length - 1], d)); let q = add(pts[pts.length - 1], mul(d, len / seg)); if (off > 0) { const e = ell(q); if (e < 1 + off) { const n = norm(sub(q, hcC)); q = add(q, mul(n, (1 + off - e) * R)); } } pts.push(q); } return pts; };
   // the cards' facing: per triangle, the sign of (face normal . its vertices' normal), summed over every card (checked below)
   const facing = { out: 0, in: 0 };
   /** one card along pts: width w0 at the root to w1 at the tip; twist: 0 flat to the scalp, PI/2 standing; u0 the texture strip */
@@ -928,20 +925,53 @@ function build(sp) {
       const ru = radius * [.75,.9,1,.96,.86,.7,.48,.26,.04][i];
       return {c,U,V,ru,rv:ru*aspect};
     });
+    // Bolt's short locks also have strand cards. Omit the two
+    // intermediate rings on the widest section and near the point.
+    if (sp.name === 'bolt') {
+      rings.splice(6,1);
+      rings.splice(2,1);
+    }
     m.loft('hair', rings, { weights, n: 7, tile: .18 });
   };
   if (sp.name === 'bolt') {
-    for (let i = -3; i <= 3; i++) {
-      const h = (1 - Math.abs(i) / 5) * .085 + .012*Math.sin(i*4), x = i * .022;
-      lock(add(hc,[x,HY*.47,RZ*.48]),add(hc,[x*1.45,HY+h,RZ*1.12]),
-           add(hc,[x*1.43-.018+.016*Math.sin(i*2),HY+h+.016,-.018+i*.008+.032*Math.cos(i*3)]),.029);
-      lock(add(hc,[x,HY*.42,-RZ*.44]),add(hc,[x*1.44,HY+h*.65,-RZ*.56]),
-           add(hc,[x*1.67-.014,HY+h*.7,-RZ*1.45]),.025);
+    // Sweep across the part, then back along the skull. Each row
+    // overlaps the previous tips in profile. Offset the thin ends from
+    // their solid core so the strand texture follows the same curve.
+    const point = (x,y,z) => add(hc,[x*R,y*HY,z*RZ]);
+    const tuft = (root,bend,tip,radius) => {
+      lock(root,bend,tip,radius,.79);
+      for (const side of [-1,1]) for (const layer of [-1,1]) {
+        const end = add(tip,[side*(.003+.006*rnd()),.006*rnd(),layer*.007]);
+        const arch = add(bend,[side*radius*.69,layer*.009,layer*radius*.86]);
+        const path = Array.from({length:6},(_,j)=>{
+          const t=j/5;
+          return add(add(mul(root,(1-t)**2),mul(arch,2*t*(1-t))),mul(end,t*t));
+        });
+        card(path,radius*1.27,.0018,(rnd()-.5)*1.7,onHead);
+      }
+    };
+    for (let i=-3; i<=3; i++) {
+      const x = i*.27, edge = x*x;
+      const h = 1.51-.7*edge+.13*Math.sin(i*2.4+.7);
+      tuft(point(x,.56,.59-.4*edge),point(x+.11,1.22-.36*edge,1.04-.48*edge),
+           point(x*.98+.48-.27*edge,h,.11+.31*Math.sin(i*3.8)),.023);
+      tuft(point(x,.69-.26*edge,.04),point(x*1.31,1.43-.68*edge,.09),
+           point(x*1.2+.14,h-.08,-.65+.15*Math.cos(i*2)),.023);
+      tuft(point(x,.46,-.51+.29*edge),point(x*1.27,1.06-.39*edge,-.81),
+           point(x*1.13-.06,1-.26*edge+.15*Math.sin(i*4),-1.27+.35*edge),.021);
     }
+    for (const side of [-1,1]) {
+      tuft(point(side*.79,.54,.3),point(side*1.26,.83,.19),point(side*1.1,.72,-.75),.018);
+      tuft(point(side*.69,.62,-.31),point(side*1.17,1.04,-.57),point(side*.88,.77,-1.06),.025);
+    }
+    // A loose forelock crosses the band beside the outside eyebrow.
+    lock(point(-.23,.75,.58),point(-.92,1.01,1.09),point(-.75,.32,.89),.016,.59);
+    lock(point(-.42,.73,.52),point(-1.01,.88,.84),point(-.92,.46,.77),.011,.55);
+    const tie = point(0,.4,-1.07);
+    m.ellipsoid('band',tie,.026,.023,.027,{bone:BI.Head,n:12,steps:7,e:2.4});
     for (const s of [-1,1]) {
       lock(add(hc,[s*R*.88,HY*.4,.036]),add(hc,[s*R*1.08,.018,.052]),
            add(hc,[s*R*.93,-HY*.22,.048]),.008,.72);
-      const tie = add(hc,[0,HY*.4,-RZ]);
       m.loft('band', ys(0,1,.1).map(t=>({
         c:add(tie,[s*t*.068,-t*(s>0?.155:.089)+.025*Math.sin(5*t),-t*(s>0?.198:.27)]),
         U:Y,V:X,ru:.018-.007*t,rv:.003
@@ -1060,23 +1090,6 @@ function build(sp) {
     };
     if (hairCut === 'mohawk') { /* the shaved sides are painted (face texture) */ }
     else { shellAt(0.56, 1, 9); shellAt(-0.42, 0.58, 8, [BACK - 1.75, BACK + 1.75]); }
-  }
-  if (cardStyle && hairCut === 'spiky') { // short spiky tufts standing up and back, a fringe swept up off the forehead
-    for (let i = 0; i < 90; i++) {
-      const t = lerp(0.55, 0.97, Math.sqrt(rnd())), a = PI / 2 + (rnd() * 2 - 1) * PI * (t > 0.9 ? 1 : 0.92);
-      const [p, n] = scalpPt(t, a, -0.002);
-      const back = Math.cos(a - PI / 2) < 0 ? 1 : 0.4, len = (0.055 + 0.05 * rnd()) * HS * (1 - 0.25 * back * (1 - t));
-      const dir = add(mul(n, 1.0), [0, 0.55, -0.45 * back - 0.1]);
-      const pts = grow(p, dir, len, 4, (k, q, d) => add(d, [0, -0.04 * k, -0.06 * k]), 0.04);
-      const tw = rnd() * PI;
-      card(pts, 0.026 * HS, 0.003 * HS, tw, onHead); card(pts, 0.022 * HS, 0.003 * HS, tw + PI / 2, onHead);
-    }
-    for (let i = 0; i < 0; i++) { // (short cards lying down the sides caught the low sun as pale blocks: the shell and the painted scalp carry the sides)
-      const t = lerp(-0.25, 0.62, rnd()), a = BACK + (rnd() * 2 - 1) * 1.75;
-      const [p, n] = scalpPt(t, a, 0.001);
-      const pts = grow(p, add(mul(n, 0.15), [0, -1, -0.2]), (0.035 + 0.025 * rnd()) * HS, 4, (k, q, d) => d, 0.012 + 0.01 * rnd());
-      card(pts, 0.024 * HS, 0.006 * HS, 0, onHead);
-    }
   }
   if (cardStyle && hairCut === 'mohawk') {
     // Sweep the crest from the forehead down to the nape. Each row
@@ -1300,9 +1313,23 @@ function build(sp) {
       for (const sd of [1, -1]) m.ellipsoid('helmet', [sd * R * 0.98, hc[1] - 0.05 * HS, hc[2] + 0.03], 0.03 * HS, 0.06 * HS, 0.07 * HS, { bone: BI.Head, steps: 5, n: 12 });
     }
   }
-  if (sp.headband) m.loft('band', [-.02,-.016,-.011,-.006,.003,.009,.015,.02].map((dy,i) =>
-    headRing(.42 + dy/HY,1.09,[.004,.008,.006,.009,.006,.008,.009,.004][i])), { n: 32, bone: BI.Head, tile: 0.3 });
-
+  if (sp.headband) {
+    // Narrow folds converge on the knot at the back. Carry their height
+    // around the temple so the lower edge stays above the eyebrows.
+    const folds = [.004,.008,.006,.009,.006,.008,.009,.004];
+    const band = [-.02,-.016,-.011,-.006,.003,.009,.015,.02].map((dy,i) => {
+      const r = headRing(.42+dy/HY,1.09,folds[i]);
+      r.surface = a => {
+        const back = (1-Math.sin(a))*.5;
+        const wave = .0028*Math.cos(3*a+.4) + .0016*Math.sin(5*a+i*.28);
+        const lift = wave + .003*back - dy*back*.23;
+        const d = r.mod(a) + .014*Math.sin(6*a+i*1.6) + .009*Math.cos(10*a-i);
+        return add(r.c,[d*r.ru*Math.cos(a),lift,d*r.rv*Math.sin(a)]);
+      };
+      return r;
+    });
+    m.loft('band',band,{n:48,bone:BI.Head,tile:.3});
+  }
 
   // ── arms: deltoid, biceps and triceps, elbow, forearm, wrist; sleeves are a layer over them ──
   const armR = 0.05 * AR * (0.8 + 0.2 * W);

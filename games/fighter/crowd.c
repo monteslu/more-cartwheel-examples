@@ -17,9 +17,11 @@ static const char *const LEG[2][3] = { { "UpperLegL", "LowerLegL", "FootL" }, { 
 /* where people stand per stage: x, z, floor height, model */
 typedef struct spot { float x, z, y; int model; } spot;
 static const spot SPOTS[3][10] = {
-  /* Loose knots under each string of lights. Leave the centre clear behind the contestants. */
-  { { -6.6f, -5.7f, 0, 0 }, { -4.95f, -6.8f, 0, 1 }, { -3.4f, -5.45f, 0, 2 }, { -2.35f, -6.2f, 0, 3 }, { 2.55f, -5.8f, 0, 4 }, { 3.55f, -6.55f, 0, 5 },
-    { 4.55f, -5.4f, 0, 0 }, { 6.7f, -6.2f, 0, 3 }, { -8.1f, -4.1f, 0, 2 }, { 7.85f, -4.5f, 0, 1 } },
+  /* Frame the opening guards with two groups under the strings of
+   * lights. The tar behind the pavers sits a centimetre lower. */
+  { { -6.45f, -5.7f, -.01f, 0 }, { -6.42f, -6.8f, -.01f, 1 }, { -4.15f, -5.45f, -.01f, 2 }, { -5.12f, -6.45f, -.01f, 3 },
+    { 4.4f, -5.55f, -.01f, 4 }, { 5.24f, -6.55f, -.01f, 5 }, { 5.62f, -5.4f, -.01f, 0 }, { 6.7f, -6.2f, -.01f, 3 },
+    { -7.42f, -4.1f, 0, 2 }, { 7.85f, -4.5f, 0, 1 } },
   { { -8.6f, -4.1f, 0, 3 }, { -5.0f, -4.6f, 0, 5 }, { -1.3f, -6.9f, 0, 1 }, { 1.2f, -7.6f, 0, 0 }, { 0.2f, -9.5f, 0, 2 }, { 4.2f, -4.4f, 0, 4 },
     { 8.8f, -4.0f, 0, 2 }, { 11.2f, -4.6f, 0, 0 }, { -11.6f, -4.3f, 0, 4 }, { -2.4f, -10.8f, 0, 3 } },
   { { -10.3f, -6.4f, 0.5f, 6 }, { -8.7f, -6.7f, 0.5f, 7 }, { -7.1f, -6.4f, 0.5f, 6 }, { -3.51f, -6.25f, 0.5f, 8 }, { 7.1f, -6.4f, 0.5f, 7 }, { 8.7f, -6.7f, 0.5f, 6 },
