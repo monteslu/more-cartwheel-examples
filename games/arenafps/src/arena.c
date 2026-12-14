@@ -309,6 +309,7 @@ void arena_ground_check(void) {
   }
 }
 static void foundry_console(float x, float y, float z, float yaw);
+static void field_barrier(float x,float y,float z,float yaw);
 static void solid_prop(const char *name, float x, float y0, float z, float yaw, float sx, float sy, float sz, float hx, float hy, float hz) {
   {
     static int lift = -1;
@@ -317,6 +318,7 @@ static void solid_prop(const char *name, float x, float y0, float z, float yaw, 
     if (nstand < 256) STAND[nstand].p = v3(x, y0, z), STAND[nstand].h = hx < hz ? hx : hz, nstand++;
   }
   if (!strcmp(name,"console")) foundry_console(x,y0,z,yaw);
+  else if (A.id==ARENA_BATTLE && !strcmp(name,"jersey")) field_barrier(x,y0,z,yaw);
   else prop(name, x, y0, z, yaw, sx, sy, sz);
   float sn, cs;
   cw_sincos(yaw * 0.5f, &sn, &cs);
@@ -599,7 +601,8 @@ static void field_add_lane(float x, float z, float x1, float z1) {
   field_lanes[field_lane_count++] = (field_lane){x,z,dx/len,dz/len,len};
 }
 
-static float field_distance(float x, float z, float *along, float *end) {
+typedef struct { float along, end, nx, nz; } field_sample;
+static float field_distance(float x, float z, field_sample *hit) {
   float nearest = 1000;
   for (int i=0; i<field_lane_count; i++) {
     const field_lane *l = &field_lanes[i];
@@ -610,8 +613,10 @@ static float field_distance(float x, float z, float *along, float *end) {
     float distance = edge < 0 ? sqrtf(d*d+edge*edge) : fabsf(d);
     if (distance >= nearest) continue;
     nearest = distance;
-    if (along) *along = s;
-    if (end) *end = edge;
+    if (hit) {
+      float side = d<0 ? -1 : 1;
+      *hit = (field_sample){s,edge,-side*l->dz,side*l->dx};
+    }
   }
   return nearest;
 }
@@ -626,7 +631,7 @@ static int field_mid[FIELD_SUB+1][FIELD_ROW];
 static void field_triangle(mesh_build *b, int a, int c, int tip, int depth) {
   static const float width[] = { 3.5f, 2.8f, 2.25f, 1.8f };
   float x = .5f*(b->pos[3*a]+b->pos[3*c]), z = .5f*(b->pos[3*a+2]+b->pos[3*c+2]);
-  if (depth == (int)CW_ARRAY_LEN(width) || field_distance(x,z,NULL,NULL) > width[depth]) {
+  if (depth == (int)CW_ARRAY_LEN(width) || field_distance(x,z,NULL) > width[depth]) {
     mb_tri(b,a,c,tip);
     return;
   }
@@ -648,18 +653,26 @@ static void field_triangle(mesh_build *b, int a, int c, int tip, int depth) {
 }
 
 static void field_wear(mesh_build *b, int k) {
-  float x = b->pos[3*k], z = b->pos[3*k+2], s = 0, end = 0;
-  float d = field_distance(x,z,&s,&end);
+  float x = b->pos[3*k], z = b->pos[3*k+2];
+  field_sample hit = {0};
+  float d = field_distance(x,z,&hit), s = hit.along, end = hit.end;
   if (d > 1.75f || end < 8) return;
   float patch = .5f+.28f*cw_sin(.81f*x+.38f*z)+.22f*cw_sin(2.4f*z-1.78f*x);
-  float track = fabsf(d-.88f-.065f*cw_sin(.72f*s)-.04f*cw_sin(1.35f*s));
+  float offset = d-.88f-.065f*cw_sin(.72f*s)-.04f*cw_sin(1.35f*s);
+  float track = fabsf(offset);
   float rut = cw_clampf(1-track/(.34f+.16f*patch),0,1);
   float ridge = cw_clampf(1-fabsf(track-.44f)*5,0,1);
   float grass = cw_clampf(1-d*1.75f,0,1)*patch;
   float weight = cw_clampf((end-8)*.22f,0,1)*cw_clampf((1.75f-d)*3,0,1);
+  /* Tip the two banks toward the wheel line. The sun catches opposite
+   * sides as the road turns, without changing the driving surface. */
+  float bank = -weight*offset*cw_clampf(1.9f-3.6f*track,0,1)*(1.02f+.58f*patch);
+  float *n = b->nor+3*k;
+  t3_vec3 normal = v3norm(v3(n[0]+hit.nx*bank,n[1],n[2]+hit.nz*bank));
+  n[0]=normal.x; n[1]=normal.y; n[2]=normal.z;
   float *rgb = b->col+3*k;
   /* Dark, compressed wheel paths, pale spoil and a broken grassy crown. */
-  float shade = 1+weight*(.52f*ridge-rut*(.7f+.19f*patch));
+  float shade = 1+weight*(.69f*ridge-rut*(.54f+.23f*patch));
   rgb[0] *= shade-.13f*grass*weight;
   rgb[1] *= shade+1.54f*grass*weight;
   rgb[2] *= shade+.12f*grass*weight;
@@ -748,18 +761,28 @@ static void ground_stone(float x, float z, float size, uint32_t *seed, float (*s
   float tint = .54f + .46f*sk_rnd(seed);
   int top = mb_vert(b, v3(x,base+h,z), v3(0,1,0), .5f,.5f);
   mb_color(b, top, tint, tint*.95f, tint*.86f);
+  /* Low gravel uses one ring so the Farmlands stone batch still fits
+   * in one upload. Sample the shoulder height even when omitted to keep
+   * the positions of the remaining stones unchanged. */
+  bool chip = A.id==ARENA_BATTLE && size<.115f;
   for (int i=0; i<5; i++) {
     float sn, cs;
     cw_sincos(1.256637f*i, &sn, &cs);
     float r = size*(.76f+sk_rnd(seed)*.44f);
     float u = x+sn*r, v = z+cs*r*.73f;
     t3_vec3 n = v3(.8f*sn,.6f,.8f*cs);
-    int a = mb_vert(b, v3(u,surface(u,v)-.05f,v), n, .5f+sn*r,.5f+cs*r);
-    int d = mb_vert(b, v3(x+sn*r*.68f,base+h*(.52f+.4f*sk_rnd(seed)),z+cs*r*.51f), n, .5f+sn*r*.7f,.5f+cs*r*.7f);
+    int a = mb_vert(b, v3(u,surface(u,v)-(chip ? .009f : .05f),v), n, .5f+sn*r,.5f+cs*r);
     mb_color(b, a, .24f,.22f,.19f);
+    float shoulder = .52f+.4f*sk_rnd(seed);
+    if (chip) continue;
+    int d = mb_vert(b, v3(x+sn*r*.68f,base+h*shoulder,z+cs*r*.51f), n, .5f+sn*r*.7f,.5f+cs*r*.7f);
     mb_color(b, d, tint*.82f,tint*.75f,tint*.68f);
   }
   for (int i=0; i<5; i++) {
+    if (chip) {
+      mb_tri(b,top+1+i,top+1+(i+1)%5,top);
+      continue;
+    }
     int a = top+1+i*2, d = top+1+((i+1)%5)*2;
     mb_quad(b,a,d,d+1,a+1);
     mb_tri(b,a+1,d+1,top);
@@ -771,7 +794,7 @@ static void field_stone(float x, float z, float size, uint32_t *seed) {
 }
 
 /* Share the opaque ivy batch so distant slopes need no alpha sorting. */
-static void field_tuft(float x, float z, float height, uint32_t *seed) {
+static void field_blades(float x, float z, float height, uint32_t *seed, bool flowers) {
   mesh_build *b = &MB[K_LEAF];
   float dry = .78f*field_dry(x,z)+.22f*sk_rnd(seed), yaw = sk_rnd(seed)*6.2831853f;
   float wind = .22f+.23f*cw_sin(.43f*x+.85f*z);
@@ -822,6 +845,7 @@ static void field_tuft(float x, float z, float height, uint32_t *seed) {
       last = a;
     }
   }
+  if (!flowers) return;
   /* Local drifts share one species. A cupped rim around a dark central
    * disc reads as a flower from above and in profile at eye height. */
   float bloom = cw_sin(x*.39f+z*.65f)+cw_sin(x*.7f-z*.33f);
@@ -861,6 +885,10 @@ static void field_tuft(float x, float z, float height, uint32_t *seed) {
     }
     for (int j=0; j<10; j++) mb_tri(b,heart,rim+j,rim+(j+1)%10);
   }
+}
+
+static void field_tuft(float x, float z, float height, uint32_t *seed) {
+  field_blades(x,z,height,seed,true);
 }
 
 /* Low dock leaves spread over damp verges. Each blade has a dark base,
@@ -963,7 +991,39 @@ static void field_scree(float x, float z, int k, uint32_t *seed) {
   field_tuft(u+.32f*nz,v-.32f*nx,.27f,seed);
 }
 
+/* Broken ribbons of short grass survive between the wheels. Gravel
+ * gathers in small fans on the shoulders. Keep the post circles clear
+ * and reject samples in the crossing road at junctions. */
+static void field_roadside(void) {
+  uint32_t seed = 8327;
+  for (int i=0; i<field_lane_count; i++) {
+    const field_lane *l = &field_lanes[i];
+    for (int side=-1; side<=1; side++) {
+      for (float s=12; s<l->length-12; s+=.48f+sk_rnd(&seed)*1.3f) {
+        float band = cw_sin(s*.64f+side*3.6f+i)+.48f*cw_sin(s*1.7f+i);
+        if (band < (side ? -.6f : -.32f)) continue;
+        float across = side*(1.56f+.56f*sk_rnd(&seed))+.21f*cw_sin(s*.81f);
+        float x = l->x+s*l->dx-across*l->dz, z = l->z+s*l->dz+across*l->dx;
+        field_sample hit = {0};
+        float d = field_distance(x,z,&hit);
+        if (hit.end<11 || d+.01f<fabsf(across) || (side && d<1.3f)) continue;
+        bool gravel = sk_rnd(&seed)<(side ? .33f : .09f);
+        int count = (gravel ? 2 : 6)+(int)(sk_rnd(&seed)*5);
+        for (int j=0; j<count; j++) {
+          float u = (sk_rnd(&seed)-.5f)*1.24f;
+          float v = (sk_rnd(&seed)-.5f)*(side ? .55f : .32f);
+          float px = x+u*l->dx-v*l->dz, pz = z+u*l->dz+v*l->dx;
+          float size = (.52f+sk_rnd(&seed)*.7f)*(1-.68f*fabsf(u));
+          if (gravel) field_stone(px,pz,size*.108f,&seed);
+          else field_blades(px,pz,size*(side ? .27f : .19f),&seed,false);
+        }
+      }
+    }
+  }
+}
+
 static void field_grass(void) {
+  field_roadside();
   uint32_t slate = 5119;
   uint32_t seed = 1951, blades = 7051;
   for (int j=1; j<BG_N-1; j++) for (int i=1; i<BG_N-1; i++) {
@@ -1293,6 +1353,59 @@ static void cast_mark(wall_frame f, float out, float x, float y, float w, float 
     t3_vec3 p = v3(f.cx+s*f.tx+out*f.nx,y+v*h,f.cz+s*f.tz+out*f.nz);
     int k=mb_vert(m,p,v3(f.nx,0,f.nz),s,y+v*h);
     mb_color(m,k,tint[0],tint[1],tint[2]);
+  }
+  mb_quad(m,a,a+1,a+2,a+3);
+}
+
+/* A two-metre casting aligned with the long axis of its collision box.
+ * Build each half up to the crown. Flat normals keep the mould breaks
+ * crisp and the darker foot sinks into the road on uneven approaches. */
+static void field_barrier(float x,float y,float z,float yaw) {
+  static const float profile[][3]={
+    {-.11f,.30f,.29f},{.12f,.30f,.55f},{.17f,.285f,.73f},
+    {.50f,.15f,.93f},{.54f,.13f,1},{.77f,.13f,1},{.80f,.10f,1.14f}
+  };
+  const float tar[]={.045f,.045f,.038f}, amber[]={1.32f,.59f,.044f};
+  const float rim[]={.44f,.39f,.32f}, glass[]={1.8f,1.57f,.89f};
+  mesh_build *m=&MB[K_ACCENT];
+  float phase=.13f*x+.09f*z;
+  for (int face=0;face<2;face++) {
+    wall_frame f={.cx=x,.cz=z,.yaw=yaw+face*3.14159265f};
+    cw_sincos(f.yaw,&f.nx,&f.nz);
+    f.tx=f.nz; f.tz=-f.nx;
+    for (int j=1;j<(int)CW_ARRAY_LEN(profile);j++) {
+      float dh=profile[j][0]-profile[j-1][0], dd=profile[j-1][1]-profile[j][1];
+      t3_vec3 n=v3norm(v3(f.nx*dh,dd,f.nz*dh));
+      int a=m->nv;
+      for (int k=0;k<8;k++) {
+        const float *row=profile[j-1+((k%4)>=2)];
+        float h=row[0], side=(k%4==0 || k%4==3) ? -1 : 1;
+        float s=k<4 ? side : 1, d=k<4 ? row[1] : side<0 ? row[1] : -row[1];
+        t3_vec3 p=v3(x+s*f.tx+d*f.nx,y+h,z+s*f.tz+d*f.nz);
+        int t=mb_vert(m,p,k<4 ? n : v3(f.tx,0,f.tz),phase+(k<4 ? s : -d)*.49f,.47f*h);
+        float c=row[2];
+        mb_color(m,t,c,c*.97f,c*.9f);
+      }
+      mb_quad(m,a,a+1,a+2,a+3);
+      mb_quad(m,a+4,a+5,a+6,a+7);
+    }
+    for (int sign=-1;sign<=1;sign+=2) {
+      float s=sign*.64f;
+      cast_mark(f,.133f,s,y+.653f,.62f,.202f,0,tar);
+      for (int j=-1;j<=1;j++)
+        cast_mark(f,.136f,s+j*.171f,y+.653f,.093f,.192f,sign*.093f,amber);
+      farm_piece(f,sign*.238f,y+.66f,.13f,.129f,.091f,.027f,K_METAL,rim);
+      cast_mark(f,.146f,sign*.238f,y+.66f,.108f,.056f,0,glass);
+    }
+  }
+  wall_frame f={.cx=x,.cz=z,.yaw=yaw};
+  cw_sincos(yaw,&f.nx,&f.nz);
+  f.tx=f.nz; f.tz=-f.nx;
+  int a=m->nv;
+  for (int k=0;k<4;k++) {
+    float s=(k==0 || k==3) ? -1 : 1, d=k<2 ? .10f : -.10f;
+    int t=mb_vert(m,v3(x+s*f.tx+d*f.nx,y+.8f,z+s*f.tz+d*f.nz),v3(0,1,0),phase+.49f*s,.49f*d);
+    mb_color(m,t,1.14f,1.10f,1.03f);
   }
   mb_quad(m,a,a+1,a+2,a+3);
 }
