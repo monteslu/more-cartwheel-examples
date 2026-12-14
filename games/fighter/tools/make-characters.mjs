@@ -346,9 +346,9 @@ function build(sp) {
     // undershirt around the ribs. Follow the same bend as the zipper.
     const track = sp.outerKind === 'track';
     if (track) for (const r of rings) {
-      const tuck = ss(ySh-.046,yN,r.c[1]);
+      const tuck = ss(ySh-.112,ySh+.018,r.c[1]);
       r.ru *= 1-.22*tuck;
-      r.rv *= 1-.10*tuck;
+      r.rv *= 1-.065*tuck;
     }
     m.loft(shirtMat, rings, { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
     if (top === 'tank') { // straps over the shoulders and skin above
@@ -639,26 +639,45 @@ function build(sp) {
     const rings = ys(y0, y1, contour ? .012 : .025).map((y) => shoulderSeam(ringAt(y, 1.08, 1.11, 0.02 + 0.01 * ss(yC, y0, y), torsoMod(y, 0, of)), y));
     rings.push({ ...ringAt(yN + 0.01, 1.02, 1.02, 0.02), c: [0, yN + 0.01, prof(yN)[3] - 0.01] });
     rings.push({ ...ringAt(yN + 0.055, 1.25, 1.25, 0.03), c: [0, yN + 0.055, prof(yN)[3] - 0.015] }); // the collar stands and rolls out
+    if (kind === 'track') {
+      // A short ribbed stand collar with a turned edge and a navy lining.
+      const lip = rings.pop();
+      for (const [dy,dr] of [[-.029,-.006],[-.017,-.006],[-.009,-.004],[-.004,-.004],[0,-.006]]) {
+        rings.push({...lip,c:add(lip.c,[0,dy,0]),ru:lip.ru+dr,rv:lip.rv+dr});
+      }
+      const edge = rings.at(-1);
+      const roll = (dy,dr)=>({...edge,c:add(edge.c,[0,dy,0]),ru:edge.ru+dr,rv:edge.rv+dr});
+      const arc = [FRONT+open, FRONT+2*PI-open];
+      m.loft('pants',[roll(-.007,.001),roll(-.002,.002),roll(.002,0),roll(.002,-.006),
+        roll(-.003,-.01),roll(-.044,-.015)],{n:36,arc,weights:(k,p,a)=>torsoW(p,a),tile:.32});
+      m.loft('wrap',[roll(-.015,.002),roll(-.011,.002)],{n:36,arc,weights:(k,p,a)=>torsoW(p,a),tile:.32});
+    }
     m.loft('outer', rings, { n: 36, arc: [FRONT + open, FRONT - open + PI * 2], weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
     if (kind === 'track') {
       // Cut the chevrons from the jacket profile. Each stripe follows the
       // rib cage front and back, dipping at the zipper and spine.
       const weights = (k,p,a)=>torsoW(p,a);
       const arc = [FRONT+open, FRONT+2*PI-open];
-      for (const [mat,offset,width] of [['pants',-.054,.086],['hat',-.049,.052],['wrap',.014,.025]]) {
-        const stripe = [0,.5,1].map(t=>({
-          c:[0,yC+offset+t*width,0],ru:.21,rv:.17,
+      // Neighbouring panels meet on identical rings. Layered ribbons
+      // intersected at the folds when the upper arm came forward.
+      for (const [mat,offsets] of [['pants',[-.054,-.049]],['hat',[-.049,-.036,-.023,-.010,.003]],
+        ['pants',[.003,.014]],['wrap',[.014,.026,.039]]]) {
+        const stripe = offsets.map(offset=>({
+          c:[0,yC+offset,0],ru:.21,rv:.17,
           surface:a=>{
-            const y = yC+offset+t*width+.094*Math.abs(Math.cos(a));
+            const y = yC+offset+.094*Math.abs(Math.cos(a));
             const r=shoulderSeam(ringAt(y,1.08,1.11,.02+.01*ss(yC,y0,y),torsoMod(y,0,of)),y);
             const scale=v=>Math.sign(v)*Math.pow(Math.abs(v),2/r.e)*r.mod(a);
-            const lift = mat === 'pants' ? .008 : .013;
+            const lift = .009;
             return [(r.ru+lift)*scale(Math.cos(a)),y,r.c[2]+(r.rv+lift)*scale(Math.sin(a))];
           }
         }));
-        m.loft(mat,stripe,{arc,n:44,weights,tile:.32});
+        m.loft(mat,stripe,{arc,n:54,weights,tile:.32});
       }
-      const raised = (r,h)=>({...r,ru:r.ru+h,rv:r.rv+h});
+      const raised = (r,h)=>{
+        h -= .008*ss(ySh,yN,r.c[1]);
+        return {...r,ru:r.ru+h,rv:r.rv+h};
+      };
       for (const a of arc) {
         m.loft('pants',rings.map(r=>raised(r,.012)),{n:4,arc:[a-.067,a+.067],weights,tile:.3});
         m.loft('wrap',rings.map(r=>raised(r,.014)),{n:3,arc:[a-.018,a+.018],weights,tile:.3});
@@ -672,9 +691,41 @@ function build(sp) {
         const a = FRONT+.56*t;
         return [r.ru*Math.cos(a),y,r.c[2]+(r.rv+.011)*r.mod(a)*Math.pow(Math.sin(a),2/r.e)];
       };
-      for (let i=-10;i<10;i++)
-        m.capsule('metal',link(i/10),link((i+1)/10),.005,.005,{bone:BI.Chest,n:6,caps:1});
-      m.ellipsoid('metal',add(link(0),[0,-.014,.002]),.017,.018,.006,{bone:BI.Chest,steps:6,n:12});
+      // Space the interlocking links by distance along the drape. A
+      // uniform step in t crowds them together just above the pendant.
+      const path = [link(-1)], dist = [0];
+      for (let i=1;i<=100;i++) {
+        path.push(link(i/50-1));
+        dist.push(dist[i-1]+Math.hypot(...sub(path[i],path[i-1])));
+      }
+      const count = 30, pitch = dist.at(-1)/count;
+      const sample = d=>{
+        const i = Math.min(99,dist.findLastIndex(x=>x<=d));
+        return add(path[i],mul(sub(path[i+1],path[i]),(d-dist[i])/(dist[i+1]-dist[i])));
+      };
+      for (let i=0;i<count;i++) {
+        const d = i*pitch, centre = sample(d+pitch/2);
+        const axis = norm(sub(sample(d+pitch),sample(d)));
+        const side = norm(cross(Z,axis)), tilt = i%2 ? -.69 : .69;
+        const across = add(mul(side,Math.cos(tilt)),mul(cross(axis,side),Math.sin(tilt)));
+        const V = cross(axis,across);
+        const loop = Array.from({length:11},(_,j)=>{
+          const a = PI*j/5;
+          const U = norm(add(mul(axis,Math.cos(a)),mul(across,1.65*Math.sin(a))));
+          const c = add(centre,add(mul(axis,.76*pitch*Math.cos(a)),mul(across,.46*pitch*Math.sin(a))));
+          return {c,U,V,ru:.00225,rv:.0026};
+        });
+        m.loft('metal',loop,{n:5,bone:BI.Chest});
+      }
+      // Recessed vinyl disc with a raised label and a bevelled gold bezel.
+      const centre = add(link(0),[0,-.029,.004]);
+      const disc = (mat,sections)=>m.loft(mat,sections.map(([r,z])=>({
+        c:add(centre,[0,0,z]),U:X,V:Y,ru:r,rv:r
+      })),{n:24,bone:BI.Chest});
+      m.ellipsoid('metal',add(link(0),[0,-.003,.002]),.005,.008,.005,{bone:BI.Chest,steps:5,n:10});
+      disc('metal',[[.001,-.005],[.025,-.005],[.028,-.002],[.028,.003],[.026,.006],[.023,.006],[.022,.004]]);
+      disc('pants',[[.023,.004],[.019,.004],[.018,.005],[.017,.004],[.009,.004]]);
+      disc('metal',[[.01,.004],[.009,.006],[.002,.006],[.001,.002]]);
     }
     if (kind === 'longcoat') {
       for (const side of [1,-1]) {

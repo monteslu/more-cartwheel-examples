@@ -1908,7 +1908,17 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt, int
     case 0: w[X_SMILE] = .38f + .26f * breath; w[X_BROWUP] = .21f; break;
     case 1: w[X_BROWDOWN] = .68f; w[X_BROWPINCH] = .42f; w[X_SQUINT] = .16f + .10f * breath; break;
     case 2: w[X_SMILE] = .65f; w[X_BROWUP] = .34f; jaw = .012f * breath; break;
-    case TEMPO: w[X_SMILE] = .57f + .21f*breath; w[X_BROWUP] = .32f; break;
+    case TEMPO: {
+      /* A quick brow lift as he sizes up the rival, then a grin as
+         his eyes return to the player. The cheeks lift with the smile. */
+      float phase = portrait_phase(g,who);
+      float lift = sm(158,177,phase)*(1-sm(185,205,phase));
+      float grin = sm(205,231,phase)*(1-sm(245,277,phase));
+      w[X_SMILE] = .22f + .18f*breath + .39f*grin;
+      w[X_BROWUP] = .08f + .42f*lift;
+      w[X_SQUINT] = .13f + .23f*grin;
+      break;
+    }
     default: w[X_BROWDOWN] = .36f; w[X_SQUINT] = .22f; w[X_SMILE] = .24f * breath; break;
     }
   }
