@@ -28,15 +28,16 @@ mkdirSync(OUT, { recursive: true });
 
 // ── the skeleton: names and parents are fixed; translations come from each character's proportions ──
 const COAT_BONES = ['L', 'R'].flatMap((sd) => ['Upper', 'Waist', 'Skirt', 'Grip', 'Hem'].map((n) => 'Coat' + n + sd));
+const KNEES = ['PatellaL','PatellaR'];
 const EYES = ['EyeL', 'EyeR'];
-const bonesOf = (sp) => [...BONE_NAMES.filter((n) => sp.flashCoat || !COAT_BONES.includes(n)), ...(SKIRT_AT.has(sp.name) ? SKIRT_NAMES : sp.flashCoat || sp.outerKind === 'tailcoat' ? TAIL_ENDS : []), ...(sp.hero ? EYES : [])];
+const bonesOf = (sp) => [...BONE_NAMES.filter((n) => sp.flashCoat || !COAT_BONES.includes(n)), ...(SKIRT_AT.has(sp.name) ? SKIRT_NAMES : sp.flashCoat || sp.outerKind === 'tailcoat' ? TAIL_ENDS : []), ...(sp.hero ? [...EYES,...KNEES] : [])];
 const BONE_NAMES = ['Hips', 'Spine', 'Chest', 'Neck', 'Head', 'UpperArmL', 'LowerArmL', 'HandL', 'UpperArmR', 'LowerArmR', 'HandR',
   'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR', 'Belly', 'HairA', 'HairB', 'CoatL', 'CoatR',
   // the face (expressions; the game blinks the lids) and the hands (two finger bones curl all four fingers, and the thumb)
   ...FACE_BONES, 'FingL1', 'FingL2', 'ThumbL', 'FingR1', 'FingR2', 'ThumbR',
   // the creep's coat fronts, last so no other figure's joint numbers move and only he carries them (see coatPose)
   ...COAT_BONES];
-const PARENT = { EyeL: 'Head', EyeR: 'Head', Hips: -1, Spine: 'Hips', Chest: 'Spine', Neck: 'Chest', Head: 'Neck', UpperArmL: 'Chest', LowerArmL: 'UpperArmL', HandL: 'LowerArmL',
+const PARENT = { PatellaL: 'UpperLegL', PatellaR: 'UpperLegR', EyeL: 'Head', EyeR: 'Head', Hips: -1, Spine: 'Hips', Chest: 'Spine', Neck: 'Chest', Head: 'Neck', UpperArmL: 'Chest', LowerArmL: 'UpperArmL', HandL: 'LowerArmL',
   UpperArmR: 'Chest', LowerArmR: 'UpperArmR', HandR: 'LowerArmR', UpperLegL: 'Hips', LowerLegL: 'UpperLegL', FootL: 'LowerLegL',
   UpperLegR: 'Hips', LowerLegR: 'UpperLegR', FootR: 'LowerLegR', Belly: 'Spine', HairA: 'Head', HairB: 'HairA', CoatL: 'Hips', CoatR: 'Hips',
   ...Object.fromEntries(FACE_BONES.map((n) => [n, 'Head'])), FingL1: 'HandL', FingL2: 'FingL1', ThumbL: 'HandL', FingR1: 'HandR', FingR2: 'FingR1', ThumbR: 'HandR',
@@ -86,6 +87,8 @@ function skeleton(sp) {
   const M = headOf(sp, world);
   for (const n of FACE_BONES) world[n] = M.bones[n];
   if (sp.hero) for (const side of ['L','R']) {
+    world['Patella'+side] = world['LowerLeg'+side];
+    T['Patella'+side] = T['LowerLeg'+side];
     world['Eye'+side] = M.E[side].c;
     T['Eye'+side] = sub(M.E[side].c, world.Head);
   }
@@ -751,15 +754,22 @@ function build(sp) {
   const legW = (P, side) => {
     const y = P[1], sd = side;
     const d = hero ? .033 + .056 * ss(.05, -.06, P[2]) : .05;
-    // Let the outer thigh draw the fabric down from the hip. Keep the
-    // centre seam on the pelvis so a lifted knee cannot pull it across.
+    // End the pelvis blend in the upper quarter of the thigh. Extending
+    // it to mid-thigh puts a second bend in a fully extended kick.
     const outer = ss(.025,.165,Math.abs(P[0]));
     // Spread the weight across the seat without carrying the inner thigh
     // down with the pelvis. The centre seam ends 22 mm below the joint.
     const radial = Math.hypot(P[0]/.15,Math.max(0,yHip-.022-y)/.092);
     const seam = Math.min(1,radial);
-    const a = hero ? Math.min(ss(yHip+.064, yHip-.104-.127*outer, y),seam) : ss(yHip+.07, yHip-.08, y);
+    const a = hero ? Math.min(ss(yHip+.064, yHip-.096-.018*outer, y),seam) : ss(yHip+.07, yHip-.08, y);
     const b = ss(yKn + d, yKn - d, y), c = ss(yAn + .06, yAn, y);
+    // Preserve the front of a bent knee with a half-angle joint. Let
+    // the cloth fold freely on the inside of the bend.
+    if (hero && Math.abs(y-yKn) < .106) {
+      const cap = ss(.106, .008, Math.abs(y-yKn)) * ss(-.038, .035, P[2]);
+      return [[BI['UpperLeg'+sd],(1-cap)*(1-b)], [skinJoints['Patella'+sd],cap],
+        [BI['LowerLeg'+sd],(1-cap)*b]];
+    }
     return [[BI.Hips, 1 - a], [BI['UpperLeg' + sd], a * (1 - b)], [BI['LowerLeg' + sd], a * b * (1 - c)], [BI['Foot' + sd], a * b * c]];
   };
   const headW = (P) => { const t = ss(yHd - 0.03, yHd + 0.04, P[1]); return [[BI.Neck, 1 - t], [BI.Head, t]]; };
@@ -1131,8 +1141,8 @@ function build(sp) {
 
   // ── head: a sculpted face (sockets, eyes and lids, nose, lips and a mouth that opens, teeth, ears) on the head envelope ──
   const M = headOf(sp, world), { hc, R, RZ, HY } = M.H, headRing = M.H.ring, F = M.F;
-  const faceJoints = hero ? Object.fromEntries(bonesOf(sp).map((name,i) => [name,i])) : BI;
-  buildHead(m, M, faceJoints, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
+  const skinJoints = hero ? Object.fromEntries(bonesOf(sp).map((name,i) => [name,i])) : BI;
+  buildHead(m, M, skinJoints, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
   if (sp.shades && hero) {
     // Follow the swept lens with the rim. The bottom edge narrows
     // towards the cheek and the outside corners turn back to the ears.
@@ -1823,7 +1833,7 @@ function build(sp) {
       m.loft('cuff', [[cy - 0.004, 1.06, cl - 0.002], [cy, 1.1, cl + 0.002], [cy + 0.01, 1.1, cl + 0.004], [cy + ch * 0.5, 1.1, cl + 0.002], [cy + ch - 0.008, 1.1, cl + 0.005], [cy + ch, 1.1, cl + 0.002], [cy + ch + 0.004, 1.05, cl - 0.006]].reverse().map(([y, k, a]) => ({ ...ringL(y, k, a), c: [lx, y, 0] })), { n: 24, weights: (k, P) => legW(P, sd), tile: 0.3 });
     }
     if (bottom === 'joggers' || (bottom === 'tight' && !hero)) m.loft('band', ys(yHip - 0.35, yHip - 0.02, 0.03).reverse().map((y) => ringL(y, 1.05, loose + 0.003)), { n: 4, arc: sx > 0 ? [-0.12, 0.12] : [PI - 0.12, PI + 0.12], weights: (k, P) => legW(P, sd), tile: 0.3 }); // a side stripe
-    if (sp.kneepads) m.ellipsoid('pad', [lx, yKn + 0.01, legR * 0.85], 0.05, 0.06, 0.03, { weights: () => [[BI['LowerLeg' + (sx > 0 ? 'L' : 'R')], 0.5], [BI['UpperLeg' + (sx > 0 ? 'L' : 'R')], 0.5]], steps: 5, n: 14 });
+    if (sp.kneepads) m.ellipsoid('pad', [lx, yKn + 0.01, legR * 0.85], 0.05, 0.06, 0.03, { weights: () => hero ? [[skinJoints['Patella'+sd],1]] : [[BI['LowerLeg'+sd],.5],[BI['UpperLeg'+sd],.5]], steps: 5, n: 14 });
     // footwear: a loft heel to toe with a thick sole, boots with a shaft
     const f = B('Foot' + (sx > 0 ? 'L' : 'R')), F = BI['Foot' + (sx > 0 ? 'L' : 'R')], fs = sp.foot ?? 1.12, wsh = (0.82 + 0.18 * W) * fs;
     if (sp.sneakers) {
@@ -2660,6 +2670,7 @@ function emit(sp) {
       return coatPose(sp, T, c.name, t, armsOut(sp, shieldArm(sp, c.name, t, pose)));
     }), chans = [];
     for (const name of BONES) {
+      if (KNEES.includes(name)) continue;
       const rot = [], pos = [];
       let prev = null;
       poses.forEach((p, i) => {
@@ -2677,6 +2688,17 @@ function emit(sp) {
       // face and hand bones are keyed in every clip (the game layers blinks over the lids and reads the clip's value back)
       const always = FACE_BONES.includes(name) || HAND_BONES.includes(name) || COAT_BONES.includes(name);
       if (always || rot.some((v, i) => Math.abs(v - [0, 0, 0, 1][i % 4]) > 1e-6)) chans.push({ node, path: 'rotation', times, values: rot });
+      // The kneecap bisects the bend. Bake its track beside the shin
+      // so it follows clip blends without changing the ankle hierarchy.
+      if (sp.hero && name.startsWith('LowerLeg')) {
+        const values = [];
+        for (let i=0; i<rot.length; i+=4) {
+          const q = rot.slice(i,i+4);
+          q[3] += q[3]<0 ? -1 : 1;
+          values.push(...qnorm(q));
+        }
+        chans.push({node:jointNodes[JI['Patella'+name.at(-1)]],path:'rotation',times,values});
+      }
       if (sp.hero && name.startsWith('UpperArm')) {
         const values = poses.flatMap((p,i)=>add(T[name],(c.loop && i===n-1 ? poses[0] : p)[name].pivot));
         chans.push({node,path:'translation',times,values});

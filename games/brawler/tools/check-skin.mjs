@@ -72,8 +72,8 @@ for (const name of names.length ? names : ALL) {
   const parent = new Map();
   json.nodes.forEach((n, i) => (n.children || []).forEach((c) => parent.set(c, i)));
   const jname = joints.map((j) => json.nodes[j].name);
-  const side = jname.map((n) => (/(Arm|Leg|Foot|Hand|Fing|Thumb|Coat)L/.test(n) || /L\d?$/.test(n) && /Fing|Thumb/.test(n) ? 'L' : /(Arm|Leg|Foot|Hand|Fing|Thumb|Coat)R/.test(n) ? 'R' : ''));
-  const limb = jname.map((n) => (/Leg|Foot/.test(n) ? 'leg' : /Arm|Hand|Fing|Thumb/.test(n) ? 'arm' : ''));
+  const side = jname.map((n) => (/(Arm|Leg|Foot|Patella|Hand|Fing|Thumb|Coat)L/.test(n) || /L\d?$/.test(n) && /Fing|Thumb/.test(n) ? 'L' : /(Arm|Leg|Foot|Patella|Hand|Fing|Thumb|Coat)R/.test(n) ? 'R' : ''));
+  const limb = jname.map((n) => (/Leg|Foot|Patella/.test(n) ? 'leg' : /Arm|Hand|Fing|Thumb/.test(n) ? 'arm' : ''));
   // geometry
   const prims = [];
   for (const node of json.nodes) if (node.mesh != null && node.skin != null) for (const p of json.meshes[node.mesh].primitives)
@@ -123,6 +123,30 @@ for (const name of names.length ? names : ALL) {
     for (let k = 0; k < 4; k++) { const j = p.J[v * 4 + k], w = p.W[v * 4 + k]; if (side[j] && limb[j]) s[side[j]][limb[j]] += w; }
     if ((s.L.leg > 0.02 && s.R.leg > 0.02) || (s.L.arm > 0.02 && s.R.arm > 0.02)) { cross++; crossMats.set(p.mat, (crossMats.get(p.mat) || 0) + 1); }
   }
+  // Sample the exported trousers independently of their weights. On a
+  // deep bend, the kneecap should stay out in front of the hinge. The
+  // middle third of the thigh should follow the femur, even in a kick.
+  const legs = speed[name] ? ['L','R'].map(side => {
+    const thigh = jname.indexOf('UpperLeg'+side), shin = jname.indexOf('LowerLeg'+side);
+    const hipY = -ibm[16*thigh+13], kneeY = -ibm[16*shin+13], x = -ibm[16*shin+12];
+    const cap = [], shaft = [];
+    for (const p of prims) if (p.mat.endsWith('_pants')) {
+      for (let i=0; i<p.P.length; i+=3) {
+        const [px,y,z] = p.P.subarray(i,i+3);
+        if (px*x<=0) continue;
+        const t = (hipY-y)/(hipY-kneeY);
+        // Probe the outer seam. Dolly's tied sleeves use the same fabric.
+        if (t>1/3 && t<2/3 && Math.abs(px)>Math.abs(x) && Math.abs(z)<.025)
+          shaft.push({p,i});
+        if (Math.abs(y-kneeY)<.014 && Math.abs(px-x)<.025 && z>.045)
+          cap.push({p,i,r:Math.hypot(px-x,y-kneeY,z)});
+      }
+    }
+    if (!cap.length || !shaft.length) throw new Error(name+' missing leg probes '+side);
+    return {thigh,shin,cap,shaft};
+  }) : [];
+  const kicks = ['kick','dashkick','jumpkick'];
+  let retention = 1, bendError = 0;
   // stretch over every clip
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
   const plant = streetSpeed[name] ? {idle:1, idle2:1, idle3:1, walk:.54, run:.36} : name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
@@ -322,6 +346,20 @@ for (const name of names.length ? names : ALL) {
           }
           Q[v * 3] = ox; Q[v * 3 + 1] = oy; Q[v * 3 + 2] = oz;
         }
+        if (p.mat.endsWith('_pants') && kicks.includes(an.name)) {
+          for (const leg of legs) {
+            const knee = W(joints[leg.shin]), m = skinM[leg.thigh];
+            const scale = Math.hypot(m[0],m[1],m[2]);
+            for (const {p:mesh,i,r} of leg.cap) if (mesh===p) {
+              const dist = Math.hypot(Q[i]-knee[12],Q[i+1]-knee[13],Q[i+2]-knee[14]);
+              retention = Math.min(retention,dist/(scale*r));
+            }
+            for (const {p:mesh,i} of leg.shaft) if (mesh===p) {
+              const error = k => Q[i+k]-(m[k]*p.P[i]+m[k+4]*p.P[i+1]+m[k+8]*p.P[i+2]+m[k+12]);
+              bendError = Math.max(bendError,Math.hypot(error(0),error(1),error(2)));
+            }
+          }
+        }
         const d = (A, a, b) => Math.hypot(A[a * 3] - A[b * 3], A[a * 3 + 1] - A[b * 3 + 1], A[a * 3 + 2] - A[b * 3 + 2]);
         for (let i = 0; i < p.I.length; i += 3) {
           const tri = [p.I[i], p.I[i + 1], p.I[i + 2]];
@@ -355,7 +393,11 @@ for (const name of names.length ? names : ALL) {
   if (badStrikes.size) console.log(name, "failed strike checks", [...badStrikes]);
   if (badStrides.size) console.log(name, "missing arm swing at foot plant", [...badStrides]);
   if (contacts.size) console.log(name,'tread error', (1000*treadError).toFixed(2), 'mm');
-  const fail = !Number.isFinite(treadError) || treadError > .002 || badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
+  if (legs.length && kicks.some(c=>contacts.has(c)))
+    console.log(name, 'knee radius retained', (100*retention).toFixed(1)+'%, thigh drift', (1000*bendError).toFixed(1), 'mm');
+  // Leave room for cloth motion up to 5 mm and 10% compression over the kneecap.
+  const legFit = retention >= .90 && bendError <= .005;
+  const fail = !legFit || !Number.isFinite(treadError) || treadError > .002 || badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
   if (contacts.size) console.log(name, 'plant drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
   if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;
