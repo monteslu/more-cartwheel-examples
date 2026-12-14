@@ -1239,9 +1239,41 @@ static void foundry_halls(void) {
   }
 }
 
+/* The north pier caps support a travelling hoist. Both rails stop inside
+ * the caps. Use the existing paint, metal and hazard batches for the span. */
+static const float CRANE_YELLOW[] = {.98f,.415f,.038f};
+static void foundry_bridge(void) {
+  for (int side=-1; side<=1; side+=2) {
+    float z = -7 + side*.69f;
+    mb_box(&MB[K_PAINT],v3(0,8.33f,z),QI,v3(12.02f,.62f,.22f),1,CRANE_YELLOW);
+    for (int k=-1;k<=1;k+=2)
+      trim(0,8.28f+k*.36f,z,12.04f,.1f,.43f,K_METAL,0);
+    for (int i=-5;i<=5;i++) {
+      mb_box(&MB[K_PAINT],v3(i,8.33f,z),QI,v3(.068f,.63f,.36f),1,CRANE_YELLOW);
+    }
+    for (int end=-1;end<=1;end+=2) {
+      trim(end*5.48f,8.02f,z+side*.128f,.82f,.62f,.05f,K_TRIM,0);
+      trim(end*5.72f,7.66f,z,.28f,.29f,.49f,K_METAL,0);
+      trim(end*5.55f,7.7f,z,.10f,.21f,.32f,K_GIRDER,0);
+    }
+  }
+  /* Recess the fixtures between the tracks to clear the moving bogies. */
+  for (int i=-3;i<=3;i+=3) {
+    trim(i,8.22f,-7,.052f,.26f,.12f,K_METAL,0);
+    trim(i,8.14f,-7,.94f,.092f,.47f,K_METAL,0);
+    trim(i,8.10f,-7,.80f,.046f,.32f,K_LAMP,0);
+  }
+  for (int i=-5;i<=5;i++) trim(i,8.46f,-7,.092f,.16f,1.18f,K_METAL,0);
+  for (int i=0;i<10;i++) {
+    t3_quat q=t3_quat_from_axis_angle(v3(0,1,0),i%2 ? .855f : -.855f);
+    mb_box(&MB[K_METAL],v3(i-4.5f,8.54f,-7),q,v3(1.494f,.089f,.081f),1,TINT[K_METAL]);
+  }
+}
+
 static void dress_foundry(const palette *p) {
   const float H = 28;
   foundry_halls();
+  foundry_bridge();
   shell_walls(H, 9, K_WALL, K_FLOOR, p->trim);
   wall_style st = { .y0 = 0, .skirt = K_TRIM, .clad_hi = 3.4f, .pilaster_every = 7, .win_lo = 5.0f, .win_hi = 6.9f, .cornice = K_METAL };
   wall_dress(H, 9, &st);
@@ -2326,6 +2358,58 @@ static void ab_sectors(mesh_build *b, t3_material *m) {
   memset(b, 0, sizeof *b);
 }
 
+/* A single local mesh moves as a unit, including the cable reeving,
+ * winding drum and the tapered return on the hook. */
+static void foundry_hoist(t3_material *m) {
+  const float iron[]={.065f,.086f,.115f};
+  mesh_build b={0};
+  const float steel[]={.35f,.38f,.42f};
+  mb_box(&b,v3(0,7.56f,0),QI,v3(1.54f,.32f,1.87f),1,CRANE_YELLOW);
+  mb_box(&b,v3(0,7.37f,0),QI,v3(1.36f,.08f,1.64f),1,iron);
+  for (int s=-1;s<=1;s+=2) {
+    for (int k=-1;k<=1;k+=2) {
+      mb_box(&b,v3(s*.52f,7.81f,k*.69f),QI,v3(.37f,.28f,.32f),1,iron);
+      mb_box(&b,v3(s*.52f,7.82f,k*.87f),QI,v3(.27f,.25f,.08f),1,CRANE_YELLOW);
+      mb_box(&b,v3(s*.205f,6.92f,k*.084f),QI,v3(.032f,.86f,.032f),1,steel);
+    }
+    for (int i=-3;i<=3;i++)
+      mb_box(&b,v3(.198f*i,7.56f,s*.943f),t3_quat_from_axis_angle(v3(0,0,1),-.52f),v3(.095f,.29f,.022f),1,iron);
+    /* End plates, a row of cooling fins and a steel shaft cap. */
+    for (int j=-2;j<=2;j++)
+      mb_box(&b,v3(s*.55f,7.16f,j*.076f),QI,v3(.11f,.295f,.042f),1,iron);
+    mb_box(&b,v3(s*.62f,7.16f,0),QI,v3(.055f,.24f,.30f),1,steel);
+    mb_box(&b,v3(s*.45f,7.175f,0),QI,v3(.14f,.35f,.54f),1,CRANE_YELLOW);
+    mb_box(&b,v3(0,6.48f,s*.136f),QI,v3(.55f,.32f,.11f),1,CRANE_YELLOW);
+    mb_box(&b,v3(0,6.48f,s*.203f),QI,v3(.16f,.145f,.03f),1,iron);
+    for (int k=-1;k<=1;k+=2)
+      mb_box(&b,v3(k*.199f,6.48f,s*.199f),QI,v3(.045f,.235f,.027f),1,steel);
+  }
+  for (int i=0;i<12;i++) {
+    float a=i*.52359878f, sn,cs;
+    cw_sincos(a,&sn,&cs);
+    mb_box(&b,v3(0,7.145f+.20f*cs,.20f*sn),t3_quat_from_axis_angle(v3(1,0,0),a),
+           v3(.82f,.043f,.109f),1,i%2 ? iron : steel);
+  }
+  sk_cyl(&b,0,6.21f,0,.11f,.11f,.29f,10,iron);
+  mb_box(&b,v3(-.067f,6.18f,0),t3_quat_from_axis_angle(v3(0,0,1),-.76f),v3(.097f,.26f,.106f),1,steel);
+  for (int i=0;i<13;i++) {
+    float a=-.51f+i*.289f, sn,cs;
+    cw_sincos(a,&sn,&cs);
+    mb_box(&b,v3(-.163f*cs,6.047f-.163f*sn,0),t3_quat_from_axis_angle(v3(0,0,1),a),
+           v3(.104f-.0049f*i,.068f,.11f-.0045f*i),1,steel);
+  }
+  A.hoist=ab_draw_mesh(&b,m);
+  arena_hoist_motion(0);
+}
+
+void arena_hoist_motion(int ticks) {
+  if (!A.hoist.id) return;
+  /* A twenty second round trip with a one second dwell at each end. */
+  float t=(ticks%1200)/600.f;
+  float u=cw_clampf(((t>1 ? 2-t : t)-.05f)/.9f,0,1);
+  cw_node3d_set_position(A.hoist,v3(4.39f*(2*u*u*(3-2*u)-1),0,-7));
+}
+
 static void ab_mesh(int k) {
   CW_PROFILE_SCOPE("arena.mesh");
   int id = A.id;
@@ -2348,6 +2432,7 @@ static void ab_mesh(int k) {
   }
   if (k==K_CRATE && A.id==ARENA_BATTLE && bg_have && tune("skyline",1)>.5f)
     field_sails(m);
+  if (k == K_PAINT && id == 0) foundry_hoist(m);
   if (k == K_GIRDER && A.id == 2) terrace_rotors(m);
   ab_sectors(b, m);
   if (k==K_LEAF && id==ARENA_BATTLE && bg_have && tune("skyline",1)>.5f) field_upland(m);

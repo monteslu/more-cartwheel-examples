@@ -107,6 +107,19 @@ Regular match bots stay on foot and the skiffs on Terraces remain scenery.
 Run the controller test after building `arenafps_auto` with
 `node deps/cartwheel-engine/tools/with-gpu-suite.mjs driving node tests/arenafps-driving.mjs`.
 
+### Bridge crane
+
+The Foundry crane marks the north side of the central deck. Its trolley
+crosses the span in nine seconds and pauses for one second at each end.
+The hook and winding drum move with the carriage above the play area.
+The crane is scenery and does not change navigation or collision.
+
+Check the pulley and carriage against the fixed span on both renderers.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs hoist node tests/arenafps-hoist.mjs
+```
+
 ### Cable cars
 
 Skyvault’s two cable cars run in opposite directions outside the playable area.

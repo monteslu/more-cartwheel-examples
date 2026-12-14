@@ -3501,6 +3501,7 @@ static void battle_script(void) { /* ARENA_BATTLE_AT: commands on match ticks */
 
 static void sync_nodes(void) {
   if (A.id == ARENA_SKYVAULT) arena_cable_motion(G.ticks);
+  if (A.id == 0) arena_hoist_motion(G.ticks);
   if (A.id == 2) arena_vent_motion(G.ticks);
   if (A.id == ARENA_BATTLE) arena_mill_motion(G.ticks);
 #ifdef ARENA_AUTOPILOT
