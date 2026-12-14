@@ -894,6 +894,7 @@ function build(sp) {
   const topUV = hero ? (p,k,j,n,a)=>[a/(2*PI),(p[1]-.94)/.72] : null;
   const legUV = hero ? (p,k,j,n,a)=>[a/(2*PI),p[1]/1.2] : null;
   const spareUV = hero ? (p,k,j,n)=>[j/n,.964+.02*p[1]] : null;
+  const bindingUV = (p,k,j,n)=>[j/n,.952+.012*Math.min(1,k/8)];
   // trousers over the pelvis
   const pantsFolds = [[waist - 0.03, 0.02, 0.012, FRONT, 1.0], [yHip - 0.02, 0.025, 0.015, FRONT, 0.6]];
   const briefs = bottom === 'briefs', bandTop = yHip + 0.085, sagBand = (a) => -0.012 * (0.5 + 0.5 * Math.sin(a)) - 0.006 * Math.cos(a * 2); // the waistband has given up
@@ -950,6 +951,8 @@ function build(sp) {
     }
     m.loft(shirtMat, rings, { n: hero ? 46 : 32, weights: (k, P, a) => torsoW(P, a), tile: shirtTile, uvFn:topUV });
     if (hero && cutoff) {
+      const collar = rings.slice(-4).map(r=>({...r,ru:r.ru+.002,rv:r.rv+.002,c:add(r.c,[0,.002,0])}));
+      m.loft(shirtMat,collar,{uvFn:bindingUV,n:46,weights:(k,p,a)=>torsoW(p,a)});
       // Contrasting bound hem and inset panels down the sides of the knit.
       for (const side of [0,PI]) {
         const inset = rings.filter(r=>r.c[1]<ySh-.08).map(r=>{
@@ -1326,28 +1329,46 @@ function build(sp) {
       return [0,y,r.c[2]+Math.sign(Math.sin(ang))*r.rv*k];
     };
     if (hero) {
-      // An opaque comb under the fine tips holds up from the front and
-      // at a distance where a ribbon can become thinner than a pixel.
-      for (let i=0;i<15;i++) {
-        const u=i/14, a=.57-2.24*u, p=mid(a,.95), d=norm(sub(p,hcC));
-        const h=.076+.054*S(PI*u)+.012*S(i*2.35);
-        m.cone('hair',p,add(p,mul(d,h)),.029,{n:8,rings:4,ratio:.86,pow:.59,
-          bend:[.009*S(i*1.37),.008,-.036], bone:BI.Head});
+      // Jet's crest sweeps back from a high forelock to a close nape.
+      // Keep the fine strands on the same curved spine as each solid lock,
+      // including the spring weights so they don't separate during a punch.
+      for (let i=0;i<21;i++) {
+        const u=i/20, a=.61-2.32*u, p=mid(a,.965);
+        const d=norm([0,C(a)*.77+.38,S(a)*.72+.07]);
+        const h=(.113+.052*S(PI*(u+.09))-.052*u+.012*S(i*2.35))*HS;
+        const bend=[.009*S(i*1.37),-.012,-.065+.042*u];
+        const sway=.38*ss(.36,.94,u);
+        const weights=t=>[[BI.Head,1-sway*t],[BI.HairA,sway*t]];
+        m.cone('hair',p,add(p,mul(d,h)),.032*HS,{n:8,rings:5,ratio:.91,pow:.61,
+          bend,weights:k=>weights(Math.max(0,(k-2)/5))});
+        for (const side of [-1,1]) for (let j=0;j<2;j++) {
+          const length=.99+.085*rnd(), spread=.017+.012*rnd();
+          const pts=Array.from({length:6},(_,k)=>{
+            const t=k/5, v=t*length;
+            const q=add(p,add(mul(d,h*v),mul(bend,v*v)));
+            q[0]+=side*spread*(1-.63*t*t);
+            q[2]+=(j-.5)*.014;
+            return q;
+          });
+          card(pts,.032*HS,.003*HS,(rnd()-.5)*.4,weights,
+            {outAt:()=>norm([side,.38*d[1],.38*d[2]])});
+        }
       }
-    }
-    for (let i = 0; i < 7; i++) {
-      const u = i / 6, ang = lerp(0.55, -1.75, u), dir = norm([0, Math.cos(ang) * 0.9 + 0.1, Math.sin(ang) + 0.15]);
-      const base = mid(ang, 0.94);
-      const h = (0.1 + 0.05 * Math.sin(u * PI)) * HS * 1.15 * (sp.mohawk ?? 1);
-      m.cone('hair', base, add(base, mul(dir, h)), 0.026 * HS, { ratio: 0.4, U: [0, -dir[2], dir[1]], V: X, weights: () => (u > 0.6 ? [[BI.Head, 0.6], [BI.HairA, 0.4]] : [[BI.Head, 1]]), n: 8, bend: [0, -0.01, -0.035] });
-    }
-    for (let i = 0; i < 80; i++) {
-      const u = i / 79, ang = lerp(0.62, -1.7, u), base = add(mid(ang, 0.985), [(rnd() - 0.5) * 0.022 * HS, 0, 0]);
-      const h = (0.11 + 0.07 * Math.sin(u * PI) + 0.03 * rnd()) * HS * 1.15 * (sp.mohawk ?? 1), nn = norm(sub(base, hcC));
-      const dir = add(nn, [(rnd() - 0.5) * (hero ? .43 : .25), 0.25, -0.15]);
-      const pts = grow(base, dir, h, 5, (k, q, d) => add(d, [0, -0.02 * k, -0.07 * k]));
-      const w = u > 0.55 ? [[BI.Head, 0.6], [BI.HairA, 0.4]] : [[BI.Head, 1]], tw = rnd() * PI;
-      card(pts, 0.03 * HS, 0.004 * HS, PI / 2 + (rnd() - 0.5) * 0.4, () => w); card(pts, 0.022 * HS, 0.004 * HS, tw, () => w);
+    } else {
+      for (let i = 0; i < 7; i++) {
+        const u = i / 6, ang = lerp(0.55, -1.75, u), dir = norm([0, Math.cos(ang) * 0.9 + 0.1, Math.sin(ang) + 0.15]);
+        const base = mid(ang, 0.94);
+        const h = (0.1 + 0.05 * Math.sin(u * PI)) * HS * 1.15 * (sp.mohawk ?? 1);
+        m.cone('hair', base, add(base, mul(dir, h)), 0.026 * HS, { ratio: 0.4, U: [0, -dir[2], dir[1]], V: X, weights: () => (u > 0.6 ? [[BI.Head, 0.6], [BI.HairA, 0.4]] : [[BI.Head, 1]]), n: 8, bend: [0, -0.01, -0.035] });
+      }
+      for (let i = 0; i < 80; i++) {
+        const u = i / 79, ang = lerp(0.62, -1.7, u), base = add(mid(ang, 0.985), [(rnd() - 0.5) * 0.022 * HS, 0, 0]);
+        const h = (0.11 + 0.07 * Math.sin(u * PI) + 0.03 * rnd()) * HS * 1.15 * (sp.mohawk ?? 1), nn = norm(sub(base, hcC));
+        const dir = add(nn, [(rnd() - 0.5) * .25, 0.25, -0.15]);
+        const pts = grow(base, dir, h, 5, (k, q, d) => add(d, [0, -0.02 * k, -0.07 * k]));
+        const w = u > 0.55 ? [[BI.Head, 0.6], [BI.HairA, 0.4]] : [[BI.Head, 1]], tw = rnd() * PI;
+        card(pts, 0.03 * HS, 0.004 * HS, PI / 2 + (rnd() - 0.5) * 0.4, () => w); card(pts, 0.022 * HS, 0.004 * HS, tw, () => w);
+      }
     }
   }
   if (hairCut === 'ponytail') { // swept back over the scalp to a tie at the crown, the tail on its spring bones
@@ -1672,14 +1693,23 @@ function build(sp) {
       // Continue the knit over the inside of the same rounded shoulder.
       // Cut each arc at the armhole so lifting the arm retains the sleeve line.
       const inside = sx > 0 ? PI : 0;
-      const shell = [...dome(1.042, .008), ...ys(ySh-.104, yTop, .012).reverse().map(y => ringA(y, 1.042, .008))];
+      const shell = [...dome(1.038, .007), ...ys(ySh-.104, yTop, .012).reverse().map(y => ringA(y, 1.038, .007))];
       const cap = shell.map(r => {
-        const edge = sw + .002 - .026*ss(ySh, ySh-.105, r.c[1]);
+        const edge = sw + .009 - .022*ss(ySh, ySh-.105, r.c[1]);
         const p = (Math.abs(r.c[0]) - edge) / r.ru;
         const half = Math.acos(Math.max(-1, Math.min(.998, p)));
         return {...r, arc:[inside-half, inside+half]};
       });
       m.loft(shirtMat, cap, {n:20, arc:cap[0].arc, weights:(k,P)=>armW(P,sd), uvFn:spareUV});
+      // Bind the cut edges along the moving deltoid on both sides.
+      for (const end of [0,1]) {
+        const tape=cap.map(r=>{
+          const edge=r.arc[end], width=Math.min(.014/r.ru,(r.arc[1]-r.arc[0])*.5);
+          return {...r,ru:r.ru+.0015,rv:r.rv+.0015,
+            arc:end ? [edge-width,edge] : [edge,edge+width]};
+        });
+        m.loft(shirtMat,tape,{uvFn:bindingUV,n:3,arc:tape[0].arc,weights:(k,p)=>armW(p,sd)});
+      }
     } else if (cutoff) { // where the sleeve was cut off: a rough lip of the shirt round the arm hole, frayed by hand, nothing over the top of the shoulder
       const inA = sx > 0 ? PI : 0, l0 = m.lod, yy = ys(ySh - 0.08, ySh + 0.012, 0.0065).reverse(); m.lod = 1;
       m.loft(shirtMat, yy.map((y, i) => { const t = (y - (ySh - 0.08)) / 0.092, w = (0.3 + 1.35 * Math.pow(Math.max(0, Math.sin(t * PI)), 0.8)) + 0.2 * (noise1(i * 1.7, 31 + sx) - 0.5) + 0.12 * (noise1(i * 4.1, 37 + sx) - 0.5), r = ringA(y, 1.03, 0.006); return { ...r, arc: [inA - w, inA + w] }; }), { n: 8, arc: [inA - 1.6, inA + 1.6], weights: (k, P) => armW(P, sd), tile: shirtTile,uvFn:spareUV });
@@ -2965,7 +2995,7 @@ export const SPECS = [
     scale: 0.97, width: .98, chest: .99, sw: 0.185, hw: .093, armLen:1.055, arm: 1.17, leg: 1.227, head: 1.14, hand: 1.10, jaw: 0.75, nose: 0.8, hair: 'ponytail', hairRoot: [0, 0.203, -0.1], hairB: [0, -0.13, -0.06], headband: true, wristband: true,
     top: 'tank', bottom: 'tight', pantsFab: 'cloth', lip: 0x9d3741,
     colors: { skin: 0xeab089, shirt: 0xf5a925, pants: 0x262836, shoes: 0xe8e8e8, hair: 0x8a2d1a, accent: 0xd03040, band: 0xd03040 } },
-  { name: 'jet', hero: true, neckShort: 0.028, mohawk: 0.83, fig: { hip: 0.93, waist: 0.87 }, shoulders: 2.24, heads: 7.5, skull: { w: 0.98, d: 1.0, occ: 1.04, chinZ: 1.02 }, recede: 0.02, face: { noseW: 1.35, noseLen: 0.95, noseProj: 0.95, hollow:.76, ear:.89, lipU: 1.35, lipL: 1.4, mw: 0.27, lidUp: 0.17, lidLow: -0.29, browTilt: -0.095, browThick: 0.084, cheek: 1.26, jawAng: 1.1 }, paint: { chinstrap: true, browColor: 0x231411, browSlit: 1, beardColor: [0.07, 0.05, 0.04], iris: [0.16, 0.09, 0.05], crestFade: true },
+  { name: 'jet', hero: true, neckShort: 0.028, fig: { hip: 0.93, waist: 0.87 }, shoulders: 2.24, heads: 7.5, skull: { w: 0.98, d: 1.0, occ: 1.04, chinZ: 1.02 }, recede: 0.02, face: { noseW: 1.35, noseLen: 0.95, noseProj: 0.95, hollow:.76, ear:.89, lipU: 1.35, lipL: 1.4, mw: 0.27, lidUp: 0.17, lidLow: -0.29, browTilt: -0.095, browThick: 0.084, cheek: 1.26, jawAng: 1.1 }, paint: { chinstrap: true, browColor: 0x231411, browSlit: 1, beardColor: [0.07, 0.05, 0.04], iris: [0.16, 0.09, 0.05], crestFade: true },
     scale: 1.0, width: 1.1, chest: 1.14, sw: 0.205, arm: 1.19, armLen:1.06, leg: 1.025, head: 1.13, hand: 1.17, hair: 'mohawk', shades: true, wristband: true,
     top: 'cutoff', bottom: 'cargo', pantsFab: 'cloth', shirtFab: 'knit', kneepads: true,
     colors: { skin: 0x8a5838, shirt: 0x2f9a72, pants: 0x55583a, shoes: 0xf0d030, hair: 0xe0e0e8, accent: 0xf0d030, band: 0xf0d030, pad: 0x202020 } },

@@ -76,7 +76,9 @@ export function workwear(sp, pants) {
         dye = smooth(.045,-.045,d);
         ink = line(d,.025);
       } else if (sp.name === 'jet') {
-        const sash = y-1.285-.178*side;
+        // Run both tapes below the shoulder fold. Above it the rings
+        // narrow into the collar and pull the diagonal up the neck.
+        const sash = y-1.231-.153*side;
         dye = Math.max(line(sash,.056),smooth(.055,-.06,d)*.83);
         ink = Math.max(line(sash-.052,.01),line(sash-.082,.006));
       } else if (sp.name === 'rook') {
@@ -94,9 +96,11 @@ export function workwear(sp, pants) {
     const high = Math.max(0,creases), low = Math.max(0,-creases);
     const light = .865 + .13*dirt + .16*fade + .085*grain + thread*(rib ? .063 : .032)
       + empty*(wear + high*.088 - low*.135 - .22*seam);
+    // Jet’s gold jersey binding occupies a strip below the plain knit.
+    const trim = !pants && sp.name === 'jet' && v>.94 && v<.975;
     for(let j=0;j<3;j++) {
       const c = lerp(lerp(tone[j],binding[j],clamp(dye)*empty),piping[j],ink*empty);
-      t.a[j][i] = light*c;
+      t.a[j][i] = light*(trim ? piping[j] : c);
     }
     t.height[i] = .048*thread + .032*grain + .18*dirt + (.44*creases+.18*seam+.08*ink)*empty;
     t.ao[i] = clamp(.975-empty*(.28*low+.23*seam));
