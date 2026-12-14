@@ -102,7 +102,7 @@ void mb_csg(mesh_build *b, const struct cw_csg_mesh *m, float uv_m, const float 
 void mb_box(mesh_build *b, t3_vec3 centre, t3_quat q, t3_vec3 size, float uv_m, const float rgb[3]);
 /* the tint variation mb_box lays over big faces (0 = none): breaks up the tiling over tens of metres */
 extern float mb_macro;
-t3_texture *tex_schist(void);
+t3_texture *tex_schist(bool valley);
 t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows);
 t3_texture *tex_clouds(float coverage, uint32_t seed);
 t3_texture *tex_flash(void); /* a muzzle flash star, white hot in the middle and orange out along its rays */

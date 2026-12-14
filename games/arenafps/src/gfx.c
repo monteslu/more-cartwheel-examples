@@ -1338,7 +1338,7 @@ t3_texture *tex_flash(void) {
 
 /* Fine fractures repeat independently of the snow and haze maps.
  * Curl the tilted beds, then differentiate across the wrap seam. */
-t3_texture *tex_schist(void) {
+t3_texture *tex_schist(bool valley) {
   enum { S = 256 };
   float *height = malloc(S*S*sizeof *height);
   uint8_t *px = malloc(S*S*4);
@@ -1356,11 +1356,28 @@ t3_texture *tex_schist(void) {
     uint8_t *q = px+4*(y*S+x);
     q[0] = b8(.5f+a*k); q[1] = b8(.5f+b*k); q[2] = b8(.5f+k); q[3] = 255;
   }
-  t3_texture *t = t3_texture_new(S,S,px);
-  free(px);
   free(height);
-  t->wrap_s = t->wrap_t = T3_REPEAT;
-  t->repeat = (t3_vec2){32,14};
+  /* Courtyard shares the atlas with the village. Repeat only across
+   * its width and fade the relief out below the rocky rim. */
+  int rows = valley ? 8*S : S;
+  if (valley) {
+    uint8_t *strip = malloc(S*rows*4);
+    for (int y=0;y<rows;y++) {
+      float strength=smooth(clamp01(((float)y/rows-.69f)*8));
+      for (int x=0;x<S;x++) {
+        uint8_t *q=strip+4*(y*S+x), *normal=px+4*((y%S)*S+x);
+        for (int k=0;k<3;k++) q[k]=(uint8_t)mixf(k==2 ? 255 : 128,normal[k],strength);
+        q[3]=255;
+      }
+    }
+    free(px);
+    px=strip;
+  }
+  t3_texture *t = t3_texture_new(S,rows,px);
+  free(px);
+  t->wrap_s = T3_REPEAT;
+  t->wrap_t = valley ? T3_CLAMP_TO_EDGE : T3_REPEAT;
+  t->repeat = (t3_vec2){32,valley ? 1 : 14};
   t->flip_y = false;
   t->generate_mipmaps = true;
   t->min_filter = T3_LINEAR_MIPMAP_LINEAR;
@@ -1384,61 +1401,65 @@ t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows)
   uint8_t *px = malloc((size_t)w*h*4);
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
-      float u = (x+.5f)*8/w, v = (y+.5f)/h;
-      if (village == 0) {
-        /* Ledges cross the slope in metres. Snow sticks to shelves
-         * and fills the gullies, leaving ribs of bare rock exposed. */
-        float gx = CW_CLAMP((x+.5f)*cols/w-.5f,0,cols-1.001f);
-        float gy = CW_CLAMP(v*rows-.5f,0,rows-1.001f);
-        float height = crag_sample(grid->pos,1,cols,gx,gy);
-        float up = crag_sample(grid->nor,1,cols,gx,gy);
-        /* Intersect the cliff with tilted strata in world space.
-         * Radial UVs alone smear the rock across steep faces. */
-        float wx = crag_sample(grid->pos,0,cols,gx,gy);
-        float wz = crag_sample(grid->pos,2,cols,gx,gy);
-        float s = (wx-.31f*wz+.19f*height)*.009f;
-        float t = (wz+.23f*wx-.47f*height)*.009f;
-        float warp = fbm(s,t,5,3,493);
-        float seam = fbm(s+.065f*warp+.27f*t,t,22,3,101);
-        float grit = fbm(s,t,79,2,483);
-        float layer = .012f*height+.003f*wx-.0016f*wz+.066f*warp+.009f*grit;
-        float bed = fbm(s,layer,23,3,921);
-        float cut = clamp01((.11f-fabsf(seam-.47f))*10);
-        float rock = .37f+.26f*(warp-.5f)+.75f*(bed-.5f)+.51f*(grit-.5f)-.21f*cut;
-        float snow = smooth(clamp01((height-22)*.030f+(up-.58f)*2.25f
-                                    +(bed-.5f)*1.45f+(grit-.5f)*.87f+.36f*cut));
-        snow *= smooth(clamp01((up-.34f)*3.6f+.6f*(grit-.5f)));
-        /* A cooler belt of vegetation across low shelves separates the
-         * two near spurs from the snow above. Keep sheer rock exposed. */
-        float shelf=smooth(clamp01((up-.37f)*3.9f))*
-                    smooth(clamp01((21-height)*.078f+1.3f*(warp-.5f)));
-        float ice = .66f+.41f*grit+.16f*seam;
-        uint8_t *q = px+4*(w*y+x);
-        q[0] = b8(mixf(rock*(1-.41f*shelf),ice,snow));
-        q[1] = b8(mixf(rock*(1.06f-.28f*shelf),ice,snow));
-        q[2] = b8(mixf(rock*(1.14f-.39f*shelf),ice,snow));
-        q[3] = 255;
-        continue;
-      }
-      /* Reserve white for the village and fade the fractures in
-       * across the foothills, keeping the low fields unbroken. */
-      float rock = clamp01((v-village-.27f)*4.5f);
-      if (rock == 0) {
+      float v = ((y+.5f)/h-village)/(1-village);
+      /* The strip above the valley belongs to the buildings' haze
+       * lookup. A white guard band keeps rock out of their mip levels. */
+      if (village && v<.04f) {
         memset(px+4*(w*y+x),255,4);
         continue;
       }
-      /* The village ridge occupies a shallow band of the polar grid.
-       * Compress the vertical scale of its strata to match the cliffs. */
-      v *= 2.4f;
-      float fold = fbm(u,v,6,4,301);
-      float a = u + .09f*fold + .32f*v;
-      float b = v + .08f*fold - .25f*u;
-      float vein = fbm(a,b*.5f,39,3,97);
-      float shelf = fbm(a,b*2,29,3,77);
-      float edge = clamp01((fabsf(vein-.45f)-.014f)*13);
-      float shade = -.35f + .46f*edge + .94f*shelf + .49f*fold;
+      float gx = CW_CLAMP((x+.5f)*cols/w-.5f,0,cols-1.001f);
+      float gy = CW_CLAMP(v*rows-.5f,0,rows-1.001f);
+      float wx = crag_sample(grid->pos,0,cols,gx,gy);
+      float wz = crag_sample(grid->pos,2,cols,gx,gy);
+      if (village && wx*wx+wz*wz<130*130) {
+        float turf=fbm(wx*.006f,wz*.006f,23,3,337);
+        float grass=fbm(wx*.006f,wz*.006f,87,2,943);
+        float shade=.38f+.53f*turf+.29f*grass;
+        uint8_t *q = px+4*(w*y+x);
+        q[0]=b8(shade*(.82f+.31f*turf));
+        q[1]=b8(shade);
+        q[2]=b8(shade*.89f);
+        q[3]=255;
+        continue;
+      }
+      float height = crag_sample(grid->pos,1,cols,gx,gy);
+      float up = crag_sample(grid->nor,1,cols,gx,gy);
+      /* Intersect the cliff with tilted strata in world space.
+       * Radial UVs alone smear the rock across steep faces. */
+      float s = (wx-.31f*wz+.19f*height)*.009f;
+      float t = (wz+.23f*wx-.47f*height)*.009f;
+      float warp = fbm(s,t,5,3,493);
+      float seam = fbm(s+.065f*warp+.27f*t,t,22,3,101);
+      float grit = fbm(s,t,79,2,483);
+      float layer = .012f*height+.003f*wx-.0016f*wz+.066f*warp+.009f*grit;
+      float bed = fbm(s,layer,23,3,921);
+      float cut = clamp01((.11f-fabsf(seam-.47f))*10);
+      float rock = .37f+.26f*(warp-.5f)+.75f*(bed-.5f)+.51f*(grit-.5f)-.21f*cut;
+      if (village) {
+        /* Courtyard's snow line and slope are in the mesh colours.
+         * Keep lit limestone bright while exposing the darker beds. */
+        float rim=smooth(clamp01((sqrtf(wx*wx+wz*wz)-130)/14));
+        float shade=mixf(.81f,.26f+1.36f*rock,rim);
+        uint8_t *q = px+4*(w*y+x);
+        q[0]=b8(shade);
+        q[1]=b8(shade+.02f);
+        q[2]=b8(shade+.04f);
+        q[3]=255;
+        continue;
+      }
+      float snow = smooth(clamp01((height-22)*.030f+(up-.58f)*2.25f
+                                  +(bed-.5f)*1.45f+(grit-.5f)*.87f+.36f*cut));
+      snow *= smooth(clamp01((up-.34f)*3.6f+.6f*(grit-.5f)));
+      /* A cooler belt of vegetation across low shelves separates the
+       * two near spurs from the snow above. Keep sheer rock exposed. */
+      float shelf=smooth(clamp01((up-.37f)*3.9f))*
+                  smooth(clamp01((21-height)*.078f+1.3f*(warp-.5f)));
+      float ice = .66f+.41f*grit+.16f*seam;
       uint8_t *q = px+4*(w*y+x);
-      q[0] = q[1] = q[2] = b8(1+.78f*rock*(shade-1));
+      q[0] = b8(mixf(rock*(1-.41f*shelf),ice,snow));
+      q[1] = b8(mixf(rock*(1.06f-.28f*shelf),ice,snow));
+      q[2] = b8(mixf(rock*(1.14f-.39f*shelf),ice,snow));
       q[3] = 255;
     }
   t3_texture *t = t3_texture_new(w,h,px);

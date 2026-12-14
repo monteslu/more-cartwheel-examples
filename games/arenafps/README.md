@@ -226,7 +226,12 @@ is built for Farmlands.
   soles so the toe can flex at push-off. `tests/arenafps-motion.mjs` measures movement from the bones.
 - The Foundry has vented panels and steel frames under the covered walkways. Courtyard pairs a warmer limestone
   pavement with shuttered houses, flowering window boxes and cypresses on the hills beyond the rooftops.
-  Courtyard and Skyvault trace sunlight across their distant ridges once when the map loads.
+  At load time, Courtyard projects the village and orchards along the morning sun and bakes
+  their shadows into the hillside colours. The houses, iron balconies and tree crowns share
+  the skyline draw. Courtyard and Skyvault trace sunlight across their distant ridges and
+  sample rock strata in world space. In Courtyard the rock normals fade out below the cliffs
+  to keep the plaster and foliage smooth. Check the ridge and village at 1920 × 1080 with
+  `node deps/cartwheel-engine/tools/with-gpu-suite.mjs village node tests/arenafps-courtyard.mjs`.
   Skyvault samples each mountain texel on the same triangle split used by the renderer. Tilted beds
   of rock cross the slopes in world space. The snow thins out on steep faces. Firs take root on
   shelves with a face normal at least 0.65 along the up axis. The apparent height of a tree

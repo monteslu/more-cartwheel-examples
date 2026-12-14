@@ -2971,6 +2971,7 @@ static int sk_vert(t3_vec3 p, t3_vec3 n, const float alb[3]) {
     /* Mist collects low in the gorge. Keep the rock above it in relief. */
     float lift = CW_CLAMP((p.y+9)/48,0,1);
     f *= 1-(SK.id == 1 ? .43f : .76f)*lift;
+    if (SK.id == 1) f *= .44f+.56f*CW_CLAMP((sqrtf(p.x*p.x+p.z*p.z)-80)/68,0,1);
     if (SK.id == ARENA_SKYVAULT) {
       float near = CW_CLAMP((135-sqrtf(p.x*p.x+p.z*p.z))/75,0,1);
       f *= .54f-.43f*near;
@@ -3189,7 +3190,7 @@ static void sk_house(uint32_t *rs, float x, float z, float w, float d, float sto
   float v = 0.9f + sk_rnd(rs) * 0.15f;
   sk_srgb(pl[0] * v, pl[1] * v, pl[2] * v, wall), sk_srgb(tl[0], tl[1], tl[2], tile);
   sk_srgb(0.52f, 0.48f, 0.42f, stone), sk_srgb(0.07f, 0.06f, 0.06f, dark);
-  if (sk_rnd(rs) < 0.5f) sk_srgb(0.30f, 0.38f, 0.30f, shut); else sk_srgb(0.42f, 0.30f, 0.20f, shut);
+  if (sk_rnd(rs) < .5f) sk_srgb(.22f,.50f,.46f,shut); else sk_srgb(.58f,.31f,.16f,shut);
   sk_frame f = sk_frame_at(x, 0, z, yaw);
   float hi, lo = sk_lowest(sk_hill, &f, w, d, &hi);
   float floor0 = hi + 0.15f, h = storeys * 3.0f + 0.4f;
@@ -3201,7 +3202,9 @@ static void sk_house(uint32_t *rs, float x, float z, float w, float d, float sto
   sk_face fc[4];
   int nf = sk_faces_toward(&f, w, d, fc);
   bool shutters = sk_rnd(rs) < .62f;
-  float reveal[3], trim[3], shade[3];
+  float reveal[3], trim[3], shade[3], sky[3];
+  sk_srgb(.35f,.49f,.58f,sky);
+  uint32_t detail=*rs; /* Keep the random stream for the town plan intact. */
   sk_srgb(.36f,.26f,.19f,reveal);
   sk_srgb(.93f,.81f,.62f,trim);
   for (int j = 0; j < 3; j++) shade[j] = wall[j]*.35f;
@@ -3213,11 +3216,27 @@ static void sk_house(uint32_t *rs, float x, float z, float w, float d, float sto
     if (cols < 1) continue;
     for (int s = 0; s < (int)storeys; s++)
       for (int c = 0; c < cols; c++) {
-        if (sk_rnd(rs) < 0.15f) continue;
+        bool door = !s && c==cols/2;
+        if (sk_rnd(rs)<.15f && !door) continue;
         float cx = -fc[k].w / 2 + fc[k].w * ((float)c + 0.5f) / (float)cols, y = floor0 + 0.9f + (float)s * 3.0f;
+        if (door) {
+          sk_rect(&fc[k],cx,floor0,1.77f,2.51f,.05f,trim,-1);
+          sk_rect(&fc[k],cx,floor0,1.42f,2.28f,.09f,reveal,-1);
+          sk_rect(&fc[k],cx,floor0+1.83f,1.42f,.45f,.12f,dark,-1);
+          continue;
+        }
         sk_rect(&fc[k],cx,y-.11f,1.19f,1.61f,.052f,reveal,-1);
         sk_rect(&fc[k],cx,y,.85f,1.3f,.09f,dark,-1);
         sk_rect(&fc[k],cx,y-.19f,1.42f,.18f,.15f,trim,-1);
+        if (sk_rnd(&detail)<.66f) sk_rect(&fc[k],cx,y+.72f,.82f,.55f,.12f,sky,-1);
+        if (s==1 && c==cols/2 && sk_rnd(&detail)<.68f) {
+          /* Projecting limestone balcony and iron balustrade. */
+          sk_frame balcony={fc[k].o,fc[k].r,fc[k].n};
+          sk_box(&balcony,cx,.49f,2.56f,1,y-.94f,y-.71f,trim,true);
+          sk_rect(&fc[k],cx,y+.04f,2.48f,.12f,.98f,dark,-1);
+          for (int rail=-3;rail<=3;rail++)
+            sk_rect(&fc[k],cx+rail*.39f,y-.72f,.09f,.78f,.98f,dark,-1);
+        }
         if (shutters) {
           sk_rect(&fc[k],cx-.69f,y,.46f,1.3f,.095f,shut,-1);
           sk_rect(&fc[k],cx+.69f,y,.46f,1.3f,.095f,shut,-1);
@@ -3241,7 +3260,7 @@ static void sk_crown(float x, float y, float z, float r, float h, const float le
     for (int i = 0; i < sides; i++) {
       float a = angle + 6.2831853f*i/sides + .19f*(j%2);
       float sx = sinf(a), sz = cosf(a);
-      float d = radius*r*(.73f+.49f*sk_rnd(&seed));
+      float d = radius*r*(.66f+.61f*sk_rnd(&seed));
       float dy = j && j < rows-1 ? (.5f-sk_rnd(&seed))*.24f : 0;
       t3_vec3 p = sk_v3(x+d*sx+lean*sinf(SK.sun_az), y+h*(t+dy), z+d*sz+lean*cosf(SK.sun_az));
       t3_vec3 n = sk_norm(sk_v3(sx, (t-.4f+dy)*(narrow ? 1.6f : 4), sz));
@@ -3713,6 +3732,57 @@ static void sk_firs(void) {
   }
 }
 
+/* Bake the hill town into the existing skyline colours at load time.
+ * Project along the morning sun onto y=0. The highest surface on
+ * each ray shades everything below it, including the orchard floor. */
+static void sk_town_light(t3_vec3 sun, int start) {
+  if (sun.y < .1f) return;
+  enum { N = 512 };
+  float *depth = calloc(N*N,sizeof *depth);
+  if (!depth) return;
+  const float dx = sun.x/sun.y, dz = sun.z/sun.y;
+  const float scale = N/352.f;
+  for (int t=start; t<SK.b.ni; t+=3) {
+    float x[3], z[3], y[3];
+    for (int k=0;k<3;k++) {
+      const float *p = SK.b.pos+3*SK.b.idx[t+k];
+      x[k] = N/2 + scale*(p[0]-dx*p[1]);
+      z[k] = N/2 + scale*(p[2]-dz*p[1]);
+      y[k] = p[1];
+    }
+    float ax=x[1]-x[0], az=z[1]-z[0], bx=x[2]-x[0], bz=z[2]-z[0];
+    float det=ax*bz-az*bx;
+    if (fabsf(det)<.01f) continue;
+    int left=CW_CLAMP((int)fminf(x[0],fminf(x[1],x[2])),0,N-1);
+    int right=CW_CLAMP((int)fmaxf(x[0],fmaxf(x[1],x[2])),0,N-1);
+    int top=CW_CLAMP((int)fminf(z[0],fminf(z[1],z[2])),0,N-1);
+    int bottom=CW_CLAMP((int)fmaxf(z[0],fmaxf(z[1],z[2])),0,N-1);
+    for (int j=top;j<=bottom;j++) for (int i=left;i<=right;i++) {
+      float u=((i-x[0])*bz-(j-z[0])*bx)/det;
+      float v=((j-z[0])*ax-(i-x[0])*az)/det;
+      if (u<0 || v<0 || u+v>1) continue;
+      float h=y[0]+u*(y[1]-y[0])+v*(y[2]-y[0]);
+      depth[j*N+i]=fmaxf(depth[j*N+i],h);
+    }
+  }
+  for (int i=0;i<SK.b.nv;i++) {
+    const float *p=SK.b.pos+3*i;
+    float x=N/2+scale*(p[0]-dx*p[1]), z=N/2+scale*(p[2]-dz*p[1]);
+    if (x<1 || z<1 || x>=N-2 || z>=N-2 || p[1]<0) continue;
+    float shade=0;
+    for (int j=0;j<2;j++) for (int k=0;k<2;k++) {
+      float weight=(1-fabsf(x-((int)x+k)))*(1-fabsf(z-((int)z+j)));
+      float delta=depth[((int)z+j)*N+(int)x+k]-p[1];
+      shade+=weight*CW_CLAMP((delta-.55f)*.65f,0,1);
+    }
+    float *col=SK.b.col+3*i;
+    col[0]*=1-.86f*shade;
+    col[1]*=1-.79f*shade;
+    col[2]*=1-.63f*shade;
+  }
+  free(depth);
+}
+
 static void skyline(int id) {
   const mood *m = &MOODS[id];
   /* the sun, as the sky places it (sky.c sun_direction, latitude 35) */
@@ -3734,7 +3804,9 @@ static void skyline(int id) {
   else sk_ground(id == 1 ? sk_hill : sk_city, id == 1);
   if (id == 1) {
     sk_ridge_light(sun);
+    int start=SK.b.ni;
     sk_town();
+    sk_town_light(sun,start);
   }
   else if (id != ARENA_SKYVAULT) sk_city_build();
 
@@ -3824,11 +3896,12 @@ static void skyline(int id) {
   t3_material_set_texture(mt, T3_AO_MAP, tw);
   t3_material_set_texture(mt, T3_EMISSIVE_MAP, lut);
   mt->normal_scale = (t3_vec2){ 0, 0 };
-  if (id == ARENA_SKYVAULT) {
-    t3_texture *detail = tex_schist();
+  if (crags) {
+    t3_texture *detail = tex_schist(id == 1);
     t3_material_set_texture(mt,T3_NORMAL_MAP,detail);
     t3_release(detail);
-    mt->normal_scale = (t3_vec2){ .84f,.84f };
+    float bump = id == 1 ? .66f : .84f;
+    mt->normal_scale = (t3_vec2){ bump,bump };
   }
   mt->ao_map_intensity = 0;
   mt->emissive = (t3_color){ E, E, E };
