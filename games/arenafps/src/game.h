@@ -230,6 +230,8 @@ typedef struct arena {
   cw_node sails;
   cw_node hoist;
   int32_t rotor_count;
+  t3_geometry *sky_ground; /* borrowed from the skyline mesh, terrain comes first */
+  int ground_indices;
   t3_attribute *rotor_positions; /* owned by the ventilation mesh */
   t3_vec3 mill_hub;
   t3_quat mill_yaw;

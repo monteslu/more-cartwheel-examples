@@ -53,12 +53,17 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
   the diagonals and a corridor all round the outside; the roofs over all of it are the upper level.
 - Courtyard: four houses of four rooms each round a plaza, streets between them and round the outside, bridges from roof
   to roof over the streets. Each roof has a louvered vent for cover. The stone cap is a flat landing surface.
-  The striped awnings mark balconies outside the playable streets.
+  The striped awnings mark balconies outside the playable streets. Run the native
+  `arenafps_navcheck` with `NAVCHECK_ARENA=1` for the ten routes between the plaza,
+  north and south streets and both roof pickups.
 - Terraces: a flooded pit with an island, ledges 1.2 m up its walls, tunnels under the terrace to a gallery and spawn
   rooms whose stairs come up through the terrace floor. From the island, the four galleries are
   numbered clockwise from 01 in the north. The louvred intakes have flat tops. The orange gauge
   marks are half a metre apart. Run the native `arenafps_navcheck` with `NAVCHECK_ARENA=2`
   to check the 21 routes between the island, all four galleries and the two roof pickups.
+  For Courtyard and Terraces this tool also compares the background ground heights
+  with the visible triangles beyond the walls. Use `NAVCHECK_GROUND_LIFT=0.12`
+  to verify that a 12 cm gap fails the check.
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
   The windmill rises above Quarry. Look for the twin grain bins above Relay and

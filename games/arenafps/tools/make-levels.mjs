@@ -175,6 +175,9 @@ function courtyard() {
     L.pads.push({ x: 4.6 * s, z: 1.5, y: 0, tx: 9.2 * s, ty: TOP, tz: -9.2, a: 'plaza', b: 'roof' });
     L.gaps.push([7.6 * s, -6, 3.2], [6 * s, -7.6, 3.2]);
   }
+  L.decor.push('probe 0 PLAZA 0 0.8 0 1 -1',
+    'probe 1 NORTH 0 0 -18 1 -1', 'probe 2 SOUTH 0 0 18 1 -1',
+    'probe 3 WEST -15 4.1 0 1 -1', 'probe 4 EAST 15 4.1 0 1 -1');
   item(L, 'rocket', 0, 0.8, 0);
   item(L, 'rail', 0, TOP, -15);
   item(L, 'rail', 0, TOP, 15);

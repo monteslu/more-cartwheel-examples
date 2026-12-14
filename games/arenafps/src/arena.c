@@ -3448,6 +3448,33 @@ static void sk_ground(float (*hf)(float, float), bool town) {
       mb_quad(&SK.b, v0, v0 + NA + 1, v0 + NA + 2, v0 + 1); /* seen from above */
     }
 }
+/* The analytic hill sets the vertices. Feet and foundations need the
+ * triangle between them, especially over the broken limestone rim.
+ * During construction the builder owns the positions. Afterwards the
+ * same array layout lives in the skyline mesh for the life of the map. */
+static float sk_surface(float x, float z) {
+  const float *p = SK.b.pos ? SK.b.pos : A.sky_ground->attributes[T3_ATTR_POSITION]->array;
+  int cols = SK.cols;
+  float angle = atan2f(x,z);
+  if (angle < 0) angle += 6.2831853f;
+  int i = CW_CLAMP((int)(angle*((cols-1)/6.2831853f)),0,cols-2);
+  /* Each ring edge is a chord. Comparing radii alone can put a point
+   * just outside a chord in the wrong row. */
+  int lo=0, hi=SK.rows-1;
+  while (hi-lo>1) {
+    int mid=(lo+hi)/2;
+    const float *a=p+3*(mid*cols+i), *b=a+3;
+    if ((b[0]-a[0])*(z-a[2]) > (b[2]-a[2])*(x-a[0])) lo=mid;
+    else hi=mid;
+  }
+  const float *a=p+3*(lo*cols+i), *c=a+3*(cols+1);
+  float dx=x-a[0], dz=z-a[2], cx=c[0]-a[0], cz=c[2]-a[2];
+  float side=cx*dz-cz*dx;
+  const float *b=a+3*(side>0 ? cols : 1);
+  float bx=b[0]-a[0], bz=b[2]-a[2];
+  return a[1]+(side*(b[1]-a[1])+(dx*bz-dz*bx)*(c[1]-a[1]))/(cx*bz-cz*bx);
+}
+
 static float sk_lowest(float (*hf)(float, float), const sk_frame *f, float w, float d, float *hi) {
   float lo = 1e9f, h2 = -1e9f;
   for (int k = 0; k < 9; k++) {
@@ -3483,7 +3510,7 @@ static void sk_house(uint32_t *rs, float x, float z, float w, float d, float sto
   sk_srgb(0.52f, 0.48f, 0.42f, stone), sk_srgb(0.07f, 0.06f, 0.06f, dark);
   if (sk_rnd(rs) < .5f) sk_srgb(.22f,.50f,.46f,shut); else sk_srgb(.58f,.31f,.16f,shut);
   sk_frame f = sk_frame_at(x, 0, z, yaw);
-  float hi, lo = sk_lowest(sk_hill, &f, w, d, &hi);
+  float hi, lo = sk_lowest(sk_surface, &f, w, d, &hi);
   float floor0 = hi + 0.15f, h = storeys * 3.0f + 0.4f;
   if (hi - lo > 0.6f) sk_box(&f, 0, 0, w + 0.5f, d + 0.5f, lo - 0.6f, floor0, stone, true); /* the terrace it stands on */
   sk_box(&f, 0, 0, w, d, lo - 0.6f, floor0 + h, wall, false);
@@ -3536,27 +3563,58 @@ static void sk_house(uint32_t *rs, float x, float z, float w, float d, float sto
   }
   if (nspot < 400) SPOT[nspot++] = (sk_spot){ x, z, 0.5f * sqrtf(w * w + d * d) + 1.0f };
 }
+/* A broad olive has an uneven crown of overlapping boughs. Two
+ * pentagonal rings per bough share a shaded base and a sunlit apex.
+ * Stagger the forks so the grove has gaps at different heights. */
+static void sk_olive(float x, float y, float z, float r, float h, const float leaf[3], uint32_t seed) {
+  float angle=6.2831853f*sk_rnd(&seed);
+  for (int k=0;k<4;k++) {
+    float a=angle+2.094395f*k, offset=k ? (.39f+.19f*sk_rnd(&seed))*r : 0;
+    float cx=x+offset*sinf(a), cz=z+offset*cosf(a);
+    float size=k ? .52f+.22f*sk_rnd(&seed) : .71f;
+    float bottom=y+(k ? .13f*sk_rnd(&seed) : .19f)*h, rise=size*h;
+    float dark[]={leaf[0]*.21f,leaf[1]*.26f,leaf[2]*.34f};
+    float silver[]={leaf[0]*2.02f,leaf[1]*1.58f,leaf[2]*1.56f};
+    int foot=sk_vert(sk_v3(cx,bottom,cz),sk_v3(0,-1,0),dark);
+    int top=sk_vert(sk_v3(cx+.11f*r,bottom+rise,cz),sk_v3(0,1,0),silver);
+    for (int j=0;j<2;j++) for (int i=0;i<5;i++) {
+      float b=a+i*1.256637f-.44f*j;
+      float d=r*size*(.77f+.4f*sk_rnd(&seed)-.13f*j);
+      float t=.32f+.37f*j+.23f*(sk_rnd(&seed)-.5f);
+      float light=(.39f+.79f*j)*(.74f+.47f*sk_rnd(&seed));
+      float tint[]={leaf[0]*light,leaf[1]*light,leaf[2]*(.22f+.77f*light)};
+      sk_vert(sk_v3(cx+d*sinf(b),bottom+t*rise,cz+d*cosf(b)),
+              sk_norm(sk_v3(sinf(b),j ? .69f : -.46f,cosf(b))),tint);
+    }
+    for (int i=0;i<5;i++) {
+      int l=top+1+i, next=top+1+(i+1)%5;
+      mb_tri(&SK.b,foot,next,l);
+      mb_quad(&SK.b,l,next,next+5,l+5);
+      mb_tri(&SK.b,l+5,next+5,top);
+    }
+  }
+}
+
 /* Share the rings of a crown, including the seam. Each ring leans
  * towards the sun, with a ragged skirt and brighter new growth on top.
  * Use a separate seed for the foliage so edits keep the same orchard. */
-static void sk_crown(float x, float y, float z, float r, float h, const float leaf[3], bool narrow, uint32_t seed) {
-  const float cypress[] = { .14f, .78f, 1, .84f, .74f, .44f, .05f };
-  const float olive[] = { .08f, .89f, 1, .68f, .08f };
-  const int rows = narrow ? 7 : 5, sides = narrow ? 7 : 8;
+static void sk_cypress(float x, float y, float z, float r, float h, const float leaf[3], uint32_t seed) {
+  const float cypress[] = { .14f, .67f, .99f, .83f, 1, .76f, .81f, .49f, .38f, .04f };
+  const int rows = 10, sides = 6;
   int base = SK.b.nv;
   float angle = 6.2831853f * sk_rnd(&seed);
   for (int j = 0; j < rows; j++) {
-    float t = (float)j / (rows-1), radius = narrow ? cypress[j] : olive[j];
+    float t = (float)j / (rows-1), radius = cypress[j];
     float lean = t*t*r*.28f;
     for (int i = 0; i < sides; i++) {
       float a = angle + 6.2831853f*i/sides + .19f*(j%2);
       float sx = sinf(a), sz = cosf(a);
       float d = radius*r*(.66f+.61f*sk_rnd(&seed));
-      float dy = j && j < rows-1 ? (.5f-sk_rnd(&seed))*.24f : 0;
+      float dy = j && j < rows-1 ? (.5f-sk_rnd(&seed))*.159f : 0;
       t3_vec3 p = sk_v3(x+d*sx+lean*sinf(SK.sun_az), y+h*(t+dy), z+d*sz+lean*cosf(SK.sun_az));
-      t3_vec3 n = sk_norm(sk_v3(sx, (t-.4f+dy)*(narrow ? 1.6f : 4), sz));
+      t3_vec3 n = sk_norm(sk_v3(sx, (t-.4f+dy)*1.6f, sz));
       float light = (.31f+1.28f*t)*(.41f+1.14f*sk_rnd(&seed));
-      float tint[] = { leaf[0]*light*(.65f+t), leaf[1]*light, leaf[2]*(.5f+.49f*light) };
+      float tint[] = { leaf[0]*light*(.66f+.58f*t), leaf[1]*light, leaf[2]*(.5f+.49f*light) };
       int v = sk_vert(p, n, tint);
       if (j) {
         int prev = i ? v-1 : base+(j+1)*sides-1;
@@ -3568,23 +3626,19 @@ static void sk_crown(float x, float y, float z, float r, float h, const float le
 
 static void sk_tree(uint32_t *rs, float x, float z, bool cypress) {
   if (x*x + z*z > 134*134) return;
-  float g[3], y = sk_hill(x,z);
+  float g[3], y = sk_surface(x,z);
   if (cypress) {
-    sk_srgb(.14f+sk_rnd(rs)*.05f, .23f+sk_rnd(rs)*.07f, .12f, g);
+    sk_srgb(.17f+sk_rnd(rs)*.05f, .255f+sk_rnd(rs)*.07f, .162f, g);
     float h = 9 + sk_rnd(rs)*6, r = 1.05f + sk_rnd(rs)*.65f;
-    sk_crown(x,y-1.5f,z,r,h+1,g,true,*rs);
+    sk_cypress(x,y-1.5f,z,r,h+1,g,*rs);
   } else {
-    sk_srgb(.26f+sk_rnd(rs)*.07f, .34f+sk_rnd(rs)*.07f, .16f, g);
+    sk_srgb(.278f+sk_rnd(rs)*.07f, .36f+sk_rnd(rs)*.07f, .251f, g);
     float r = 2 + sk_rnd(rs)*1.6f, t = 1.4f+sk_rnd(rs);
     float trunk[3];
     sk_srgb(.24f,.18f,.12f,trunk);
     sk_frame f = sk_frame_at(x,y,z,x+z);
     sk_box(&f,0,0,.44f,.44f,-1.2f,t+1.3f,trunk,false);
-    sk_crown(x,y+t-.5f,z,r,r*1.24f,g,false,*rs);
-    if (x*x+z*z < 100*100) {
-      float a = x+z;
-      sk_crown(x+cosf(a)*r*.72f,y+t,z+sinf(a)*r*.72f,r*.74f,r*1.11f,g,false,*rs+1);
-    }
+    sk_olive(x,y+t-.5f,z,r,r*1.28f,g,*rs);
   }
 }
 
@@ -3595,7 +3649,7 @@ static void sk_church(uint32_t *rs, float x, float z) {
   sk_srgb(0.74f, 0.68f, 0.56f, stone), sk_srgb(0.58f, 0.31f, 0.21f, tile), sk_srgb(0.06f, 0.05f, 0.05f, dark), sk_srgb(0.84f, 0.78f, 0.64f, plaster);
   float yaw = atan2f(-x, -z);
   sk_frame f = sk_frame_at(x, 0, z, yaw);
-  float hi, lo = sk_lowest(sk_hill, &f, 6, 6, &hi), top = hi + 23;
+  float hi, lo = sk_lowest(sk_surface, &f, 6, 6, &hi), top = hi + 23;
   sk_box(&f, 0, 0, 6, 6, lo - 0.6f, top, stone, false);
   sk_box(&f, 0, 0, 6.6f, 6.6f, top - 0.1f, top + 0.5f, stone, true); /* the cornice */
   sk_roof(&f, 6.6f, 6.6f, top + 0.5f, 0.95f, true, tile, stone);       /* a pyramid cap */
@@ -3626,7 +3680,7 @@ static void sk_church(uint32_t *rs, float x, float z) {
   }
   /* the nave beside it: long, a gable roof, a round window over the door */
   sk_frame n = sk_frame_at(x + f.X.x * 12, 0, z + f.X.z * 12, yaw);
-  float nhi, nlo = sk_lowest(sk_hill, &n, 18, 10, &nhi);
+  float nhi, nlo = sk_lowest(sk_surface, &n, 18, 10, &nhi);
   if (nhi - nlo > 0.6f) sk_box(&n, 0, 0, 18.6f, 10.6f, nlo - 0.6f, nhi + 0.2f, stone, true);
   sk_box(&n, 0, 0, 18, 10, nlo - 0.6f, nhi + 11, plaster, false);
   sk_roof(&n, 18, 10, nhi + 11, 0.45f, false, tile, plaster);
@@ -3887,12 +3941,12 @@ bool arena_outside_ground(float x, float z, float clear, float *y) {
     }
     return false;
   }
-  if (tune("skyline", 1) <= 0.5f || SK.id != A.id) return false;
+  if (!A.sky_ground || SK.id != A.id || tune("skyline", 1) <= 0.5f) return false;
   float r2 = x * x + z * z;
   if (r2 > 165.0f * 165.0f || (fabsf(x) < 38 && fabsf(z) < 38)) return false;
   if (A.id == 1) {
     if (clear >= 0 && !sk_free(x, z, clear)) return false;
-    *y = sk_hill(x, z);
+    *y = sk_surface(x, z);
     return true;
   }
   if (A.id == 2) {
@@ -4207,6 +4261,10 @@ static void skyline(int id) {
   if (id == ARENA_SKYVAULT) sk_firs();
   cw_info("arena %s: skyline %d vertices, %d triangles", ARENA_INFO[id].name, SK.b.nv, SK.b.ni / 3);
   t3_geometry *geo = mb_finish(&SK.b);
+  if (id == 1 || id == 2) {
+    A.sky_ground = geo;
+    A.ground_indices = 6*(SK.cols-1)*(SK.rows-1);
+  }
   t3_mesh *mesh = t3_mesh_new(geo, mt);
   mesh->base.cast_shadow = false;
   mesh->base.receive_shadow = true; /* out past the shadow's reach it reads as lit; kept for the level's program */
