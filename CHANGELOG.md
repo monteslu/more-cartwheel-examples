@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.66.0
+
+- **Arena FPS**: Farmlands stretches to wooded foothills past the old horizon, with weathered ruins, rock beds along the slopes, worn wheel paths on all eight routes and grit kicked up by the rear tyres. Skyvault's gorge gets fir shelves, exposed rock strata, snowy ledges and anchored cable terminals. The Foundry gets numbered bays, working roof fans and a bridge crane. Courtyard has furnished balconies, rooftop cover and baked village shadows. The Terraces have numbered galleries, wet slate decks and pump bays with working extractors.
+- **Fighter**: each challenger has a signature gesture on the select screen and glances at their rival. Five round entrances play out on the countdown, and winners time their faces to their celebrations. All 40 fingertips are articulated, and hair, gloves, belts, sleeves and Grit's beard follow the fighters through every move. The rooftop gets an evening commuter train over the harbour, the dojo opens onto cedar ridges and the night market has its own ramen and arcade storefronts.
+- **Street Toughs**: each lead has a distinct running kick and guard reset. Tap Attack late in a jump for a shorter lead-foot kick that lands directly in guard. Strides carry into punches and turning strikes, heroes brace through hits, and the planted shoe holds through lane changes. Foggy Docks has freight stacks and new lighting, Neon Arcade has layered window displays and breakable props, and Factory Roof has a resurfaced service deck. The crowd plants its feet, and health bars match the four players.
+
 ## 0.65.0
 
 - **Arena FPS** adds three two-seat vehicle types with their own chassis and handling, led by a full-size pickup adapted from Daniel Zhabotinsky's Conquer '89 Pickup (CC BY 4.0). Capture flags wave and keep team colours readable in daylight. Farmlands gains ridge landmarks and a working windmill above Quarry, and Skyvault's gondolas and alpine skyline are reshaped.
@@ -13,9 +19,9 @@
 
 ## 0.64.0
 
-- **Arena FPS** opens on Skyvault. Two observatories face each other across an open gorge. Take the high bridge, wade through a rocky spring or cross under the ribbed vault. Farmlands has softer slopes, stony verges, hillside farms and a working windmill. Drive a rally buggy, long-bed pickup or utility truck and share the ride with another player or a CPU teammate. Both teams have new suits and smoother turns.
-- **Fighter** adds Tempo, a breakdancer with a toe kick, split punch, floor sweep and windmill super. Mirror matches give the second fighter a contrasting outfit, health bar and effects. Each fighter has a signature gesture on the select screen. Widescreen shows directional inputs for both fighters, and Arcade now has five fights. The original four fighters get new faces, shoulder movement and jump poses. Neon Alley has new lights and wet paving, and the dojo overlooks a flowering garden and pagoda.
-- **Street Toughs** reshapes the four leads and their guards, keeps the planted foot steady through punches and relights the stages. Each lead has a distinct running kick. Tap Attack late in a jump for a shorter lead-foot kick that lands directly in guard.
+- **Arena FPS** opens on Skyvault. Two observatories face each other across an open gorge. Take the high bridge, wade through a rocky spring or cross under the ribbed vault. Farmlands has softer slopes, grass and stony verges. Both teams have new suits and smoother turns.
+- **Fighter** adds Tempo, a breakdancer with a toe kick, split punch, floor sweep and windmill super. Mirror matches give the second fighter a contrasting outfit, health bar and effects. The wide select screen shows directional inputs for both fighters, and Arcade now has five fights. The original four fighters get new faces, shoulder movement and jump poses. Neon Alley has new lights and wet paving, and the dojo overlooks a flowering garden and pagoda.
+- **Street Toughs** reshapes the four leads and their guards, keeps the planted foot steady through punches and relights the stages.
 
 ## 0.63.0
 
