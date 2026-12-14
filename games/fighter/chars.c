@@ -394,6 +394,11 @@ void model_gaze(const fighter_model *m, float out[6], float rival[2]) {
   out[4] = atan2f(head[8],head[10]);
   out[5] = m->xw[X_BLINK];
 }
+void model_expression(const fighter_model *m, float out[6]) {
+  static const int channels[] = { X_SMILE,X_BROWUP,X_BROWPINCH,X_SQUINT,X_JAWOPEN,X_SHOUT };
+  for (int i=0; i<6; i++)
+    out[i]=m->face_mesh ? cw_morph_get(m->face_mesh,XNAME[channels[i]]) : -1;
+}
 #endif
 void model_look_at(fighter_model *m, t3_vec3 p, const fighter_model *other) {
   if (!m) return;
@@ -1936,6 +1941,63 @@ static float portrait_phase(const ft_game *g, int who) {
   return (float)((g->tick + who*71u + g->f[who].def*29u) % 278u);
 }
 
+/* The result clock keeps running after the match freezes. Start with
+ * a clean expression so a hit or a win pose cannot leak into the close-up. */
+static float victory_face(float w[XN], int kind, float t) {
+  memset(w,0,sizeof(float)*XN);
+  float breath=.5f+.5f*cw_sin(.046f*t+kind);
+  float settle=sm(55,101,t);
+  switch (kind) {
+  case 0: { /* Bolt exhales on the upward punch, then breaks into a smile. */
+    float punch=sm(16,32,t)*(1-sm(39,65,t));
+    w[X_BROWDOWN]=.42f*punch;
+    w[X_SHOUT]=.55f*punch;
+    w[X_JAWOPEN]=.66f*punch;
+    w[X_SMILE]=.12f+.69f*sm(40,76,t);
+    w[X_BROWUP]=.33f*settle;
+    w[X_SQUINT]=.27f*punch+.09f*settle;
+    break;
+  }
+  case 1: { /* Grit sets his jaw until both fists are up. */
+    float flex=sm(9,40,t)*(1-sm(55,90,t));
+    w[X_BROWDOWN]=.28f+.43f*flex;
+    w[X_BROWPINCH]=.48f*flex;
+    w[X_SNARL]=.46f*flex;
+    w[X_SMILE]=.38f*settle;
+    w[X_SQUINT]=.07f+.18f*flex;
+    break;
+  }
+  case 2: { /* Vex lifts the brows as the palm opens. */
+    float lift=sm(19,39,t)*(1-sm(47,76,t));
+    w[X_BROWUP]=.18f+.68f*lift;
+    w[X_SMILE]=.34f+.49f*sm(28,52,t)-.22f*settle;
+    w[X_JAWOPEN]=.13f*lift;
+    w[X_SQUINT]=.12f*settle;
+    break;
+  }
+  case 3: { /* Mara lowers her lids in the bow and smiles on the return. */
+    float bow=sm(10,34,t)*(1-sm(48,83,t));
+    w[X_SQUINT]=.06f+.64f*bow;
+    w[X_BROWDOWN]=.22f*bow;
+    w[X_BROWUP]=.28f*settle;
+    w[X_SMILE]=.09f+.47f*sm(64,103,t);
+    break;
+  }
+  case TEMPO: { /* Two short laughs in time with the wrist wave. */
+    float first=sm(11,21,t)*(1-sm(23,35,t));
+    float second=sm(39,50,t)*(1-sm(53,68,t));
+    w[X_JAWOPEN]=.49f*first+.67f*second;
+    w[X_SMILE]=.54f+.4f*sm(7,26,t)-.17f*settle;
+    w[X_BROWUP]=.19f+.57f*first+.34f*second;
+    w[X_SQUINT]=.12f+.21f*second;
+    break;
+  }
+  }
+  w[X_BROWUP]+=.053f*breath*settle;
+  w[X_SMILE]+=.046f*breath*settle;
+  return .012f+.26f*w[X_JAWOPEN];
+}
+
 /* the face, from the fight: blinks; a focused squint in the guard; a snarl winding up a heavy strike and a shout as it
  * lands; gritted teeth behind a block; a wince when hit; eyes shut and the jaw slack when down; a grin when winning;
  * a confident half smile on the select and result screens. Each expression is a morph target (tools/facemesh.mjs)
@@ -1996,14 +2058,7 @@ static void pose_face(fighter_model *m, const ft_game *g, int who, float dt, int
     default: w[X_BROWDOWN] = .36f; w[X_SQUINT] = .22f; w[X_SMILE] = .24f * breath; break;
     }
   }
-  if (result_tick >= 0) {
-    float smile = sm(19,44,result_tick);
-    w[X_SMILE] = .28f+.65f*smile;
-    w[X_BROWUP] = .18f+.32f*smile;
-    w[X_SQUINT] = .18f+.2f*smile;
-    w[X_JAWOPEN] = .43f*smile*(1-sm(52,89,result_tick));
-    jaw = .014f+.26f*w[X_JAWOPEN];
-  }
+  if (result_tick >= 0) jaw = victory_face(w,m->sp->kind,(float)result_tick);
   if (blink > w[X_BLINK]) w[X_BLINK] = blink;
   float k = 1.0f - cw_exp(-dt * 24.0f);
   for (int i = 0; i < XN; i++) {

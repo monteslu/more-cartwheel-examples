@@ -82,7 +82,7 @@ static struct {
   int no_slowmo; /* FIGHTER_NO_SLOWMO (test builds): the knockout at full speed, as before (the slow-motion gate's control) */
   float d_cam[3], d_spring;
 #ifdef FIGHTER_SCRIPTED
-  float d_pair[32], d_gaze[12], d_rival[4], d_soles[4], d_grip[32];
+  float d_pair[32], d_gaze[12], d_expression[12], d_rival[4], d_soles[4], d_grip[32];
   int32_t d_move[2];
 #endif
 } G;
@@ -1449,7 +1449,10 @@ static void draw_result(float W, float H, float s) {
 static void render(void *u, double alpha) {
   (void)u; (void)alpha;
 #ifdef FIGHTER_SCRIPTED
-  for (int i=0; i<2; i++) if (G.mdl[i]) model_gaze(G.mdl[i],G.d_gaze+6*i,G.d_rival+2*i);
+  for (int i=0; i<2; i++) if (G.mdl[i]) {
+    model_gaze(G.mdl[i],G.d_gaze+6*i,G.d_rival+2*i);
+    model_expression(G.mdl[i],G.d_expression+6*i);
+  }
   if (G.mdl[0]) {
     model_soles(G.mdl[0],G.d_soles);
     model_digits(G.mdl[0],G.d_grip);
@@ -1708,6 +1711,7 @@ static void init_rest(void) {
 #ifdef FIGHTER_SCRIPTED
   cw_debug_field("fighter.move", G.d_move, CW_DBG_I32, 2);
   cw_debug_f32_array("fighter.grip", G.d_grip, 32);
+  cw_debug_f32_array("fighter.expression", G.d_expression, 12);
   cw_debug_f32_array("fighter.gaze", G.d_gaze, 12);
   cw_debug_f32_array("fighter.rival", G.d_rival, 4);
   cw_debug_f32_array("fighter.pair", G.d_pair, 32);

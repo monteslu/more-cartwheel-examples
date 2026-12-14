@@ -8,12 +8,12 @@ const rd = romdev({ session: 'portraits-' + process.pid });
 function sample() {
   const rows = [];
   return f => {
-    rows.push([f['sim.hash'], ...f['fighter.gaze'], ...f['fighter.pair'], ...f['fighter.rival']]);
+    rows.push([f['sim.hash'], ...f['fighter.gaze'], ...f['fighter.pair'], ...f['fighter.rival'], ...f['fighter.expression']]);
     if (rows.length === 298) return { stop: true, result: rows };
     return { ports: [{}, {}], hold: 1 };
   };
 }
-const fields = ['sim.hash', 'fighter.gaze', 'fighter.pair', 'fighter.rival'];
+const fields = ['sim.hash', 'fighter.gaze', 'fighter.pair', 'fighter.rival', 'fighter.expression'];
 async function capture() {
   const {result} = await rd.policy(sample, {fields, every: 1, maxFrames: 302});
   assert.equal(result.length, 298);
@@ -23,6 +23,34 @@ async function capture() {
 const gaze = (r, seat) => r.slice(1+6*seat, 7+6*seat);
 const error = eyes => Math.acos(Math.min(1,eyes[0],eyes[1]))*180/Math.PI;
 const span = values => Math.max(...values)-Math.min(...values);
+
+// Read back the actual morph weights on the winning face. A generic
+// smile on the same timer for everyone would pass the wrist and gaze checks.
+function checkExpression(rows, id, seat) {
+  const samples = rows.map(r=>r.slice(49+6*seat,55+6*seat));
+  assert.ok(samples.every(r=>r.length===6 && r.every(v=>v>=0 && v<=1)));
+  const [smile,brow,pinch,squint,jaw,shout] = [0,1,2,3,4,5].map(i=>samples.map(r=>r[i]));
+  const peak = (channel,a,b)=>Math.max(...channel.slice(a,b));
+  const label = 'winner '+id+' seat '+seat;
+  assert.ok(peak(jaw,110,298)<.02 && peak(squint,110,298)<.2,label+' never relaxes');
+  switch (id) {
+    case 0:
+      assert.ok(peak(shout,24,46)>.42 && smile[36]<.3 && smile[90]>.72,label+' punch then grin');
+      break;
+    case 1:
+      assert.ok(peak(pinch,32,64)>.4 && peak(jaw,16,72)<.04 && smile[100]>.3,label+' flex');
+      break;
+    case 2:
+      assert.ok(peak(brow,32,56)>.73 && brow[90]<.35,label+' palm flourish');
+      break;
+    case 3:
+      assert.ok(peak(squint,28,58)>.57 && smile[58]<.2 && smile[112]>.48,label+' bow');
+      break;
+    case 4:
+      assert.ok(peak(jaw,14,29)>.36 && jaw[37]<.14 && peak(jaw,44,60)>.52,label+' two laughs');
+      break;
+  }
+}
 
 async function check(gpu, id, winner, other = id) {
   await rd.cmd('screen select '+id+' '+other+' 0');
@@ -60,6 +88,7 @@ async function check(gpu, id, winner, other = id) {
   const rows = await capture();
   assert.equal(await rd.read('game.panel'), 2);
   assert.equal(new Set(rows.map(r=>r[0])).size,1,'simulation advanced on result');
+  checkExpression(rows,id,winner);
   const eyes = rows.map(r=>gaze(r,winner));
   const blink = eyes.filter(r=>r[5]>.8).length;
   const late = eyes.slice(128).map(error);
