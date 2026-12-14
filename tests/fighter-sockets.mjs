@@ -15,14 +15,19 @@ function check(path) {
   const skin = json.skins[0], bind = acc(skin.inverseBindMatrices);
   const layers = json.meshes.flatMap(m=>m.primitives).flatMap(p=>{
     const name = json.materials[p.material].name;
-    return name==='skin_face' || name.startsWith('eye_')
-      ? [{face:name==='skin_face',pos:acc(p.attributes.POSITION),indices:acc(p.indices)}] : [];
+    const hair=name==='hair_hair' || name==='hair_hairCard';
+    const eye=name.startsWith('eye_');
+    return hair || eye || name==='skin_face'
+      ? [{hair,eye,pos:acc(p.attributes.POSITION),indices:acc(p.indices)}] : [];
   });
 
   function clearance(origin,axis,sign) {
     const x=(axis+1)%3, y=(axis+2)%3;
-    let skinDepth=-Infinity, eyeDepth=-Infinity;
-    for (const {face,pos,indices} of layers) {
+    let skinDepth=-Infinity, eyeDepth=-Infinity, hairDepth=-Infinity;
+    for (const {hair,eye,pos,indices} of layers) {
+      // Count the whole hair ribbon as opaque over a pupil. At the temple
+      // require actual skin coverage even under a lock of hair.
+      if (hair && axis!==2) continue;
       const cross=(a,b)=>(pos[a+x]-origin[x])*(pos[b+y]-origin[y])-
         (pos[a+y]-origin[y])*(pos[b+x]-origin[x]);
       for (let i=0;i<indices.length;i+=3) {
@@ -30,14 +35,16 @@ function check(path) {
         const u=cross(b,c),v=cross(c,a),w=cross(a,b),area=u+v+w;
         if (Math.abs(area)<1e-12 || Math.min(u/area,v/area,w/area)<-1e-5) continue;
         // The front of the eye must survive backface culling.
-        if (!face && axis===2 && area<0) continue;
+        if (eye && axis===2 && area<0) continue;
         const depth=sign*((u*pos[a+axis]+v*pos[b+axis]+w*pos[c+axis])/area-origin[axis]);
-        if (face) skinDepth=Math.max(skinDepth,depth);
+        if (hair) hairDepth=Math.max(hairDepth,depth);
+        else if (!eye) skinDepth=Math.max(skinDepth,depth);
         else eyeDepth=Math.max(eyeDepth,depth);
       }
     }
     assert.ok(Number.isFinite(eyeDepth) && Number.isFinite(skinDepth),
       path+' missing '+(axis===2?'pupil':'temple')+' surface at '+origin);
+    assert.ok(hairDepth<eyeDepth,path+" hair obscures the pupil at "+origin);
     return (skinDepth-eyeDepth)*1000;
   }
 

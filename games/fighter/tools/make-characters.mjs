@@ -991,21 +991,47 @@ function build(sp) {
     }
   }
   if (sp.name === 'mara') {
-    // Sweep the short side of the part behind the temple. Let the
-    // arches overlap above the brow without stamping ridges across it.
+    // Part the front above the right brow. Taper solid curved locks
+    // into thin, offset strands that pick up the light as she turns.
+    const point = ([x,y,z]) => add(hc,[x*R,y*HY,z*RZ]);
+    const sweep = (a,b,c,d,radius) => {
+      const [root,first,second,end] = [a,b,c,d].map(point);
+      const path = Array.from({length:11},(_,i)=>{
+        const t=i/10, u=1-t;
+        return add(add(mul(root,u**3),mul(first,3*u*u*t)),
+                   add(mul(second,3*t*t*u),mul(end,t**3)));
+      });
+      const rings = path.map((centre,i)=>{
+        const dir=norm(sub(path[Math.min(i+1,10)],path[Math.max(0,i-1)]));
+        const U=norm(cross(dir,sub(centre,hcC))), V=norm(cross(dir,U));
+        const ru=radius*(.65+.35*ss(0,3,i))*(1-.98*ss(3,10,i));
+        return {c:centre,U,V,ru,rv:.63*ru};
+      });
+      m.loft('hair',rings,{bone:BI.Head,n:7,tile:.16});
+      for (const side of [-1,0,1]) {
+        const strand=rings.map(({c,U,V,ru,rv},i)=>{
+          const t=i/10;
+          return add(add(c,mul(U,side*(.56*ru+.0025*t*t))),
+                     mul(V,-rv*(side ? .85 : 1.07)-.0008*t));
+        });
+        card(strand,radius*(side ? .43 : .62),.0006,side*.29,onHead,.14+.17*(side+1),.32);
+      }
+    };
     for (let i=0;i<4;i++) {
-      lock(add(hc,[-.019,HY*.74,RZ*.36]),add(hc,[.065,HY*(.74+.043*i),RZ*(1.03-.05*i)]),
-           add(hc,[R*1.04,HY*(.24+.064*i),.019-i*.015]),.021,.66);
+      sweep([.26,.66,.57],[.77,.93+i*.025,.86-i*.1],
+            [1.24,.41+i*.084,.65-i*.15],[.92,.12+i*.07,-.11-i*.08],.017);
     }
-    for (let i=0;i<7;i++) {
-      const x = (i-3)*.014;
-      lock(add(hc,[x,HY*.72,RZ*.30]),add(hc,[x-.052,HY*(.68+.04*i),RZ*(1.44-.038*i)]),
-           add(hc,[-R-.011+i*.003,HY*(-.14+i*.09),.058-i*.011]),.019,.83);
+    for (let i=0;i<6;i++) {
+      sweep([.29,.69,.58],[.12,.48+i*.124,1.23-i*.085],
+            [-1.19,.42+i*.078,1.03-i*.056],[-.99,.08+i*.055,.28-i*.138],.018);
     }
-    for (const s of [-1,1]) for (let i=0;i<3;i++) {
-      lock(add(hc,[s*R*.56,HY*.57,RZ*.64]),add(hc,[s*R*1.31,HY*.52,.05-i*.022]),
-           add(hc,[s*R*1.02,-HY*(.55-i*.15),.076-i*.032]),.017);
-    }
+    // One loose forelock falls past the cheek. The opposite temple
+    // tucks behind the ear so the profile reads from either seat.
+    sweep([-.45,.61,.73],[-1.28,.41,1.05],[-.77,-.19,.72],[-1.06,-.49,.66],.011);
+    sweep([-.65,.52,.54],[-1.31,.43,.62],[-1.17,-.18,.46],[-.97,-.36,.59],.008);
+    sweep([.53,.62,.66],[1.13,.42,.69],[1.09,.03,.43],[1.01,-.2,.39],.011);
+    for (const side of [-1,1])
+      sweep([side*.68,.57,.51],[side*1.22,.42,.44],[side*1.09,.11,.15],[side*.88,.07,-.47],.018);
   }
   if (sp.shades) {
     // Dual inset lenses follow the brow and wrap around the temples.
@@ -1168,7 +1194,7 @@ function build(sp) {
       const pts=[];
       for (let k=0;k<=14;k++) {
         const t=k/14, u=PI*t, arch=Math.sin(u);
-        const y=lerp(.57,.42,t)+arch*(.5-.45*lane*lane);
+        const y=lerp(.57,.42,t)+arch*(.493-.45*lane*lane);
         const angle=Math.atan2(Math.cos(u),lane*(1.17+.58*arch)-.14*Math.sin(2*u));
         pts.push(crown(y,angle,.003+.007*arch+.0015*Math.sin(j)));
       }
@@ -2000,7 +2026,7 @@ function materials(glb, sp) {
     // Short coils share the isotropic brow fiber finish. A single strand
     // direction across the crown would concentrate the sunset reflection.
     P('hair', sp.hair === 'highfade' ? 'brows' : 'hair', { tint: c.hair, doubleSided: true }), P('stubble', 'hair', { tint: (c.roots ?? c.hair).map((x, i) => x * 0.35 + c.skin[i] * 0.45) }),
-    P('hairCard', 'hairCard', { tint: c.hair, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
+    P('hairCard', 'hairCard', { tint: c.highlights ?? c.hair, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
     G('hat', c.hat ?? c.accent), G('band', c.band ?? c.accent), G('wrap', c.wrap ?? [0.9, 0.88, 0.84], { normal: 0.8 }),
     G('harness', c.harness ?? [0.08, 0.06, 0.05]), G('mask', c.mask ?? c.accent), G('pad', c.pad ?? c.accent),
     G('helmet', c.helmet ?? c.hair), G('metal', c.metal ?? [0.5, 0.52, 0.55]), G('shades', [0.015, 0.015, 0.02]),
@@ -2059,7 +2085,7 @@ export const SPECS = [
   { name: 'mara', face: { brow: 0.96, cheek: 1.32, width: 1.04, length: .965, browThick: 0.82, browArch: 1.18, lips: .94, eyeSize: 1.16, chin: 0.85, mouthW: 0.95, makeup: { shadow: 0x5a4a3a, blush: 0xd07070 } }, scale: 0.97, bulk: 0.88, shoulder: 0.92, width: 0.86, chest: 0.92, bust: 1, hips: 1.08, arm: 0.9, leg: 1.07, head: 0.97, hand: 1.04, jaw: 0.87, nose: 0.92,
     hair: 'ponytail', hairRoot: [0, 0.2, -0.1], hairB: [0, -0.13, -0.06], lip: 0xa03a48, top: 'tank', shirtFab: 'cloth', outer: true, outerKind: 'longcoat', outerFab: 'leather', openFront: 0.42,
     bottom: 'tight', pantsFab: 'leather', boots: true, gloves: true, belt: true, pads: true, padMat: 'metal', epaulette: true,
-    colors: { skin: 0xe6b894, shirt: 0xd8b040, pants: 0x1c1e22, shoes: 0x2a1c14, hair: 0x9b361e, accent: 0xe0b030, outer: 0x116052, glove: 0x2a1c14, belt: 0x241810, metal: 0xd8b860, band: 0xe0b030 }, eyes: 0x2a6a3a },
+    colors: { skin: 0xe6b894, shirt: 0xd8b040, pants: 0x1c1e22, shoes: 0x2a1c14, hair: 0x822b19, highlights: 0x95351d, accent: 0xe0b030, outer: 0x116052, glove: 0x2a1c14, belt: 0x241810, metal: 0xd8b860, band: 0xe0b030 }, eyes: 0x2a6a3a },
   { name: 'tempo', scale: .99, bulk: .96, shoulder: 1.01, width: .94, chest: 1.03, arm: .90, leg: .985,
     hips: .93, head: .97, hand: 1.11, foot: 1.14, jaw: 1.03, nose: 1.07, traps: .12,
     face: { brow: 1.15, cheek: 1.36, width: 1.03, browThick: .96, browArch: 1.09, lips: 1.19,
