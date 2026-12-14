@@ -555,6 +555,39 @@ writeProp('stoops', m => {
 // shutters and their bumpers behind the walkable edge of the quay.
 writeProp('quay', m => {
   const box = (mat,x,y,z,w,h,d) => m.box(mat,[x,y,z],[w,h,d],{uv:1.35});
+  // Narrow spans facing the street share one front-facing strip.
+  function strip(mat,x0,y0,x1,y1,z,w) {
+    const s=w*.5/Math.hypot(x1-x0,y1-y0), dx=(y1-y0)*s, dy=(x0-x1)*s;
+    m.quad(mat,[x0+dx,y0+dy,z],[x1+dx,y1+dy,z],[x1-dx,y1-dy,z],[x0-dx,y0-dy,z],
+      [0,0,1],[0,0],[1,0],[1,.12],[0,.12]);
+  }
+  function cable(x0,x1,y,z,drop) {
+    let last=y;
+    for(let j=1;j<=16;j++) {
+      const t=j/16, h=y-4*t*(1-t)*drop;
+      strip('slate',x0+(x1-x0)*(j-1)/16,last,x0+(x1-x0)*t,h,z,.029);
+      last=h;
+    }
+  }
+  // A rescue station on the blank panel beside each personnel door.
+  function lifering(x,z) {
+    box('slate',x,1.54,z,.94,1.17,.084);
+    box('oxide',x,2.146,z+.045,1.03,.071,.27);
+    strip('label',x-.326,1.056,x+.326,1.056,z+.058,.039);
+    for(let i=0;i<24;i++) {
+      const ink=i%6<2 ? 'label' : 'oxide';
+      const loop=(a,r,d)=>[x+Math.cos(a)*r,1.59+Math.sin(a)*r,z+d];
+      const a=i*Math.PI/12, b=(i+1)*Math.PI/12;
+      const section=[[.244,.098],[.266,.17],[.345,.196],[.38,.14],[.38,.052]];
+      for(let k=1;k<section.length;k++) {
+        const [r,d]=section[k-1], [s,h]=section[k];
+        const n=Math.hypot(s-r,h-d), side=(d-h)/n;
+        m.quad(ink,loop(a,r,d),loop(a,s,h),loop(b,s,h),loop(b,r,d),
+          [side*Math.cos((a+b)/2),side*Math.sin((a+b)/2),(s-r)/n],
+          [0,0],[1,0],[1,1],[0,1]);
+      }
+    }
+  }
   box('slate', (X0+X1)/2,.07,-11.15,X1-X0,.19,10.02);
   box('slate', (X0+X1)/2,4,-15.9,X1-X0,8,.2);
   let end;
@@ -586,17 +619,27 @@ writeProp('quay', m => {
       for (let j=0;j<=n;j++) box('slate',end+j*gap/n,.74,-7.5,.074,1.17,.09);
     }
     end = left+b.w;
+    // Extend the baked bollards to the road and socket them in cast feet.
+    if (hf(b.bi,35)>.3) {
+      m.cyl('slate',[x-1,.108,-3.2],.147,.216,{n:10,uv:1});
+      m.cyl('steel_dark',[x-1,.038,-3.2],.198,.074,{n:10,uv:1});
+    }
     // Skip the container stacks. Alternate a service entrance with a
     // roll-up freight door on the narrowest buildings.
     if (b.door < 0 && hf(b.bi,31)>.45) continue;
     if (b.n===2 && b.bi%2===0) {
       const dx = b.door < 0 ? x : b.x0+(b.door+.5)*BAY;
+      lifering(2*x-dx,z-.23);
       box('slate',dx,2.71,z+.22,1.86,.16,1.32);
       box('rice_paper',dx,2.61,z+.81,1.34,.056,.08);
       for (const side of [-1,1]) box('oxide',dx+side*.76,1.39,z,.114,2.45,.31);
       continue;
     }
     const w=Math.min(4.7,b.w-.91);
+    // Service cables dip between steel eyes above the rolling door.
+    for (const side of [-1,1]) box('slate',x+side*w*.5,4.17,z-.12,.076,.39,.68);
+    cable(x-w*.5,x+w*.5,4.28,z+.18,.46+.3*hf(b.bi,65));
+    cable(x-w*.5,x+w*.5,4.12,z+.19,.68+.21*hf(b.bi,66));
     box('slate',x,1.59,z,w+.38,2.86,.18);
     const open = b.bi%3===2;
     if (open) {
@@ -616,12 +659,34 @@ writeProp('quay', m => {
     }
     for (let j=open ? 9 : 0;j<15;j++)
       box('steel_dark',x,.34+j*.166,z+.118,w,.148,.076);
+    // Transom lights, gasket and centre rails of the loading door.
+    const px=x+.51, span=w-1.31;
+    box('slate',px,2.16,z+.189,span,.595,.062);
+    const panes = Math.floor(span/.45);
+    for (let j=0;j<panes;j++) {
+      const u=px+span*((j+.5)/panes-.5);
+      box(hf(b.bi,j+103)>.22 ? 'rice_paper' : 'steel_dark',u,2.16,z+.23,span/panes-.066,.45,.021);
+    }
+    strip('slate',px-span/2,2.199,px+span/2,2.199,z+.248,.041);
     box('oxide',x,2.98,z+.25,w+.55,.24,.97);
+    // Ribbed fascia and alternating safety paint along the floor sill.
+    for(let i=-5;i<=5;i++) box('slate',x+i*w/11,2.981,z+.749,.038,.231,.033);
+    if (!open) {
+      box('slate',x,.317,z+.184,w,.218,.105);
+      const count=Math.floor(w/.35);
+      for(let j=0;j<count;j++) {
+        const u=x+w*((j+.5)/count-.5);
+        strip('packing',u-.072,.235,u+.072,.397,z+.248,.133);
+      }
+    }
     box('slate',x,2.82,z+.54,w+.35,.092,.29);
     box('glow_orange',x,2.76,z+.69,w*.44,.065,.082);
     for (const side of [-1,1]) {
       const px=x+side*(w/2+.09);
       box('oxide',px,1.55,z+.17,.15,2.77,.24);
+      box('slate',px,2.284,z+.35,.21,.49,.131);
+      for (const k of [-1,1]) m.cyl(k===(open?1:-1)?'glow_orange':'steel_dark',
+        [px,2.284+.106*k,z+.433],.068,.055,{axis:'z',n:8});
       box('slate',px,.78,z+.37,.25,1.21,.22);
       for (let j=0;j<3;j++) box('label',px,.42+.34*j,z+.49,.21,.088,.034);
     }
