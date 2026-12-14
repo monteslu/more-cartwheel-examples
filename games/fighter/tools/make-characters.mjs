@@ -56,7 +56,16 @@ const SKIRT_AT = new Map(); // fighter name -> world position of each skirt bone
 // upper arm pivots without changing the roster's common bone indices.
 const CAPS = ['UpperArmCapL','UpperArmCapR'];
 for (const name of CAPS) PARENT[name] = 'Chest';
-const bonesOf = sp => sp.name === 'grit' ? [...BONE_NAMES,...CAPS] :
+// Two articulated obi tails. Their pivots come from the knot and
+// the measured hang of each strip, like the long coat panels.
+const OBI_AT = {};
+const OBI = ['ObiL','ObiMidL','ObiEndL','ObiR','ObiMidR','ObiEndR'];
+OBI.forEach((name,i)=>{
+  BI[name] = BONE_NAMES.length+i;
+  PARENT[name] = i%3 ? OBI[i-1] : 'Hips';
+});
+const bonesOf = sp => sp.name === 'bolt' && OBI_AT.ObiL ? [...BONE_NAMES,...OBI] :
+  sp.name === 'grit' ? [...BONE_NAMES,...CAPS] :
   SKIRT_AT.has(sp.name) ? [...BONE_NAMES,...SKIRT_NAMES] : BONE_NAMES;
 
 // joint heights (metres, before the fighter's height scale): the table the hitboxes were drawn against
@@ -86,6 +95,7 @@ function skeleton(sp) {
   }
   if (sp.name === 'grit') for (const side of ['L','R'])
     world['UpperArmCap'+side] = world['UpperArm'+side];
+  if (sp.name === 'bolt') Object.assign(world,OBI_AT);
   faceBones(world, sp);
   const T = {};
   if (SKIRT_AT.has(sp.name)) Object.assign(world, SKIRT_AT.get(sp.name));
@@ -385,7 +395,31 @@ function build(sp) {
     m.loft('belt', ys(yb-.035,yb+.035,.012).map(y=>ringAt(y,1.20,1.23,.037)).map((r) => ({ ...r, mod: (a) => 1 + 0.012 * Math.sin(a * 9) })), { n: 36, weights: (k, P, a) => torsoW(P, a), tile: 0.3 });
     const zf = prof(yb)[2] * bd * 1.23 + 0.04 + prof(yb)[3];
     m.ellipsoid('belt', [0, yb, zf], 0.04, 0.036, 0.022, { bone: BI.Hips, steps: 5, n: 12, e: 2.6 });
-    for (const sd of [1, -1]) m.capsule('belt', [sd * 0.02, yb - 0.02, zf], [sd * 0.07, yb - 0.24, zf + 0.025], 0.03, 0.026, { weights: (t) => [[BI.Hips, 1 - 0.6 * t], [BI['UpperLeg' + (sd > 0 ? 'L' : 'R')], 0.6 * t]], n: 10, caps: 2, rings: 5, ratio: 0.22, U: [1, 0, 0], V: [0, 0, 1] });
+    if (sp.name === 'bolt') for (const sd of [1,-1]) {
+      const side = sd>0 ? 'L' : 'R';
+      const root = 'Obi'+side, mid = 'ObiMid'+side;
+      const length = sd>0 ? .224 : .181;
+      const at = t => [sd*(.016+.069*t),yb-.012-length*t,zf+.047*t+.022*Math.sin(PI*t)];
+      OBI_AT[root] = at(0);
+      OBI_AT[mid] = at(.5);
+      OBI_AT['ObiEnd'+side] = at(1);
+      const ring = (t,trim) => {
+        const a = sd*(.19+.36*t);
+        return {c:at(t),U:[Math.cos(a),0,-Math.sin(a)],V:[Math.sin(a),0,Math.cos(a)],
+          ru:.024+trim,rv:.0045+trim,e:5};
+      };
+      const weights = (k,p) => {
+        const t = (yb-.012-p[1])/length;
+        const bend = ss(.30,.68,t);
+        const tie = 1-ss(0,.18,t);
+        return [[BI.Hips,tie],[BI[root],(1-tie)*(1-bend)],[BI[mid],bend]];
+      };
+      const rows = ys(0,1,.08).map(t=>ring(t,0));
+      rows.push({...ring(1.005,0),ru:.021,rv:.0001});
+      m.loft('belt',rows,{n:12,weights,tile:.26});
+      for (const t of [.84,.918])
+        m.loft('band',[ring(t,.0014),ring(t+.04,.0014)],{n:12,weights,tile:.26});
+    } else for (const sd of [1, -1]) m.capsule('belt', [sd * 0.02, yb - 0.02, zf], [sd * 0.07, yb - 0.24, zf + 0.025], 0.03, 0.026, { weights: (t) => [[BI.Hips, 1 - 0.6 * t], [BI['UpperLeg' + (sd > 0 ? 'L' : 'R')], 0.6 * t]], n: 10, caps: 2, rings: 5, ratio: 0.22, U: [1, 0, 0], V: [0, 0, 1] });
   }
   if (sp.harness) { // two leather straps crossing the chest and back with a metal ring where they meet
     // Cross on the breastbone, then keep the leather a constant width as
@@ -485,7 +519,67 @@ function build(sp) {
           m.loft('belt',fold,{n:6,weights:(k,p,a)=>torsoW(p,a),tile:.32});
         }
       }
-      m.loft('outer', rr, { n: 40, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
+      const bolt = sp.name === 'bolt';
+      if (bolt) {
+        // The obi compresses the cotton. Fan the folds out from each
+        // hip, losing the ridge as the cloth stretches over the ribs.
+        for (const r of rr) {
+          const y = r.c[1]-waist, mod = r.mod;
+          if (y < .025 || y > .25) continue;
+          r.mod = a => {
+            const d = wrapA(a-BACK), side = Math.abs(d);
+            const rise = y - .038*side - .013*Math.sin(d*3);
+            return (mod ? mod(a) : 1) + gauss(side-1,.92) *
+              (.087*gauss(rise-.036,.021) + .055*gauss(rise-.108,.026)
+              - .025*gauss(rise-.075,.014));
+          };
+        }
+      }
+      const segments = 40, stride = segments+1;
+      const cloth = m.group('outer'), base = cloth.pos.length/3;
+      m.loft('outer', rr, { n: segments, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
+      if (bolt) {
+        const binding = (mat, rows, lift) => m.loft(mat, rows.map(r => ({
+          ...r, ru:r.ru+lift, rv:r.rv+lift
+        })), {n:40, weights:(k,p,a)=>torsoW(p,a), tile:.28});
+        binding('belt', rr.slice(-4), .004);
+        binding('band', rr.slice(-2), .006);
+
+        // Sample the actual jacket triangles for the back embroidery.
+        // Carry their skin weights through bends and shoulder rotation.
+        const stitch = (u,v) => {
+          const y = yC+.036+v*.102;
+          const row = rr.findIndex(r=>r.c[1]>=y)-1;
+          const t = (y-rr[row].c[1])/(rr[row+1].c[1]-rr[row].c[1]);
+          const x = segments*(.5+u*.09), col = Math.floor(x), f = x-col;
+          const i = base + row*stride+col;
+          const tri = f>t ? [[i,1-f],[i+1,f-t],[i+stride+1,t]] : [[i,1-t],[i+stride+1,f],[i+stride,t-f]];
+          const sample = data => [0,1,2].map(k=>tri.reduce((sum,[j,b])=>sum+b*data[j*3+k],0));
+          const n = norm(sample(cloth.nrm));
+          const w = tri.flatMap(([j,b])=>[0,1,2,3].map(k=>[cloth.joints[j*4+k],b*cloth.weights[j*4+k]]));
+          return {p:add(sample(cloth.pos),mul(n,.003)), n, w, uv:[u*.38,v*.38]};
+        };
+        const stripe = (mat, pairs) => {
+          const verts = pairs.flat().map(([x,y])=>stitch(x,y)), tris = [];
+          for (let i=0;i<verts.length-2;i+=2) {
+            for (const [a,b,c] of [[i,i+1,i+2],[i+1,i+3,i+2]]) {
+              const normal = cross(sub(verts[b].p,verts[a].p),sub(verts[c].p,verts[a].p));
+              tris.push(dot(normal,verts[a].n)>0 ? [a,b,c] : [a,c,b]);
+            }
+          }
+          m.raw(mat,verts,tris);
+        };
+        for (const sign of [-1,1]) {
+          stripe('belt',ys(-1.27,1.27,.12).map(a=>[.80,1].map(r=>[sign*r*Math.cos(a),r*Math.sin(a)])));
+        }
+        // A lightning stroke cuts across the breaks in the two arcs.
+        const stroke = (a,b,c,d) => stripe('band',ys(0,1,.1).map(t=>[
+          [lerp(a[0],c[0],t),lerp(a[1],c[1],t)], [lerp(b[0],d[0],t),lerp(b[1],d[1],t)]
+        ]));
+        stroke([.06,1.14],[.24,1.14],[-.53,-.15],[-.08,.09]);
+        stroke([-.53,-.15],[-.08,.09],[.08,-.09],[.53,.15]);
+        stroke([.08,-.09],[.53,.15],[-.24,-1.14],[-.06,-1.14]);
+      }
       if (!sp.lod) for (const side of [1, -1]) { // the lapels: a strip on each edge of the opening, standing a little proud
         const lr = rr.map((r) => ({ ...r, ru: r.ru + 0.006, rv: r.rv + 0.006, arc: side > 0 ? [r.arc[0] - 0.02, r.arc[0] + 0.24] : [r.arc[1] - 0.24, r.arc[1] + 0.02] })).filter((r) => r.c[1] > waist - 0.03);
         if (sp.name === 'bolt') {
@@ -1060,6 +1154,8 @@ function build(sp) {
     const ax = sx * sw;
     const sleeveFolds = (y,a) => {
       const side = sx > 0 ? a : PI-a;
+      if (sp.name === 'bolt')
+        return .09*tuckFold(y-ySh+.059,side-.49,.035) + .072*tuckFold(y-ySh+.046,side+.72,-.035);
       return .102 * tuckFold(y-yEl-.089,side-.13,.048) +
              .087 * tuckFold(y-yEl-.029,side-.82,-.039) +
              .079 * tuckFold(y-yEl+.033,side-1.15,.036);
@@ -1076,7 +1172,7 @@ function build(sp) {
       }
       const [ru, rv] = armRad(y); return { c: [ax + sx * 0.008 * gauss(y - ySh, 0.05), y, 0.004], U: X, V: Z, ru: ru * k + add, rv: rv * k + add, e: 2.15, mod: fl ? (a) => armMod(y)(a) + folds(y, a, fl) + (contour && outerSleeve ? sleeveFolds(y,a) : 0) : armMod(y) }; };
     const yTop = ySh + ARM_TOP, yWristEnd = yWr - 0.005;
-    const sleeveEnd = sleeve === 'cut' ? ySh - .097 : sleeve === 'three' ? yEl - 0.09 : outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
+    const sleeveEnd = sleeve === 'cut' ? ySh - .119 : sleeve === 'three' ? yEl - 0.09 : outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
     const sFolds = [[yEl + 0.04, 0.05, 0.012, BACK, 0.9], [yEl - 0.0, 0.045, 0.012, FRONT, 0.6], [yEl - 0.035, 0.04, 0.012, BACK, 0.9], [yEl + 0.08, 0.03, 0.014, null], [yWr + 0.06, 0.035, 0.012, null]];
     const skinY = ys(yWristEnd, joinedArms ? ySh-.082 : Math.min(yTop, sleeveEnd + 0.02), sp.lod ? .02 : .012).reverse();
     if (joinedArms) {
@@ -1176,8 +1272,13 @@ function build(sp) {
         m.loft(mat,rings,{n:20,weights:(k,p)=>armW(p),tile:.22});
       };
       if (sp.name === 'bolt') {
-        binding('belt', sleeveEnd+.041,.048,.015);
-        binding('band', sleeveEnd+.032,.017,.023);
+        // Turn the cuff back inside the sleeve. The raised guard exposes
+        // this underside between the outer trim and the bare upper arm.
+        const hem = [[.041,.015],[.035,.020],[.002,.022],[-.007,.020],
+                     [-.010,.015],[-.010,.004],[-.006,-.010]];
+        m.loft('belt',hem.map(([dy,ease])=>ringA(sleeveEnd+dy,1.06,ease,sFolds)),
+          {n:22,weights:(k,p)=>armW(p),tile:.22});
+        binding('band', sleeveEnd+.032,.017,.025);
         binding('band', yWr+.108,.102,.011);
         for (let j=0;j<3;j++) binding('wrap',yWr+.097-.025*j,.009,.016);
       } else if (sp.name === 'grit') {

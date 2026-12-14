@@ -91,7 +91,7 @@ struct fighter_model {
   float cur[JN][3], root_off[3], yaw, tilt, fist[2], claw[2];
   cw_pose grip;
   spring_rig springs;
-  cw_node hair, skirt; /* SpringBone3D modifiers under the model's node (cartwheel/ik.h), none when the model has no such bones */
+  cw_node hair, skirt, obi; /* SpringBone3D modifiers under the model's node (cartwheel/ik.h), none when the model has no such bones */
   float hang;         /* the skirt's skirt_hang as last set */
   int last_state, last_stun;
   bool inited;
@@ -171,6 +171,16 @@ static void model_springs(fighter_model *m) {
     sb_shape(sb, "Skull", "Head", 0.105f * sc, (t3_vec3){ 0, 0.1f * sc, 0.01f * sc }, NULL);
     sb_shape(sb, "Neck", "Neck", 0.055f * sc, (t3_vec3){ 0, 0, 0 }, &neck);
     sb_shape(sb, "Back", "Chest", 0.11f * sc * m->sp->bulk, (t3_vec3){ 0, 0, -0.02f * sc }, &sh);
+  }
+  if (t3_object_get_by_name(m->root, "ObiL")) {
+    cw_node sb = m->obi = sb_add(m->node, "SpringBone3D", "Obi");
+    for (int i = 0; i < 2; i++) {
+      sb_chain(sb, i ? "Right" : "Left", i ? "ObiR" : "ObiL", i ? "ObiMidR" : "ObiMidL",
+               185, 14, 2.6f, .017f, .95f);
+      t3_vec3 knee = bone_off(m->root, i ? "LowerLegR" : "LowerLegL");
+      sb_shape(sb, i ? "ThighR" : "ThighL", i ? "UpperLegR" : "UpperLegL",
+               .104f, (t3_vec3){ 0, -.035f, 0 }, &knee);
+    }
   }
   if (t3_object_get_by_name(m->root, "Skirt0_0")) {
     cw_node sb = m->skirt = sb_add(m->node, "SpringBone3D", "Skirt");
@@ -323,6 +333,7 @@ void model_reset(fighter_model *m) {
   m->last_state = 0; m->last_stun = 0;
   sb_reset(&m->springs);
   if (cw_node_valid(m->hair)) cw_spring_bone3d_reset(m->hair);
+  if (cw_node_valid(m->obi)) cw_spring_bone3d_reset(m->obi);
   if (cw_node_valid(m->skirt)) cw_spring_bone3d_reset(m->skirt);
 }
 /* the node's visible flag (the scene tree writes it to the object every frame: setting the object alone does nothing) */
@@ -400,8 +411,8 @@ t3_vec3 model_joint(fighter_model *m, int j) {
 float model_spring_speed(const fighter_model *m) {
   if (!m) return 0;
   float v = sb_speed(&m->springs);
-  cw_node sbs[2] = { m->hair, m->skirt };
-  for (int k = 0; k < 2; k++) {
+  cw_node sbs[3] = { m->hair, m->skirt, m->obi };
+  for (int k = 0; k < 3; k++) {
     if (!cw_node_valid(sbs[k])) continue;
     for (int i = 0; i < cw_node_child_count(sbs[k]); i++) {
       cw_node c = cw_node_child(sbs[k], i);
