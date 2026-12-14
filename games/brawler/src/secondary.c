@@ -299,3 +299,15 @@ t3_vec3 rig_bone_point(const spring_rig *s, const char *bone, t3_vec3 local) {
   if (!b) return local;
   return xpoint(model_xf(b, s->scene), local);
 }
+
+/* Reuse the ankle transform for the stride handoff and both shadow probes. */
+bool rig_sole(const spring_rig *s, const char *bone, t3_vec3 *pos, t3_quat *rot, t3_vec3 *heel, t3_vec3 *toe) {
+  t3_object *b = s->scene ? t3_object_get_by_name(s->scene, bone) : NULL;
+  if (!b) return false;
+  xf x = model_xf(b, s->scene);
+  *pos = x.p;
+  *rot = x.q;
+  *heel = xpoint(x,(t3_vec3){0,-.044f,-.086f});
+  *toe = xpoint(x,(t3_vec3){0,-.044f,.195f});
+  return true;
+}

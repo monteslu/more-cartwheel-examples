@@ -46,7 +46,10 @@ only the part of a step that fits inside the street drives the animation. Attack
 
 Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs lanes node tests/brawler-lanes.mjs` from
 the repository root after building the cart. The replay checks all four heroes on GL and WebGPU.
-It measures heel and toe travel during steady strides and checks that both soles settle at the curb.
+It measures heel and toe travel during starts, steady strides, lane changes and stops, and checks
+that the shoes stay above the pavement. A change of gait takes the ankle transforms from the last
+displayed pose. The support leg catches the weight for three ticks while the other leg swings.
+Both return to the incoming stride within ten ticks. Reversing direction uses the turning step.
 The 5 mm per tick limit excludes changes of direction while clips blend.
 
 The generator solves the knees and ankles against the ground as the pelvis turns. The shoe rolls onto the

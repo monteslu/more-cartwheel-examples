@@ -201,11 +201,36 @@ static void turn_step(int rid, const ent *e) {
     cw_ik2_opts opt = CW_IK2_OPTS_DEFAULT;
     opt.use_end_rotation = true;
     opt.end_rotation = cw_pose_model_rotation(p,foot);
+    float plant = 0;
+    if (e->transfer) {
+      /* Move each shoe along a separate arc. The loaded shoe stays
+       * in place through the initial weight shift, then follows. */
+      float tick = TRANSFER_TICKS+1-e->transfer, start = i == e->support ? 3 : 0;
+      float u = cw_clampf((tick-start)/(TRANSFER_TICKS-start),0,1);
+      float mix = u*u*(3-2*u);
+      t3_quat inv = cw_quat_axis_angle_det((t3_vec3){0,1,0},-ent_render_yaw_sim(e));
+      t3_vec3 origin = e->push_pos[i];
+      origin.x -= e->x;
+      origin.z -= e->z;
+      origin = t3_vec3_apply_quat(origin,inv);
+      target.x = origin.x + mix*(target.x-origin.x);
+      target.z = origin.z + mix*(target.z-origin.z);
+      target.y = origin.y + mix*(target.y-origin.y);
+      t3_quat rot = t3_quat_multiply(inv,e->push_rot[i]);
+      opt.end_rotation = t3_quat_slerp(rot,opt.end_rotation,mix);
+      if (i == e->support) {
+        /* Absorb the landing if the input arrived mid-stride. */
+        plant = cw_clampf(tick/2,0,1)*(1-u);
+        target.y *= 1-plant;
+      }
+      target.y += .036f*cw_sin(u*3.14159265f);
+    }
     /* Blending bent leg rotations can carry a shoe through the floor.
      * Use the same two sole probes as the contact shadows. */
     float heel = t3_vec3_apply_quat((t3_vec3){0,-.044f,-.086f},opt.end_rotation).y;
     float toe = t3_vec3_apply_quat((t3_vec3){0,-.044f,.195f},opt.end_rotation).y;
-    target.y = fmaxf(target.y, -char_scale(e->def)*fminf(heel,toe));
+    float floor_y = -char_scale(e->def)*fminf(heel,toe);
+    target.y = fmaxf(target.y+plant*floor_y, floor_y);
     cw_ik_two_bone(p,thigh,knee,foot,target,&opt);
   }
   flush_pose(&RS[rid]);
@@ -357,7 +382,7 @@ void rag_tick(void) {
     if (rid < 0) continue;
     rstate *s = &RS[rid];
     if (e->player && e->st == S_ATK) fit_step(rid, e);
-    else if (e->player && (e->turn_yaw || e->settle) && (e->st == S_WALK || e->st == S_IDLE)) turn_step(rid,e);
+    else if (e->player && (e->turn_yaw || e->settle || e->transfer) && (e->st == S_WALK || e->st == S_IDLE)) turn_step(rid,e);
     bool down = e->st == S_FALL || e->st == S_THROWN || e->st == S_DOWN || e->st == S_DEAD;
     bool fell = (e->st == S_FALL || e->st == S_THROWN) && !(prev == S_FALL || prev == S_THROWN);
     if (fell && !(s->mode == M_LIMP && prev == S_THROWN && e->st == S_FALL)) start(i, e, rid); /* a thrown body that lands stays the same ragdoll */

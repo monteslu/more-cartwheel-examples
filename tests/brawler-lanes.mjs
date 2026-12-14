@@ -20,7 +20,7 @@ function course() {
 }
 
 // Only count a heel or toe within 4 mm of the street on both ticks.
-// Leave the blend into each new heading out of the steady stride measurement.
+// Count the blend separately from the steady stride on either side.
 function slip(rows, start, end, minimum) {
   const mm = [];
   for (let i = start; i <= end; i++) {
@@ -45,7 +45,14 @@ async function run(gpu, index, hero) {
   assert.equal(rows.length, 209);
   assert.ok(rows[0][1] < -1 && Math.abs(rows[101][1]-1.9) < .001 && rows[165][1] < -.5);
   assert.ok(rows[127][0]-rows[102][0] > 1 && rows[191][0]-rows[166][0] > 1);
-  console.log(gpu, hero, 'peak mm per tick', {
+  // Test the transition itself. Requiring contact during each change
+  // prevents a floating rig from scoring a perfect slip measurement.
+  const floor = Math.min(...rows.flatMap(r => [r[3], r[6], r[9], r[12]]));
+  assert.ok(floor > -.004, 'Sole below the street by ' + -1000 * floor + ' mm');
+  console.log(gpu, hero, 'lowest mm', (floor*1000).toFixed(2), 'peak mm per tick', {
+    start: slip(rows,1,11,2), brake: slip(rows,56,91,8),
+    offCurb: slip(rows,103,114,2), toSide: slip(rows,129,141,1),
+    toRun: slip(rows,167,179,1), stop: slip(rows,193,208,4),
     across: slip(rows,12,55,30), curb: slip(rows,92,101,40),
     diagonal: slip(rows,115,127,6), back: slip(rows,142,165,16), forward: slip(rows,180,191,6)
   });

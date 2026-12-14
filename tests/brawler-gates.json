@@ -292,7 +292,7 @@
   },
   {
     "name": "brawler-arthur",
-    "note": "Stage 2 (the docks) boss wave with three bots: Arthur reaches his second phase, walks to the jukebox, thumps it (his theme, a shockwave along the floor that knocks down whoever is on the ground and that the bots jump), then the thumbs up. game.juke is [uses, fighters knocked down, fighters who jumped it, playing, ring radius in cm, ticks on his way]. The control freezes everyone, so the jukebox is never thumped. Expects repinned when standing bodies were kept fully apart and the bots began to flank an enemy in depth (game.overlaps stays 0). Repinned 2026-10-29 (B-PT7..10): reach now grows with body girth, enemies are clamped inside the attack margin, the bots turn to face their target, the heckler joined the waves and boss health was cut; the looks and the blood are presentation and move nothing. Since then at real damage (botdmg 1, 2400 frames): Arthur thumps the jukebox once (one fighter knocked down, two jump it) and is beaten before the stage changes (game.stage 1). Repinned for B-PT13 round 2: rag.hash only (the ragdolls start from the new hit-reaction poses; the rules did not move). Repinned 2026-11-08 for the fun pass: a shallower street under a lower camera, the lane assist, hit-stop 6/10/16, the combo toolbox (the bots run, launch and juggle), staggered entrances, lighter Matron and Colossus. The dock fight already gives this ragdoll hash with the merge-base character models. The knee helpers preserve it, the 15 bodies and the gameplay hash.",
+    "note": "Stage 2 (the docks) boss wave with three bots: Arthur reaches his second phase, walks to the jukebox, thumps it (his theme, a shockwave along the floor that knocks down whoever is on the ground and that the bots jump), then the thumbs up. game.juke is [uses, fighters knocked down, fighters who jumped it, playing, ring radius in cm, ticks on his way]. The control freezes everyone, so the jukebox is never thumped. Expects repinned when standing bodies were kept fully apart and the bots began to flank an enemy in depth (game.overlaps stays 0). Repinned 2026-10-29 (B-PT7..10): reach now grows with body girth, enemies are clamped inside the attack margin, the bots turn to face their target, the heckler joined the waves and boss health was cut; the looks and the blood are presentation and move nothing. Since then at real damage (botdmg 1, 2400 frames): Arthur thumps the jukebox once (one fighter knocked down, two jump it) and is beaten before the stage changes (game.stage 1). Repinned for B-PT13 round 2: rag.hash only (the ragdolls start from the new hit-reaction poses; the rules did not move). Repinned 2026-11-08 for the fun pass: a shallower street under a lower camera, the lane assist, hit-stop 6/10/16, the combo toolbox (the bots run, launch and juggle), staggered entrances, lighter Matron and Colossus. The dock fight already gives this ragdoll hash with the merge-base character models. The lane changes affect the pose at knockdown. Native and cartridge agree on the new ragdoll hash, all 15 bodies and the unchanged gameplay hash.",
     "app": "brawler_auto",
     "frames": 2400,
     "startCmds": [
@@ -352,7 +352,7 @@
         0
       ],
       "rag.made": 15,
-      "rag.hash": 312804577,
+      "rag.hash": 1815900535,
       "game.overlaps": 0,
       "game.stage": 1
     },

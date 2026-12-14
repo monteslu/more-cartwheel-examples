@@ -16,6 +16,7 @@
 #include "cartwheel/vfs.h"
 #include "cartwheel/skeleton.h"
 #include "game.h"
+#include "cartwheel/math.h"
 
 world_t W;
 bool g_legacy_bounce; /* autopilot debug "legacybounce 1": a body knocked into the picture's edge or a prop stops against it (the bounce gate's control) */
@@ -89,6 +90,8 @@ static bool heavy_atk(int k) { return k == A_SLAM || k == A_SWING || k == A_BSPI
 
 /* ── character rigs: a pool per model, so a spawn never parses a glb twice ── */
 typedef struct rig { int def; bool busy; cw_node root, model, anim, wnode, wmodel, blob, shield; const t3_gltf *gltf; spring_rig sr; int wkind; cw_node gore[3], contact[2];
+  t3_vec3 ankle[2];
+  t3_quat ankle_rot[2];
   /* the held prop rides the right hand: Skeleton3D under the model, a BoneAttachment3D on HandR and under it the grip (a
      Node3D at the prop's fixed place in the fist), which holds the prop's model. grip_kind: the prop the grip is set for */
   cw_node skel, hand, grip; int hand_bone, grip_kind; t3_vec3 grip_s;
@@ -469,7 +472,7 @@ void char_play(ent *e, const char *clip, float blend) {
   if (e->clipname == clip) return;
   if (e->st != S_WALK && e->st != S_IDLE) {
     e->stride_yaw = 0;
-    e->settle = 0;
+    e->settle = e->transfer = 0;
     if (e->st != S_ATK) e->turn_yaw = 0;
   }
   cw_node_set(e->anim, "speed_scale", cw_val_float(1));
@@ -1143,6 +1146,30 @@ static void player_start_attack_ground(ent *e, const inputs *in) {
 
 static const char land[] = "land";
 
+/* Keep the departing stance in street space. One leg pushes off
+ * while the other takes the first step of the incoming gait. */
+static void start_transfer(ent *e, float x, float z, float dx, float dz) {
+  if (!e->anim.id || e == g_pose_e || e->turn_yaw || g_freeze) return;
+  rig *r = &RIGS[rig_of[ent_index(e)]];
+  /* Stick chatter must not pin a shoe over successive gait changes. */
+  if (e->transfer > TRANSFER_TICKS-5 || !r->contact[0].id || !r->contact[1].id) return;
+  float yaw = ent_yaw(e);
+  t3_quat q = cw_quat_axis_angle_det((t3_vec3){0,1,0},yaw);
+  float score[2];
+  for (int i = 0; i < 2; i++) {
+    /* The animation clock has advanced since the last rendered frame. */
+    t3_vec3 p = t3_vec3_apply_quat(r->ankle[i],q);
+    t3_quat rot = r->ankle_rot[i];
+    e->push_pos[i] = (t3_vec3){x+p.x,p.y,z+p.z};
+    e->push_rot[i] = t3_quat_multiply(q,rot);
+    /* Prefer the lower shoe, then the one ahead of the centre
+     * so the hip can pass over its planted ankle. */
+    score[i] = p.y - (dx*p.x+dz*p.z)*.7f;
+  }
+  e->support = score[1] < score[0];
+  e->transfer = TRANSFER_TICKS;
+}
+
 /* Animation follows the part of the requested step that fits inside the
  * street. Leave the simulation's collision and attack order unchanged. */
 static void player_stride(ent *e, float x0, float z0) {
@@ -1152,10 +1179,16 @@ static void player_stride(ent *e, float x0, float z0) {
   float dx = clampf(e->x, W.cam_x - hw, W.cam_x + hw) - x0;
   float dz = z - z0;
   float speed = TPS * sqrtf(dx*dx + dz*dz);
-  if (speed <= .025f) {
-    if (e->clipname == walk || e->clipname == shuffle || e->clipname == run || e->clipname == side)
+  if (e->transfer) e->transfer--;
+  bool moving = e->clipname == walk || e->clipname == shuffle || e->clipname == run || e->clipname == side;
+  /* At a curb the last partial step can be shorter than the pose
+   * clock already advanced. Catch the shoe on that tick. */
+  bool curb = z != e->z && fabsf(dx)*TPS <= .025f;
+  if (speed <= .025f || curb) {
+    if (moving) {
+      start_transfer(e,x0,z0,dx,dz);
       e->settle = 8;
-    else if (e->settle) e->settle--;
+    } else if (e->settle) e->settle--;
     if (e->clipname != land || cw_anim_player_position(e->anim) >= 16.0f / TPS)
       char_play(e, idle_clip(e), .12f);
     e->stride_yaw *= .68f;
@@ -1172,8 +1205,9 @@ static void player_stride(ent *e, float x0, float z0) {
   const char *gait = lateral ? side : speed > (e->clipname == run ? 2.10f : 2.45f) ? run :
                      speed > (e->clipname == shuffle ? 1.15f : .95f) ? walk : shuffle;
   bool pivot = false;
-  if (e->anim.id && e != g_pose_e && gait != e->clipname &&
-      (e->clipname == side || e->clipname == walk || e->clipname == run || e->clipname == shuffle)) {
+  if (gait != e->clipname && (moving || e->clipname == idle_clip(e)))
+    start_transfer(e,x0,z0,dx,dz);
+  if (e->anim.id && e != g_pose_e && gait != e->clipname && moving) {
     /* All cycles start on the left foot. Carry phase through a blend. */
     pivot = (e->clipname == side) != lateral;
     float from = cw_anim_length(cw_anim_player_get(e->anim, e->clipname));
@@ -1258,6 +1292,7 @@ static void player_update(int pi, const inputs *in) {
      * retaining the current angle if the stick reverses again mid-step. */
     if (e->face != facing && !g_freeze) e->turn_yaw += (float)facing*3.1416f;
     if (e->turn_yaw) {
+      e->transfer = 0;
       float angle = fabsf(e->turn_yaw);
       float step = clampf(.68f*angle,.18f,.43f);
       e->turn_yaw -= clampf(e->turn_yaw,-step,step);
@@ -2461,8 +2496,8 @@ void char_sync(ent *e) {
     if (r->contact[0].id) for (int k = 0; k < 2; k++) {
       cw_node n = r->contact[k];
       const char *bone = k ? "FootR" : "FootL";
-      t3_vec3 heel = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -.044f, -.086f });
-      t3_vec3 toe = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -.044f, .195f });
+      t3_vec3 heel, toe;
+      if (!rig_sole(&r->sr,bone,&r->ankle[k],&r->ankle_rot[k],&heel,&toe)) continue;
       if (e == W.p) {
         float yaw = ent_yaw(e), c = cw_cos(yaw), s = cw_sin(yaw);
         for (int j = 0; j < 2; j++) {

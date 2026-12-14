@@ -12,6 +12,7 @@
 #define MAXE 40
 #define MAXPROP 24
 #define MAXITEM 16
+#define TRANSFER_TICKS 10
 #define TPS 60
 #define LANE_Z 1.9f /* the street's depth band each side of its middle (2.6 until the camera came down: a shallower band reads on screen) */
 /* The game camera, in one place (the view rules in sim.c, the HUD's projection in ui.c and the camera node agree): at
@@ -84,6 +85,9 @@ typedef struct ent {
   int buff; /* Arthur: ticks left on his theme (quicker to attack) */
   cw_node root, model, anim, wnode;
   const char *clipname;
+  t3_vec3 push_pos[2]; /* world-space ankle transforms on a change of gait */
+  t3_quat push_rot[2];
+  int transfer, support;
   int settle; /* ticks remaining in the blend from a stride to guard */
   float turn_yaw; /* remaining visual turn after a stick reversal */
   float stride_yaw; /* presentation only, turn into lane changes */
@@ -262,6 +266,7 @@ void sb_bind(spring_rig *s, t3_object *scene);
 t3_object *item_model(int kind); /* a pickup or weapon model (0 apple 1 bat 2 pipe 3 knife 4 coin 5 bottle), retained for the caller */
 void sb_reset(spring_rig *s);
 bool rig_bone_xf(const spring_rig *s, const char *bone, t3_vec3 *p, t3_quat *q); /* a bone in the model's space */
+bool rig_sole(const spring_rig *s, const char *bone, t3_vec3 *pos, t3_quat *rot, t3_vec3 *heel, t3_vec3 *toe);
 t3_vec3 rig_bone_point(const spring_rig *s, const char *bone, t3_vec3 local);
 void sb_jolt(spring_rig *s, float x, float y, float z);
 void sb_step(spring_rig *s, t3_vec3 pos, float yaw, float dt);
