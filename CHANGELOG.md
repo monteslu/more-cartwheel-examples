@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.67.0
+
+- **Tux Racer**: layered ridges, snow-covered race gates and route flags line the courses, and the dial shows speed and jumps separately. Terrain keeps its depth when the quality drops from Ultra to Very Low.
+- **Coop Platformer**: the five meadow levels get branching trees, layered hills, grass, roots and soil.
+- **Arena FPS**: recessed crates and banded drums on Farmlands.
+- **Every game**: built against Cartwheel Engine v0.127.5. On WebGPU, characters whose skeletons differ by a few bones, and morphed meshes of any size, now share shader programs, so new characters cause fewer first-draw stalls (in a four-player Street Toughs fight, new pipelines over the first fight fell from 31 to 10). Water on the Very Low preset no longer logs a false material error when a reflection probe is present.
+
 ## 0.66.0
 
 - **Arena FPS**: Farmlands stretches to wooded foothills past the old horizon, with weathered ruins, rock beds along the slopes, worn wheel paths on all eight routes and grit kicked up by the rear tyres. Skyvault's gorge gets fir shelves, exposed rock strata, snowy ledges and anchored cable terminals. The Foundry gets numbered bays, working roof fans and a bridge crane. Courtyard has furnished balconies, rooftop cover and baked village shadows. The Terraces have numbered galleries, wet slate decks and pump bays with working extractors.
