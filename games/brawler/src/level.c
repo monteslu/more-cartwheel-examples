@@ -407,6 +407,9 @@ void level_build(int stage) {
 #ifdef BRAWLER_AUTOPILOT
   { const char *x = getenv("BRAWLER_EXP"); oldfx = x && strstr(x, "oldfx"); } /* the earlier settings: the perf gate's control */
 #endif
+  /* Preserve faces, hand silhouettes and the street during camera pans.
+     The players trace their own swings from the animated skeleton. */
+  cw_node_set(post, "motion_blur", cw_val_bool(oldfx));
   if (!oldfx) {
     /* the fog is back (B-PT19 took it out whole, the Foggy Docks too): volumetric where the preset asks for it (High and
        up: the accents scatter in it), and on Low and Very Low the engine draws it as plain height fog inside the tone

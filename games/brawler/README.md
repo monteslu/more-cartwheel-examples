@@ -57,6 +57,17 @@ heel and off the toe, with the ankle moving around each contact point. The shoul
 pivot advances ahead of a punch, while the trailing heel lifts and the toes stay on the street. Two small contact
 shadows follow each player’s soles.
 
+### Checking strikes under load
+
+Replay a kick and both punches at normal speed and one frame at a time. Look for the shoe and glove
+to stay sharp as the fighter’s weight shifts. The short amber trail follows the animated joint through
+extension and fades during hit-stop. Check that it clears between hands and when a player respawns.
+
+Run `node tests/brawler-perf.mjs --stages 1 --frames 1440 --bound 5` for the longer Foggy Docks
+stress test. The full `node tests/brawler-perf.mjs` checks all four stages on GL and WebGPU with
+the earlier effects settings as the control. On the docks, confirm the height fog pass still runs
+and that the normal gameplay pass list omits velocity and motion blur.
+
 ### Checking breakable props
 
 After rebuilding scenery with `node games/brawler/tools/make-world.mjs`, run `node tests/brawler-props.mjs`

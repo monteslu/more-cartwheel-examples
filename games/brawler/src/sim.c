@@ -89,7 +89,7 @@ const atk_data ATK[] = {
 static bool heavy_atk(int k) { return k == A_SLAM || k == A_SWING || k == A_BSPIN || k == A_RUSH || k == A_FLICK || k == A_HAYMAKER || k == A_BARGE || k == A_FLASH; }
 
 /* ── character rigs: a pool per model, so a spawn never parses a glb twice ── */
-typedef struct rig { int def; bool busy; cw_node root, model, anim, wnode, wmodel, blob, shield; const t3_gltf *gltf; spring_rig sr; int wkind; cw_node gore[3], contact[2];
+typedef struct rig { int def; bool busy; cw_node root, model, anim, wnode, wmodel, blob, shield; const t3_gltf *gltf; spring_rig sr; int wkind; cw_node gore[3], contact[2], arc;
   t3_vec3 ankle[2];
   t3_quat ankle_rot[2];
   /* the held prop rides the right hand: Skeleton3D under the model, a BoneAttachment3D on HandR and under it the grip (a
@@ -243,6 +243,13 @@ static rig *rig_get(int def) {
      pooled rigs take their contacts with them. The crowd shares the
      broader body shadow only. */
   if (def <= D_JET || def == D_DOLLY) {
+    r->arc = cw_node_new("Trail3D", "Swing");
+    cw_node_set(r->arc, "length", cw_val_int(5));
+    cw_node_set(r->arc, "width", cw_val_float(.078f));
+    cw_node_set(r->arc, "color", cw_val_color(1,.81f,.54f,.24f));
+    cw_node_set(r->arc, "color_ramp", cw_val_string("0 1 1 1 .65, .25 1 1 1 1, 1 1 .68 .35 0"));
+    cw_node_set(r->arc, "emitting", cw_val_bool(false));
+    cw_node_add_child(r->root, r->arc);
     for (int k = 0; k < 2; k++) {
       cw_node n = r->contact[k] = cw_node_new("Node3D", k ? "SoleR" : "SoleL");
       cw_node_add_child(r->root, n);
@@ -2477,6 +2484,29 @@ static const float HAND_OFF[3] = { 0, -0.05f, 0.05f };
 /* Render probe for player one, each heel and toe in street space. */
 float g_soles[12];
 
+/* Sample the extension, leaving the return clean. The node inherits
+   facing and squash from the rig, Trail3D retains the path in world space. */
+static void swing_sync(const ent *e, rig *r) {
+  const char *bone = NULL;
+  t3_vec3 offset = {0};
+  if (e->player && e->st == S_ATK && !W.hitstop && e->t >= ATK[e->atk].a0-5 && e->t <= ATK[e->atk].a1) {
+    switch (e->atk) {
+    case A_PUNCH2: bone = "HandL"; break;
+    case A_PUNCH1:
+    case A_SPIN: bone = "HandR"; break;
+    case A_LAUNCH:
+    case A_DASH:
+    case A_KICK:
+      bone = "FootR";
+      offset = (t3_vec3){0,-.03f,.13f};
+      break;
+    default: break;
+    }
+  }
+  if (bone) cw_node3d_set_position(r->arc, rig_bone_point(&r->sr, bone, offset));
+  cw_node_set(r->arc, "emitting", cw_val_bool(bone != NULL));
+}
+
 void char_sync(ent *e) {
   if (!e->root.id) return;
   float x = render_x(e);
@@ -2489,6 +2519,7 @@ void char_sync(ent *e) {
   {
     /* the soft shadow on the ground: stays under the actor, smaller and fainter in the air */
     rig *r = &RIGS[rig_of[ent_index(e)]];
+    if (r->arc.id) swing_sync(e, r);
     float bs = 0.75f * BODY_SCALE[e->def] * (1.0f - 0.25f * cw_clampf(e->y, 0, 2) / 2.0f);
     cw_node3d_set_position(r->blob, (t3_vec3){ x, 0.03f, e->z });
     /* Separate sole shadows follow the foot roll from heel to toe.
