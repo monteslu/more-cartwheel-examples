@@ -350,6 +350,15 @@ function build(sp) {
       r.ru *= 1-.22*tuck;
       r.rv *= 1-.065*tuck;
     }
+    // Tuck the tank under the sleeve and end the neckline facing
+    // inside each lapel. Keep the full rib cage below the armholes.
+    const lining = sp.outerKind === 'longcoat';
+    const panel = .68;
+    if (lining) for (const r of rings) {
+      // Match the narrowing of the coat at the shoulder seam.
+      const t=ss(yC-.04,ySh-.06,r.c[1]);
+      r.ru=lerp(r.ru,Math.min(r.ru,sw-.006),t);
+    }
     m.loft(shirtMat, rings, { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
     if (top === 'tank') { // straps over the shoulders and skin above
       m.loft('skin', ys(shirtTop - 0.02, yN + 0.035).map((y) => ringAt(y, 1, 1, 0, torsoMod(y))), { n: 32, uvFn:torsoUV, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
@@ -360,8 +369,16 @@ function build(sp) {
           const cut = ss(shirtTop,yN,y) * (sp.name === 'vex' ? .58 : .82);
           return {...ringAt(y,1.055,1.065,.014,torsoMod(y)),arc:[FRONT+cut,FRONT+2*PI-cut]};
         });
-        m.loft(shirtMat,hem,{n:34,weights:(k,p,a)=>torsoW(p,a),tile:.4});
+        if (!lining) m.loft(shirtMat,hem,{n:34,weights:(k,p,a)=>torsoW(p,a),tile:.4});
         for (const dir of [1,-1]) {
+          if (lining) {
+            const facing=hem.map(r=>{
+              const cut=Math.min(panel-.002,r.arc[0]-FRONT);
+              const arc=dir===1 ? [FRONT+cut,FRONT+panel] : [FRONT-panel,FRONT-cut];
+              return {...r,ru:Math.min(r.ru,sw-.006),arc};
+            });
+            m.loft(shirtMat,facing,{n:8,arc:facing[0].arc,weights:(k,p,a)=>torsoW(p,a),tile:.4});
+          }
           const seam = hem.filter(r=>r.c[1]>=shirtTop-.007).map(r=>{
             const a=dir===1?r.arc[0]:r.arc[1];
             return {...r,ru:r.ru+.005,rv:r.rv+.005,arc:[a-.062,a+.062]};
@@ -381,7 +398,7 @@ function build(sp) {
         m.ellipsoid(sp.name==='vex'?'glow':'metal',[0,yN+.025,.06],.014,.016,.006,
                     {steps:5,n:10,bone:BI.Neck});
       }
-      for (const ac of [0.82, -0.82, PI - 0.82, -PI + 0.82]) // straps: front and back, left and right
+      if (!lining) for (const ac of [0.82, -0.82, PI - 0.82, -PI + 0.82]) // straps: front and back, left and right
         m.loft(shirtMat, ys(shirtTop - 0.03, ySh + 0.05, 0.012).map((y) => ringAt(y, 1, 1, 0.007, torsoMod(y))), { n: 3, arc: [ac - 0.11, ac + 0.11], weights: (k, P, a) => torsoW(P, a), tile: 0.3 });
     } else if (track) {
       const binding = [yN-.012,yN+.003,yN+.015].map(y=>ringAt(y,.86,.96,.01));
@@ -652,7 +669,8 @@ function build(sp) {
         roll(-.003,-.01),roll(-.044,-.015)],{n:36,arc,weights:(k,p,a)=>torsoW(p,a),tile:.32});
       m.loft('wrap',[roll(-.015,.002),roll(-.011,.002)],{n:36,arc,weights:(k,p,a)=>torsoW(p,a),tile:.32});
     }
-    m.loft('outer', rings, { n: 36, arc: [FRONT + open, FRONT - open + PI * 2], weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
+    const coat=m.group('outer'), coatBase=coat.pos.length/3, coatSegments=36;
+    m.loft('outer', rings, { n: coatSegments, arc: [FRONT + open, FRONT - open + PI * 2], weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
     if (kind === 'track') {
       // Cut the chevrons from the jacket profile. Each stripe follows the
       // rib cage front and back, dipping at the zipper and spine.
@@ -728,8 +746,16 @@ function build(sp) {
       disc('metal',[[.01,.004],[.009,.006],[.002,.006],[.001,.002]]);
     }
     if (kind === 'longcoat') {
+      // Brass buttons follow the lapel vertices through torso bends.
       for (const side of [1,-1]) {
         const a = side>0 ? FRONT+open : FRONT-open;
+        for (const offset of [-.17,-.105,-.04,.025]) {
+          const row=rings.findIndex(r=>r.c[1]>=yC+offset);
+          const i=coatBase+row*(coatSegments+1)+(side>0 ? 1 : coatSegments-1);
+          const centre=coat.pos.slice(3*i,3*i+3);
+          const w=Array.from({length:4},(_,j)=>[coat.joints[4*i+j],coat.weights[4*i+j]]);
+          m.ellipsoid('metal',centre,.011,.011,.009,{n:10,steps:6,weights:()=>w});
+        }
         const piping = rings.map(r=>({...r,ru:r.ru+.005,rv:r.rv+.005}));
         m.loft('band',piping,{n:3,arc:[a-.049,a+.049],weights:(k,p,a)=>torsoW(p,a),tile:.2});
       }
@@ -1400,16 +1426,45 @@ function build(sp) {
         binding('pants',yWr+.076,.062,.016,-.007);
         binding('band',yWr+.052,.011,.018);
       } else {
+        // Turn the leather back over the cuff, then taper into the
+        // glove with the palm's hand/forearm blend at the wrist.
+        const gauntlet = [[.076,.064,.061],[.045,.062,.059],[.024,.059,.056],
+          [.021,.055,.052],[.021,.044,.046],[.011,.041,.044],[-.006,.033,.041],
+          [-.016,.022,.039],[-.018,.016,.032]];
+        m.loft('glove',gauntlet.map(([dy,ru,rv])=>({
+          c:[ax,yWr+dy,.003],U:X,V:Z,ru,rv,e:2.35
+        })),{n:22,weights:(k,p)=>armW(p),tile:.2});
         binding('glove', yEl-.104,.145,.021);
         binding('metal', yEl-.096,.032,.023);
         binding('metal', yWr+.078,.012,.026);
       }
     }
     if (sp.name === 'mara') {
-      // The shoulder board rides the coat with a little arm rotation.
-      const weights = () => [[BI.Chest,.7],[BI['UpperArm'+(sx>0?'L':'R')],.3]];
-      for (const [dy,w,mat] of [[.039,.09,'belt'],[.059,.093,'metal'],[.074,.074,'outer']])
-        m.ellipsoid(mat,[ax+sx*.012,ySh+dy,0],w,.015,.077,{weights,steps:5,n:14,e:3});
+      // A continuous curved epaulette. The inner end seats against the
+      // collar and the outside rolls down over the sleeve. Skin the skirt
+      // like the sleeve, keeping the crown closer to the clavicle.
+      const cap = (r,h) => {
+        const c=[ax-sx*.019,ySh+h,.001];
+        const ru=.116*r,rv=.093*r;
+        return {c,ru,rv,surface:a=>{
+          const x=r*Math.cos(a)*sx;
+          return [c[0]+sx*.116*x,c[1]-.031*x-.022*x*x-.022*r*r*Math.sin(a)**2,
+                  c[2]+rv*Math.sin(a)*(1+.22*x)];
+        }};
+      };
+      const weights=(k,p)=>{
+        const t=.32+.68*ss(sw-.102,sw+.057,Math.abs(p[0]));
+        return armW(p).map(([b,w])=>[b,b===BI.Chest ? 1-t+t*w : t*w]);
+      };
+      const shell=(mat,rows)=>m.loft(mat,rows.map(([r,h])=>cap(r,h)),{n:28,weights,tile:.21,flip:false});
+      shell('outer',[[.001,.070],[.32,.069],[.62,.065],[.82,.060],[.92,.054]]);
+      shell('metal',[[.88,.056],[.90,.059],[.94,.058],[.985,.053],[1,.049],[1,.043]]);
+      shell('belt',[[1,.043],[1,.035],[.975,.029],[.89,.024],[.51,.012],[.001,.009]]);
+      shell('metal',[[.67,.064],[.68,.066],[.72,.065],[.73,.062]]);
+      for(const a of [0,FRONT,PI,BACK]) {
+        const p=cap(.805,.061).surface(a);
+        m.ellipsoid('metal',p,.007,.006,.007,{weights:()=>weights(0,p),steps:5,n:10});
+      }
     } else if (sp.pads) m.ellipsoid(sp.padMat ?? 'pad', [ax + sx * 0.035, ySh + 0.04, 0], 0.085 * (0.8 + 0.2 * W), 0.05, 0.095 * (0.8 + 0.2 * W), { weights: () => [[BI.Chest, 0.4], [BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 0.6]], steps: 6, n: 16, e: 2.4 });
     if (sp.spikes) for (let i = 0; i < 3; i++) { const base = [ax + sx * (0.05 + 0.02 * i), ySh + 0.08 - 0.012 * i, -0.04 + 0.04 * i]; m.cone('buckle', base, add(base, [sx * 0.03, 0.05, 0]), 0.012, { weights: () => [[BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 1]], n: 6 }); }
     if (sp.bracers) m.loft('harness', ys(yWr + 0.02, yEl - 0.04, 0.02).reverse().map((y) => ringA(y, 1.0, 0.005)), { n: 18, weights: (k, P) => armW(P), tile: 0.3 });
