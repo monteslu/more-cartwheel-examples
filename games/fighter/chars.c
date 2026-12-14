@@ -2599,8 +2599,13 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
       cap->position = pos;
       t3_vec3 arm = t3_vec3_apply_quat((t3_vec3){0,-1,0}, m->bones[j]->quaternion);
       float lift = sm(-.92f, .06f, arm.y);
-      cap->position.x *= 1 - .10f * lift;
+      /* When the elbow opens sideways the lateral head lengthens
+       * along the arm. Keep the correction off forward reaches. */
+      float spread = sm(.42f, .96f, fabsf(arm.x)) * lift;
+      cap->position.x *= 1 - .10f * lift + .34f * spread;
       cap->position.z += .027f * arm.z;
+      cap->position.y += .027f * spread;
+      cap->scale = (t3_vec3){1 - .22f * spread, 1 + .15f * spread, 1 - .34f * spread};
       cap->quaternion = t3_quat_slerp((t3_quat){0,0,0,1}, m->bones[j]->quaternion, .44f);
     }
   }

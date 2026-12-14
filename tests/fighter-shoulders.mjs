@@ -19,7 +19,7 @@ for (const mesh of json.meshes) for (const p of mesh.primitives) {
     if(!vertices.has(key)) {
       vertices.set(key,adjacent.length);
       adjacent.push([]);
-      labels.push({bone:influences[0][0],x:pos[0],y:pos[1],z:pos[2]});
+      labels.push({influences,bone:influences[0][0],x:pos[0],y:pos[1],z:pos[2]});
     }
     ids.push(vertices.get(key));
   }
@@ -66,6 +66,7 @@ for (const side of [-1,1]) {
 
 // Each corrective joint follows a fraction of the upper arm's local
 // rotation, so both joints need the same parent and pivot.
+const bind = acc(json.skins[0].inverseBindMatrices);
 const chest = json.nodes.find(n=>n.name==='Chest');
 for (const side of ['L','R']) {
   const joint = name => {
@@ -76,6 +77,19 @@ for (const side of ['L','R']) {
   const cap = joint('UpperArmCap');
   assert.deepEqual(cap.translation,joint('UpperArm').translation);
   assert.ok(bones.has(cap.name),cap.name+' must influence the shoulder');
+  // A concentrated cap pulled the skin into a ridge during a double
+  // flex. Require shared influence down the arm and a free cuff.
+  const pivot = -bind[16*skin.indexOf(cap.name)+13];
+  let peak=0, reach=0;
+  for (const i of body) {
+    const {influences,y}=labels[i];
+    const weight=influences.find(([name])=>name===cap.name)?.[1] ?? 0;
+    peak=Math.max(peak,weight/1e5);
+    if (weight>5000) reach=Math.max(reach,pivot-y);
+  }
+  assert.ok(peak>.4 && peak<.75, cap.name+' peak weight '+peak);
+  assert.ok(reach>.08 && reach<.12, cap.name+' reach '+reach+' m');
+  console.log(cap.name,'peak',peak,'reach',Math.round(1000*reach),'mm');
 }
 
 // A high kick rotates the leg panels past the waistband. Check that

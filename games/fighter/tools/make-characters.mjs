@@ -1408,7 +1408,9 @@ function build(sp) {
     const yTop = ySh + ARM_TOP, yWristEnd = yWr - 0.005;
     const sleeveEnd = sleeve === 'cut' ? ySh - .119 : sleeve === 'three' ? yEl - 0.09 : outerSleeve || sleeve === 'long' ? yWr + 0.03 : sleeve === 'short' ? ySh - 0.15 : yTop;
     const sFolds = [[yEl + 0.04, 0.05, 0.012, BACK, 0.9], [yEl - 0.0, 0.045, 0.012, FRONT, 0.6], [yEl - 0.035, 0.04, 0.012, BACK, 0.9], [yEl + 0.08, 0.03, 0.014, null], [yWr + 0.06, 0.035, 0.012, null]];
-    const skinY = ys(yWristEnd, joinedArms ? ySh-.082 : Math.min(yTop, sleeveEnd + 0.02), sp.lod ? .02 : .012).reverse();
+    // Leave a full deltoid between the clavicle and the rigid cuff.
+    const deltoidEnd = ySh-.12;
+    const skinY = ys(yWristEnd, joinedArms ? deltoidEnd : Math.min(yTop, sleeveEnd + 0.02), sp.lod ? .02 : .012).reverse();
     if (joinedArms) {
       const g = m.group('skin'), n = perimeter, steps = 10;
       // Match each pair of border edges to one edge on the arm. Keep
@@ -1436,13 +1438,15 @@ function build(sp) {
           const cap = ss(-.36,.93,c);
           const u = 1-t;
           const arc = (d,a,b) => from[d]*u*u*u+3*t*u*(a*u+b*t)+to[d]*t*t*t;
-          p[0] = lerp(p[0],arc(0,ax+sx*.070,ax+sx*.162),cap);
-          p[1] = lerp(p[1],arc(1,ySh+.082,ySh+.010),cap);
+          p[0] = lerp(p[0],arc(0,ax+sx*.070,ax+sx*.166),cap);
+          p[1] = lerp(p[1],arc(1,ySh+.082,ySh+.004),cap);
           // Pull in the posterior head and let the clavicle carry the
           // cap until the muscle wraps down toward the arm band.
-          p[2] *= 1 - (.055+.085*Math.max(-z,0))*4*t*u;
-          const f=lerp(t*t*(2-t),t*t,cap);
-          const capWeight = 3.65*f*(1-f)*ss(-.49,.38,c);
+          p[2] *= 1 - (.016+.085*Math.max(-z,0))*4*t*u;
+          // Cancel the slope of the weight curve at the arm seam.
+          // At t=1 the derivative of the first term is 1+cap.
+          const f=lerp(t*t*(2-t),t*t,cap) + (1+cap)*t*t*t*t*(1-t);
+          const capWeight = 2.30*f*(1-f)*ss(-.68,.08,c);
           const w=[...torsoW(from,a).map(([b,v])=>[b,v*(1-f)]),...armW(to).map(([b,v])=>[b,v*f])];
           for (const weight of w) weight[1] *= 1-capWeight;
           w.push([BONE_NAMES.length+(sx>0 ? 0 : 1),capWeight]);
@@ -1517,9 +1521,9 @@ function build(sp) {
         for (let j=0;j<3;j++) binding('wrap',yWr+.097-.025*j,.009,.016);
       } else if (sp.name === 'grit') {
         const cuff = [[0,-.008],[0,.003],[.004,.006],[.05,.006],[.054,.003],[.054,-.008]];
-        m.loft('harness',cuff.map(([d,r])=>ringA(ySh-.089-d,1,r)),
+        m.loft('harness',cuff.map(([d,r])=>ringA(deltoidEnd-.007-d,1,r)),
           {n:32,weights:(k,p)=>armW(p),tile:.22});
-        m.loft('metal',[[0,.004],[.003,.009],[.015,.009],[.018,.004]].map(([d,r])=>ringA(ySh-.107-d,1,r)),
+        m.loft('metal',[[0,.004],[.003,.009],[.015,.009],[.018,.004]].map(([d,r])=>ringA(deltoidEnd-.025-d,1,r)),
           {n:32,weights:(k,p)=>armW(p),tile:.22});
         binding('harness', yEl-.039,.188,.009,.003);
         for (let j=0;j<3;j++) binding('metal', yEl-.048-.074*j,.016,.014);
