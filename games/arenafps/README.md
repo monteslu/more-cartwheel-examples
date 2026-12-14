@@ -151,8 +151,15 @@ Skyvault’s two cable cars run in opposite directions outside the playable area
 Each cabin uses one mesh pivoted at the cables. The cars cross in 20 seconds
 and stop for two seconds at either end. The match clock drives both cars.
 
-Use `ONLY='^v-'` with `tools/sky-shots.sh` to review all five locations. After
-building the autopilot cart, run the motion and reload test from the repository root.
+Use `ONLY='^v-'` with `tools/sky-shots.sh` to review the outdoor views.
+To check the tower braces against the sky and the exposed rock beneath the
+tree line, run this from the repository root after building native `arenafps_auto`.
+
+```sh
+ONLY='^v-(terminal|gorge)$' FRAMES=12 node deps/cartwheel-engine/tools/with-gpu-suite.mjs skyvault bash games/arenafps/tools/sky-shots.sh out/skyvault
+```
+
+After building the autopilot cart, run the motion and reload test from the repository root.
 
 ```sh
 node deps/cartwheel-engine/tools/with-gpu-suite.mjs cabins node tests/arenafps-cabins.mjs

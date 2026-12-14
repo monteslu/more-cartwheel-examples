@@ -8,6 +8,8 @@ OUT="$1"; shift
 mkdir -p "$OUT"
 # name arena x,y,z,yaw,pitch
 VIEWS=(
+  "v-terminal 4 27,5.6,11,-2.29,0.29"
+  "v-gorge 4 32,6.6,8,-2.85,0.12"
   "v-gondola 4 19,1.6,10,2.35619,0.445"
   "v-shelves 4 19,1.6,10,2.35619,0.12"
   "v-causeway 4 34,6.6,9,1.32,-0.075"

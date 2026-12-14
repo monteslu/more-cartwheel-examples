@@ -3527,7 +3527,10 @@ static void sk_ground(float (*hf)(float, float), bool town) {
   float rad[NR + 1];
   for (int j = 0; j <= NR; j++) {
     float t = (float)j / NR;
-    if (SK.id == ARENA_SKYVAULT) rad[j] = 1 + 174*t*(1.51f-.51f*t);
+    /* Only two rings span the sunken floor. Spend the recovered rows
+       on the exposed rock between the deck and the first tree line. */
+    if (SK.id == ARENA_SKYVAULT)
+      rad[j] = j==0 ? 1 : j==1 ? 34 : 42 + 133*(j-2)/(float)(NR-2);
     else rad[j] = 33 + 142*t*(town ? 1.46f-.46f*t : .55f+.45f*t);
   }
   int base = SK.b.nv;
@@ -4104,6 +4107,12 @@ static float sk_gorge(float x, float z) {
   float bank = CW_CLAMP((108-r)/24,0,1)*CW_CLAMP((h+30)/13,0,1);
   float bed = .39f*h + .059f*x - .082f*z + .65f*sinf(.11f*x+.047f*z);
   h -= bank*2.25f*sinf(bed);
+  /* Stagger joints through successive beds. The recessed faces break
+     the vertical sweep of the near cliffs below the tree line. */
+  float spur = bank * CW_CLAMP((11-h)/12,0,1);
+  float crack = fabsf(sinf(29*a+.14f*h+.7f*sinf(9*a)))*.67f
+              + fabsf(sinf(57*a-.091f*h+1.8f))*.33f;
+  h += spur*(5.3f*(crack-.62f)+1.6f*sinf(13*a+.44f*h));
   /* Keep the gorge below the decks and the supports at both ends. */
   return fminf(h + .65f*sk_ledge(x,z,h), fmaxf(-38,-18+1.4f*(r-44)));
 }
@@ -4123,10 +4132,10 @@ static void sk_ridge_light(t3_vec3 sun) {
       float r = sqrtf(x*x+z*z);
       if (r>=175) break;
       if (r<40) continue;
-      /* Invert the quadratic ring spacing in sk_ground. */
-      float t = valley ? (1.46f-sqrtf(1.46f*1.46f-1.84f*(r-33)/142))/.92f
-                       : (1.51f-sqrtf(1.51f*1.51f-2.04f*(r-1)/174))/1.02f;
-      int row = CW_CLAMP((int)(t*(rows-1)+.5f),0,rows-1);
+      /* Invert the outer ring spacing in sk_ground. */
+      float ring = valley ? (rows-1)*(1.46f-sqrtf(1.46f*1.46f-1.84f*(r-33)/142))/.92f
+                          : 2 + (rows-3)*(r-42)/133;
+      int row = CW_CLAMP((int)(ring+.5f),0,rows-1);
       int col = (int)((1+atan2f(x,z)/6.2831853f)*(cols-1)+.5f)%(cols-1);
       float above = SK.b.pos[3*(row*cols+col)+1]-p[1]-sun.y*d;
       shade = fmaxf(shade,CW_CLAMP((above-1)/(2+.12f*d),0,1));
@@ -4139,6 +4148,57 @@ static void sk_ridge_light(t3_vec3 sun) {
   }
 }
 
+/* Fractured ledges exposed along the near escarpment. Grow a short
+ * wedge through the face, from the centroid of an actual steep triangle.
+ * Sample the shelf's own crag texture and haze on each fragment. */
+static void sk_faults(void) {
+  mesh_build *b=&SK.b;
+  uint32_t seed=4082;
+  int cols=SK.cols;
+  for (int j=3;j<18;j++) for(int i=0;i<cols-1;i++) {
+    int v=j*cols+i;
+    const float *a=b->pos+3*v, *c=a+3*cols, *d=c+3;
+    t3_vec3 p=v3(a[0],a[1],a[2]);
+    t3_vec3 l=v3sub(v3(c[0],c[1],c[2]),p), r=v3sub(v3(d[0],d[1],d[2]),p);
+    t3_vec3 n=v3norm(v3cross(l,r));
+    p=v3add(p,v3scale(v3add(l,r),1.f/3));
+    if (n.y>.48f || p.y<-22 || p.y>14 || p.x*n.x+p.z*n.z>-32 || sk_rnd(&seed)>.53f) continue;
+    t3_vec3 out=v3norm(v3(n.x,0,n.z)), right=v3(out.z,0,-out.x);
+    float span=.62f+sk_rnd(&seed)*1.17f, deep=.42f+sk_rnd(&seed)*1.24f;
+    float tall=2.5f+sk_rnd(&seed)*4.8f, tilt=.22f+.86f*(sk_rnd(&seed)-.5f);
+    /* Rear corners are buried. Vary the fracture angle along the lip. */
+    t3_vec3 pt[6];
+    for(int k=0;k<2;k++) {
+      float x=k ? span : -span;
+      pt[k]=v3add(v3add(p,v3scale(right,x)),v3scale(out,-.8f));
+      pt[k].y+=x*tilt;
+      pt[k+2]=v3add(pt[k],v3scale(out,.8f+deep*(.65f+.66f*sk_rnd(&seed))));
+      pt[k+2]=v3add(pt[k+2],v3scale(right,-x*.23f));
+      pt[k+2].y-=deep*(k ? .22f : .53f);
+      pt[k+4]=v3add(pt[k],v3scale(right,.52f*span-.31f*x));
+      pt[k+4].y-=tall;
+    }
+    static const int faces[][4]={{0,1,3,2},{2,3,5,4},{0,2,4,4},{1,5,3,3}};
+    for(int f=0;f<4;f++){
+      const int *q=faces[f];
+      t3_vec3 normal=v3norm(v3cross(v3sub(pt[q[2]],pt[q[0]]),v3sub(pt[q[1]],pt[q[0]])));
+      int start=b->nv;
+      for(int k=0;k<(f<2 ? 4 : 3);k++) {
+        int h=q[k];
+        float offset=f<2 ? (h%2 ? 1 : -1)*span*.51f : k==0 ? -.25f : .25f;
+        float u=CW_CLAMP(i+.83f+offset,.5f,cols-.5f)/cols;
+        float w=(j+1.16f+(h>=4 ? -.37f : h>=2 ? 0 : .41f))/SK.rows;
+        int t=mb_vert(b,pt[h],normal,u,w);
+        float shade=(h>=4 ? .27f : f==0 ? 1.68f : .83f);
+        const float *color=b->col+3*v;
+        mb_color(b,t,color[0]*shade,color[1]*shade,color[2]*shade);
+      }
+      mb_tri(b,start,start+2,start+1);
+      if (f<2) mb_tri(b,start,start+3,start+2);
+    }
+  }
+}
+
 /* Distant firs are narrow, stepped silhouettes facing the playable
  * basin. Sample the exact triangle under each root. Reuse its polar UV
  * across the crown so it inherits the shelf's haze and local light. */
@@ -4146,7 +4206,7 @@ static void sk_firs(void) {
   uint32_t rs = 6317;
   int cols = SK.cols;
   for (int clump = 0; clump < 135; clump++) {
-    float az = sk_rnd(&rs)*(cols-1), row = 11+8*sk_rnd(&rs);
+    float az = sk_rnd(&rs)*(cols-1), row = 9+12*sk_rnd(&rs);
     for (int tree = 0; tree < 32; tree++) {
       float u = az + 9*(sk_rnd(&rs)+sk_rnd(&rs)-1);
       if (u < 0) u += cols-1;
@@ -4381,7 +4441,7 @@ static void skyline(int id) {
   mt->emissive_intensity = 1;
   for (int i = 0; i < 3; i++) t3_release(ts[i]);
   t3_release(lut);
-  if (id == ARENA_SKYVAULT) sk_firs();
+  if (id == ARENA_SKYVAULT) { sk_faults(); sk_firs(); }
   cw_info("arena %s: skyline %d vertices, %d triangles", ARENA_INFO[id].name, SK.b.nv, SK.b.ni / 3);
   t3_geometry *geo = mb_finish(&SK.b);
   if (id == 1 || id == 2) {
