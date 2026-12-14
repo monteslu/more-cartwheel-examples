@@ -148,27 +148,57 @@ static bool farm_footprint(float x, float z, float clear) {
 static void field_mill(wall_frame f, float y) {
   const float chalk[] = {1.68f,1.55f,1.31f}, slate[] = {.21f,.24f,.28f};
   const float oak[] = {.34f,.24f,.15f};
-  sk_cyl(&MB[K_WALL],f.cx,y-7,f.cz,5.2f,2.85f,22,20,chalk);
-  sk_cyl(&MB[K_CRATE],f.cx,y+14.8f,f.cz,3.44f,3.38f,.5f,20,oak);
+  mesh_build *stone=&MB[K_WALL];
+  int start=stone->nv;
+  sk_cyl(stone,f.cx,y-7,f.cz,5.2f,2.85f,22,20,chalk);
+  /* Six repeats around the tower, with rain staining below the
+   * eaves and a darker skirt where the masonry meets the bank. */
+  for (int i=start;i<stone->nv;i++) {
+    float u=stone->uv[2*i]*.3f;
+    float stain=.89f+.07f*cw_sin(3.141593f*u)+.04f*cw_sin(15.707963f*u);
+    float tone=stain*(stone->pos[3*i+1]<y ? .46f : .95f);
+    stone->uv[2*i]=u;
+    mb_color(stone,i,chalk[0]*tone,chalk[1]*tone,chalk[2]*tone);
+  }
+  /* Return the projecting cornice to the masonry. From below the
+   * slopes of the roof are back-facing and the soffit is visible. */
+  sk_cyl(&MB[K_CRATE],f.cx,y+14.54f,f.cz,2.78f,3.44f,.26f,20,oak);
+  sk_cyl(&MB[K_CRATE],f.cx,y+14.8f,f.cz,3.44f,3.42f,.5f,20,oak);
   sk_cyl(&MB[K_WALL],f.cx,y+15.3f,f.cz,3.42f,1.8f,2.15f,20,slate);
-  sk_cyl(&MB[K_WALL],f.cx,y+17.45f,f.cz,1.83f,.03f,1.14f,20,slate);
+  sk_cyl(&MB[K_WALL],f.cx,y+17.45f,f.cz,1.8f,.03f,1.14f,20,slate);
+  sk_cyl(&MB[K_CRATE],f.cx,y+5.39f,f.cz,5.98f,6.12f,.28f,32,oak);
   /* Shadowed openings under the cap and a timber gallery. */
   for (int i=0; i<16; i++) {
     float a = f.yaw+i*.39269908f, sn, cs;
     cw_sincos(a,&sn,&cs);
     t3_vec3 c = v3(f.cx-4.94f*sn,y+5.6f,f.cz-4.94f*cs);
-    mb_box(&MB[K_CRATE],c,sk_q(a,0),v3(2.04f,.16f,2.4f),4,oak);
+    mb_box(&MB[K_CRATE],c,sk_q(a,0),v3(2.46f,.16f,2.4f),4,oak);
+    /* Knee braces carry the gallery from the masonry to its outer rim. */
+    t3_vec3 foot = v3(f.cx-4.88f*sn,y+4.31f,f.cz-4.88f*cs);
+    mb_box(&MB[K_CRATE],foot,sk_q(a,-.72f),v3(.23f,3.42f,.24f),4,oak);
     c.x -= 1.07f*sn; c.z -= 1.07f*cs; c.y += .6f;
     mb_box(&MB[K_CRATE],c,sk_q(a,0),v3(.15f,1.2f,.15f),4,oak);
     c.y += .6f;
     mb_box(&MB[K_CRATE],c,sk_q(a,0),v3(2.45f,.15f,.16f),4,oak);
+    wall_frame face={a,-sn,-cs,cs,-sn,f.cx,f.cz};
     if (i%4==2) for (int j=0; j<2; j++) {
-      float r = 3.69f-.44f*j;
-      c = v3(f.cx-r*sn,y+8.35f+4.05f*j,f.cz-r*cs);
-      mb_box(&MB[K_CRATE],c,sk_q(a,0),v3(.88f,1.58f,.42f),4,slate);
+      float r=3.64f-.43f*j, centre=y+8.35f+4.05f*j;
+      farm_piece(face,0,centre,r,1.08f,1.64f,.26f,K_CRATE,slate);
+      farm_piece(face,0,centre-.86f,r+.1f,1.43f,.18f,.47f,K_WALL,chalk);
+      farm_piece(face,0,centre+.84f,r-.02f,1.38f,.21f,.4f,K_CRATE,oak);
+      farm_piece(face,0,centre+.13f,r+.16f,1.12f,.1f,.1f,K_CRATE,chalk);
+      farm_piece(face,0,centre,r+.17f,.1f,1.6f,.1f,K_CRATE,chalk);
+    }
+    if (i%8==0) {
+      farm_piece(face,0,y+7.09f,3.79f,1.68f,2.86f,.31f,K_CRATE,oak);
+      farm_piece(face,0,y+8.54f,3.66f,2.18f,.26f,.61f,K_WALL,chalk);
+      for (int j=0;j<2;j++)
+        farm_piece(face,0,y+6.11f+j*1.85f,3.99f,1.72f,.15f,.14f,K_CRATE,slate);
     }
   }
-  farm_piece(f,0,y+15,5,1.2f,1.2f,5.6f,K_CRATE,oak);
+  /* Cast-iron bearing cheeks frame the axle above the gallery. */
+  farm_piece(f,0,y+15,3.1f,2.09f,2.24f,1.41f,K_CRATE,slate);
+  farm_piece(f,0,y+15,5,.94f,.94f,4.85f,K_CRATE,oak);
   A.mill_yaw = sk_q(f.yaw,0);
   A.mill_hub = v3(f.cx+7.32f*f.nx,y+15,f.cz+7.32f*f.nz);
 }
@@ -187,20 +217,41 @@ void arena_mill_motion(int ticks) {
 }
 
 static void field_sails(t3_material *material) {
-  const float oak[] = {.34f,.24f,.15f}, linen[] = {2.5f,2.23f,1.76f};
+  const float oak[] = {.34f,.24f,.15f}, iron[] = {.19f,.18f,.17f};
   mesh_build blades = {0};
-  /* Offset canvas on the trailing side of each spar, with exposed
-   * crossbars at the root. Clear the gallery at the bottom of the arc. */
+  mb_box(&blades,v3(0,0,0),QI,v3(1.54f,1.54f,1.21f),4,iron);
+  mb_box(&blades,v3(0,0,-.71f),QI,v3(.86f,.86f,.34f),4,oak);
   for (int i=0; i<4; i++) {
-    float a = .63f + i*1.57079633f, sn, cs;
-    cw_sincos(a,&sn,&cs);
+    float a = .63f + i*1.57079633f;
     t3_quat q = t3_quat_from_axis_angle(v3(0,0,1),a);
-    for (int k=0; k<10; k++) {
-      float u = k==0 ? 0 : k==1 ? 1.23f : 1.03f;
-      float v = k==0 ? 6.65f : k==1 ? 9.5f : 3.85f+(k-2)*1.28f;
-      t3_vec3 c = v3(u*cs-v*sn,u*sn+v*cs,k==1 ? .24f : 0);
-      t3_vec3 size = k==0 ? v3(.41f,13.3f,.44f) : k==1 ? v3(2.38f,7.35f,.09f) : v3(2.67f,.11f,.14f);
-      mb_box(&blades,c,q,size,5,k==1 ? linen : oak);
+    mb_box(&blades,t3_vec3_apply_quat(v3(0,6.97f,0),q),q,v3(.38f,12.72f,.4f),5,oak);
+    /* A tapering ladder with three uncovered bays at the root. */
+    for (int k=0; k<=10; k++) {
+      float width=2.04f+.055f*k;
+      t3_vec3 c=v3(.5f*width-.18f,3.1f+k,0);
+      mb_box(&blades,t3_vec3_apply_quat(c,q),q,v3(width+.36f,.105f,.13f),5,oak);
+    }
+    t3_quat rail=t3_quat_multiply(q,t3_quat_from_axis_angle(v3(0,0,1),-.055f));
+    mb_box(&blades,t3_vec3_apply_quat(v3(2.14f,8.1f,0),q),rail,v3(.105f,10.16f,.14f),5,oak);
+    /* Bow the cloth between the battens and narrow the trailing edge
+     * at each billow. The field sees the local -Z face of the wheel. */
+    enum { COLS=5, ROWS=15 };
+    t3_vec3 grid[ROWS][COLS];
+    for (int j=0;j<ROWS;j++) {
+      float v=6.1f+.5f*j, width=1.86f+.055f*(v-3.1f);
+      for (int k=0;k<COLS;k++) {
+        float u=k*.25f, belly=4*u*(1-u);
+        float bow=(j&1) ? .105f : 0;
+        grid[j][k]=t3_vec3_apply_quat(v3(.08f+u*(width-.08f-bow),v,-.07f-bow-.29f*belly),q);
+      }
+    }
+    for (int j=0;j<ROWS;j++) for (int k=0;k<COLS;k++) {
+      t3_vec3 du=v3sub(grid[j][k==COLS-1?k:k+1],grid[j][k?k-1:0]);
+      t3_vec3 dv=v3sub(grid[j==ROWS-1?j:j+1][k],grid[j?j-1:0][k]);
+      float tint=(j==0 || j==ROWS-1 || k==COLS-1) ? .68f : (j&1) ? 1 : .87f;
+      int id=mb_vert(&blades,grid[j][k],v3norm(v3cross(dv,du)),.32f+.017f*k,.044f+.008f*j);
+      mb_color(&blades,id,3.05f*tint,2.84f*tint,2.41f*tint);
+      if (j && k) mb_quad(&blades,id-COLS-1,id-1,id,id-COLS);
     }
   }
   A.sails = ab_draw_mesh(&blades,material);

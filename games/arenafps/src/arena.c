@@ -2690,10 +2690,12 @@ static t3_quat sk_q(float yaw, float tilt) {
 }
 /* an upright prism of n sides (a stack, a tank, a tower), base at y0 */
 static void sk_cyl(mesh_build *b, float x, float y0, float z, float r0, float r1, float h, int n, const float rgb[3]) {
+  float rise = (r0-r1)*cw_cos(3.14159265f/n);
   for (int i = 0; i < n; i++) {
     float a0 = 6.2831853f * (float)i / (float)n, a1 = 6.2831853f * (float)(i + 1) / (float)n, s0, c0, s1, c1, sm, cm;
     cw_sincos(a0, &s0, &c0), cw_sincos(a1, &s1, &c1), cw_sincos((a0 + a1) * 0.5f, &sm, &cm);
-    t3_vec3 nn = { sm, 0, cm };
+    /* The normal of a taper rises by the loss of radius per metre. */
+    t3_vec3 nn = v3norm(v3(sm*h, rise, cm*h));
     int v0 = mb_vert(b, (t3_vec3){ x + s0 * r0, y0, z + c0 * r0 }, nn, (float)i, 0), v1 = mb_vert(b, (t3_vec3){ x + s1 * r0, y0, z + c1 * r0 }, nn, (float)i + 1, 0);
     int v2 = mb_vert(b, (t3_vec3){ x + s1 * r1, y0 + h, z + c1 * r1 }, nn, (float)i + 1, h / 4), v3i = mb_vert(b, (t3_vec3){ x + s0 * r1, y0 + h, z + c0 * r1 }, nn, (float)i, h / 4);
     mb_color(b, v0, rgb[0], rgb[1], rgb[2]), mb_color(b, v1, rgb[0], rgb[1], rgb[2]), mb_color(b, v2, rgb[0], rgb[1], rgb[2]), mb_color(b, v3i, rgb[0], rgb[1], rgb[2]);
@@ -2713,7 +2715,7 @@ static void field_crown(float x, float y, float z, float r, float h, bool fir, c
     for (int i=0; i<SIDES; i++) {
       float sn, cs;
       cw_sincos(yaw+(i+.31f*j)*6.2831853f/SIDES,&sn,&cs);
-      float width = r*(.68f+.57f*sk_rnd(seed))*(j ? (fir ? .47f : .83f) : 1);
+      float width = r*(.82f+.41f*sk_rnd(seed))*(j ? (fir ? .47f : .83f) : 1);
       float lift = (j ? (fir ? .54f : .76f) : .13f)+.36f*(sk_rnd(seed)-.5f);
       t3_vec3 n = v3norm(v3(sn,j ? .87f : -.26f,cs));
       edge[j][i] = v3(x+sn*width+lean*lift,y+h*lift,z+cs*width);
@@ -2736,8 +2738,8 @@ static void field_crown(float x, float y, float z, float r, float h, bool fir, c
     int j = fir ? 0 : i%2;
     t3_vec3 a = edge[j][i], c = edge[j][k];
     t3_vec3 n = v3norm(v3(a.x+c.x-2*x,.73f*r,a.z+c.z-2*z));
-    float reach = r*(.18f+.32f*sk_rnd(seed));
-    float lift = h*(fir ? -.05f : .25f*sk_rnd(seed));
+    float reach = r*(.12f+.18f*sk_rnd(seed));
+    float lift = h*(fir ? -.08f : .13f*sk_rnd(seed));
     int tip = mb_vert(b,v3(.5f*(a.x+c.x)+n.x*reach,.5f*(a.y+c.y)+lift,.5f*(a.z+c.z)+n.z*reach),n,.28f,.43f);
     mb_color(b,tip,tint[0]*1.23f,tint[1]*1.17f,tint[2]);
     mb_tri(b,ring[j][i],ring[j][k],tip);
@@ -2745,6 +2747,29 @@ static void field_crown(float x, float y, float z, float r, float h, bool fir, c
   }
 }
 #include "farmlands.inc"
+
+/* Broadleaf trees split low on the ridge. Each fork runs into the
+ * actual offset crown, even where the lower canopy has a gap. */
+static void field_fork(t3_vec3 trunk, t3_vec3 crown, const float bark[3]) {
+  mesh_build *b=&MB[K_CRATE];
+  int start=b->nv;
+  t3_vec3 axis=v3norm(v3sub(crown,trunk));
+  t3_vec3 u=v3norm(v3cross(v3(0,1,0),axis)), v=v3cross(axis,u);
+  for (int i=0; i<5; i++) {
+    float sn,cs;
+    cw_sincos(i*1.25663706f,&sn,&cs);
+    t3_vec3 n=v3add(v3scale(u,cs),v3scale(v,sn));
+    for (int j=0;j<2;j++) {
+      t3_vec3 point=v3add(j ? crown : trunk,v3scale(n,j ? .085f : .19f));
+      int k=mb_vert(b,point,n,.2f*i,.7f*j);
+      mb_color(b,k,bark[0],bark[1],bark[2]);
+    }
+  }
+  for (int i=0; i<5; i++) {
+    int a=start+2*i, c=start+2*((i+1)%5);
+    mb_quad(b,a,c,c+1,a+1);
+  }
+}
 
 static void field_edge(void) {
   field_outcrops();
@@ -2776,13 +2801,15 @@ static void field_edge(void) {
       if (group>.54f || sk_rand()<.29f) {
         /* Multi-stemmed oaks and taller, narrower poplars. */
         float w = h*(.16f+.19f*sk_rand());
+        float azimuth=along*.61f;
         for (int j=0; j<4; j++) {
           float sn, cs;
-          cw_sincos((float)j*2.1f,&sn,&cs);
+          cw_sincos(azimuth+(float)j*2.1f,&sn,&cs);
           float dx = j ? sn*w*.67f : 0, dz = j ? cs*w*.67f : 0;
           float r = (.44f+.36f*sk_rand())*w, t = y+h*(j ? .32f : .47f);
           float tint[3] = { .29f+sk_rand()*.34f,.43f+sk_rand()*.14f,.25f };
           float floor = t+h*(.13f*sk_rnd(&foliage)-.025f);
+          if (j) field_fork(v3(x,y+h*(.16f+.023f*j),z),v3(x+dx,floor+.11f*h,z+dz),bark);
           field_crown(x+dx,floor,z+dz,r,h*(.32f+.14f*sk_rnd(&foliage)),false,tint,&foliage);
         }
       } else for (int j = 0; j < 4; j++) {
