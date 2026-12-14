@@ -90,6 +90,7 @@ typedef struct ent {
   int transfer, support;
   int settle; /* ticks remaining in the blend from a stride to guard */
   float turn_yaw; /* remaining visual turn after a stick reversal */
+  bool crowd_stride; /* choose the gait after crowd avoidance */
   float stride_yaw; /* presentation only, turn into lane changes */
   uint64_t agent;
   int fade;

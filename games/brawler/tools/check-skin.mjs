@@ -20,7 +20,7 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i] === '-v') VERBOSE = true;
   else names.push(args[i]);
 }
-const ALL = ['rook', 'mika', 'jet', 'dolly', 'thug', 'punk', 'runner', 'knifer', 'bruiser', 'thrower', 'guard', 'foreman', 'matron', 'ringmaster', 'colossus', 'arthur'];
+const ALL = ['rook', 'mika', 'jet', 'dolly', 'thug', 'punk', 'runner', 'knifer', 'bruiser', 'thrower', 'guard', 'foreman', 'matron', 'ringmaster', 'colossus', 'arthur', 'heckler'];
 
 function readGlb(path) {
   const b = readFileSync(path);
@@ -63,7 +63,10 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
-const streetSpeed = { thug:2, runner:2.6, thrower:2.3 };
+const streetSpeed = {
+  thug:2, runner:2.6, thrower:2.3, punk:2.4, knifer:2.3, bruiser:1.9, guard:1.8,
+  foreman:1.9, matron:2.5, ringmaster:2.6, colossus:2.2, arthur:2.7, heckler:2,
+};
 const sharedPlants = { grab: 1, knee: 1, throw: 1, idle: 1, idle2: 1, idle3: 1, idle_portrait: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
@@ -168,7 +171,7 @@ for (const name of names.length ? names : ALL) {
   let retention = 1, bendError = 0;
   // stretch over every clip
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
-  const plant = streetSpeed[name] ? {idle:1, idle2:1, idle3:1, walk:.54, run:.36} : name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
+  const plant = streetSpeed[name] ? {idle:1, idle2:1, idle3:1, idle_boxer:1, walk:.54, run:.36, sidestep:.30, shuffle:.62} : name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
   const contacts = new Set();
   let drift = 0, gap = 0;
   const badStrides = new Set();
@@ -232,7 +235,13 @@ for (const name of names.length ? names : ALL) {
           const other = f === 0 ? 'R' : 'L';
           const z = (bone, side) => joint(bone + side)[14] - joint('Hips')[14];
           const rear = z('LowerArm', plantSide);
-          if (z('LowerArm', other) - rear < .08 ||
+          // The guard keeps both arms occupied. Check the counter-rotation
+          // at the shoulders and the fixed forward stagger of the elbows.
+          if (name === 'guard') {
+            if (z('UpperArm',other) <= z('UpperArm',plantSide) ||
+                z('LowerArm','L')-z('LowerArm','R')<.08)
+              badStrides.add(an.name + '/' + plantSide);
+          } else if (z('LowerArm', other) - rear < .08 ||
               (an.name === 'run' && (rear > -.06 || z('Hand', other) < .20 ||
                z('UpperArm', other) <= z('UpperArm', plantSide)))) {
             badStrides.add(an.name + '/' + plantSide);

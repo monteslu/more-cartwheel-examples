@@ -44,6 +44,11 @@ gait changes, the new clip starts at the same point in the step cycle. A light b
 shuffle without turning the fighter around. Crossing the street uses a guarded sidestep. At the curb,
 only the part of a step that fits inside the street drives the animation. Attack timing stays the same.
 
+Thirteen enemy types choose between a shuffle, walk, run and sidestep using the distance
+the crowd actually moved them each tick. Slowing down near another body shortens the step.
+A retreat runs the cycle backwards. Small corrections at rest leave the character in guard.
+The Creep retains his dragging gait. Reactions and special moves keep their own timing.
+
 Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs lanes node tests/brawler-lanes.mjs` from
 the repository root after building the cart. The replay checks all four heroes on GL and WebGPU.
 It measures heel and toe travel during starts, steady strides, lane changes and stops, and checks

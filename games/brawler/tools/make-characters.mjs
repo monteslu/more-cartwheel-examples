@@ -317,8 +317,8 @@ const walkPose = (t, period, run) => {
     UpperArmR: { r: [-S(ph) * (run ? 0.85 : 0.5) + (run ? -0.3 : 0), 0, run ? -0.2 : -0.14] }, LowerArmR: { r: [-(run ? 1.7 : 0.35) - Math.max(0, S(ph)) * 0.4, 0, 0] },
   });
 };
-clip('sidestep', 1, true, t => walkPose(t, 1, false), ['rook','mika','jet','dolly']);
-clip('shuffle', 1, true, t => walkPose(t, 1, false), ['rook','mika','jet','dolly']);
+clip('sidestep', 1, true, t => walkPose(t, 1, false));
+clip('shuffle', 1, true, t => walkPose(t, 1, false));
 clip('walk', 1, true, (t) => {
   const p = walkPose(t, 1, false);
   // a little swagger: shoulders roll with the step, fists stay loose
@@ -1914,7 +1914,19 @@ function build(sp) {
     } else {
       const sh = [[-0.1, 0.034, 0.03], [-0.09, 0.05, 0.06], [-0.04, 0.055, 0.072], [0.03, 0.057, 0.062], [0.1, 0.058, 0.052], [0.16, 0.052, 0.042], [0.2, 0.038, 0.032], [0.225, 0.016, 0.018]];
       m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.022 + h * 0.5, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh, rv: h * 0.55 * fs, e: 2.6 })), { n: 18, weights: (k, P) => { const t = (hero ? .09 : .4) * ss(yAn - 0.03, yAn + 0.03, P[1]); return [[F, 1 - t], [BI['LowerLeg' + sd], t]]; }, tile: 0.3 });
-      if (!hero) m.loft('sole', [[-0.104, 0.05], [-0.06, 0.06], [0.12, 0.064], [0.2, 0.046], [0.232, 0.02]].map(([z, w]) => ({ c: [f[0], 0.014, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh * 1.06, rv: 0.016 * fs, e: 3.2 })), { n: 14, bone: F, tile: 0.3 });
+      if (!hero && travelSpeed[sp.name]) {
+        // Preserve the broad work boots but put the loaded heel and
+        // toe on the same pivots the leg solver rolls around.
+        const lod = m.lod;
+        m.lod = 1;
+        const thick = sp.boots ? .032 : .025;
+        const tread = [[-.104,.014,.013],[-.086,.053,0],[-.046,.060,0],
+          [.016,.054,.007],[.096,.064,0],[.155,.061,0],[.195,.044,0],[.214,.009,.016]];
+        m.loft('sole',tread.map(([z,w,h])=>({
+          c:[lx,yAn-.044+h+thick/2,z],U:X,V:Y,ru:w*wsh,rv:thick/2,e:3.4
+        })),{n:8,bone:F,tile:.28});
+        m.lod = lod;
+      } else if (!hero) m.loft('sole', [[-0.104, 0.05], [-0.06, 0.06], [0.12, 0.064], [0.2, 0.046], [0.232, 0.02]].map(([z, w]) => ({ c: [f[0], 0.014, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh * 1.06, rv: 0.016 * fs, e: 3.2 })), { n: 14, bone: F, tile: 0.3 });
     }
     if (sp.boots) m.loft('shoe', ys(yAn - 0.01, sp.cuffs ? yAn + 0.1 : yAn + 0.22, 0.03).reverse().map((y) => ringL(y, 1.1, 0.016 + loose * 0.3)).concat([{ ...ringL(yAn - 0.02, 1.15, 0.02), c: [lx, yAn - 0.02, 0.01] }]), { n: 18, weights: (k, P) => legW(P, sd), tile: 0.3 });
     if (hero) {
@@ -2163,7 +2175,11 @@ const stride = {
   walk: { step: .358, contact: .54, lift: .077 },
   run: { step: .406, contact: .36, lift: .215 },
 };
-const travelSpeed = { rook:3.5, mika:3.9, jet:3.6, dolly:3, thug:2, thrower:2.3, runner:2.6 };
+const travelSpeed = {
+  rook:3.5, mika:3.9, jet:3.6, dolly:3,
+  thug:2, thrower:2.3, runner:2.6, punk:2.4, knifer:2.3, bruiser:1.9, guard:1.8,
+  foreman:1.9, matron:2.5, ringmaster:2.6, colossus:2.2, arthur:2.7, heckler:2,
+};
 
 // Place the sole in character space, then solve in the rotating pelvis
 // frame. In particular, hip yaw in a cross must not drag the rear shoe
@@ -2256,6 +2272,16 @@ function travelPose(sp, p, u, gait) {
 // travelling guards retain the authored stride and wind the rib cage against it.
 const styles = {
   // hip drop, front and rear reach, forearm offset, spine, shoulder turn
+  punk: [.118,.259,.231,.155,.234,.46],
+  knifer: [.108,.228,.271,.12,.19,.43],
+  bruiser: [.103,.194,.204,-.06,.27,.23],
+  guard: [.084,.192,.239,.045,.19,.24],
+  heckler: [.111,.221,.239,.081,.215,.38],
+  foreman: [.096,.206,.243,-.04,.21,.25],
+  matron: [.086,.252,.241,.12,.149,.31],
+  ringmaster: [.093,.215,.222,.15,.157,.38],
+  colossus: [.099,.185,.218,-.08,.264,.19],
+  arthur: [.092,.225,.264,.061,.189,.34],
   thug: [.103,.232,.251,.03,.208,.32],
   thrower: [.075,.202,.223,.10,.155,.29],
   runner: [.121,.285,.269,.14,.232,.48],
@@ -2689,6 +2715,7 @@ function emit(sp) {
   glb.sceneNodes.push(...meshNodes, jointNodes[0]);
   for (const c of CLIPS) {
     if (c.only && !c.only.includes(sp.name)) continue;
+    if ((c.name === 'sidestep' || c.name === 'shuffle') && !travelSpeed[sp.name]) continue;
     // Half ticks on the pivot keep the toe planted even at fractional
     // playback times when the engine interpolates the hip translation.
     const pivot = sp.hero && c.name === 'spin' && sp.name !== 'dolly';

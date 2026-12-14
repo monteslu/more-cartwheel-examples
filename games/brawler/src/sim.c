@@ -1179,11 +1179,15 @@ static void start_transfer(ent *e, float x, float z, float dx, float dz) {
 
 /* Animation follows the part of the requested step that fits inside the
  * street. Leave the simulation's collision and attack order unchanged. */
-static void player_stride(ent *e, float x0, float z0) {
+static void street_stride(ent *e, float x0, float z0) {
   static const char shuffle[] = "shuffle", walk[] = "walk", run[] = "run", side[] = "sidestep";
-  float z = clampf(e->z, -LANE_Z, LANE_Z);
-  float hw = view_halfw(z, 1.0f) - .6f;
-  float dx = clampf(e->x, W.cam_x - hw, W.cam_x + hw) - x0;
+  float x = e->x, z = e->z;
+  if (e->player) {
+    z = clampf(z, -LANE_Z, LANE_Z);
+    float hw = view_halfw(z, 1.0f) - .6f;
+    x = clampf(x, W.cam_x - hw, W.cam_x + hw);
+  }
+  float dx = x - x0;
   float dz = z - z0;
   float speed = TPS * sqrtf(dx*dx + dz*dz);
   if (e->transfer) e->transfer--;
@@ -1191,8 +1195,11 @@ static void player_stride(ent *e, float x0, float z0) {
   /* At a curb the last partial step can be shorter than the pose
    * clock already advanced. Catch the shoe on that tick. */
   bool curb = z != e->z && fabsf(dx)*TPS <= .025f;
-  if (speed <= .025f || curb) {
-    if (moving) {
+  /* Avoidance makes tiny corrections even when a slot is occupied.
+   * Settle into guard instead of holding a knee up at near-zero speed. */
+  float stop = e->player ? .025f : moving ? .16f : .29f;
+  if (speed <= stop || curb) {
+    if (moving && e->player) {
       start_transfer(e,x0,z0,dx,dz);
       e->settle = 8;
     } else if (e->settle) e->settle--;
@@ -1212,7 +1219,7 @@ static void player_stride(ent *e, float x0, float z0) {
   const char *gait = lateral ? side : speed > (e->clipname == run ? 2.10f : 2.45f) ? run :
                      speed > (e->clipname == shuffle ? 1.15f : .95f) ? walk : shuffle;
   bool pivot = false;
-  if (gait != e->clipname && (moving || e->clipname == idle_clip(e)))
+  if (e->player && gait != e->clipname && (moving || e->clipname == idle_clip(e)))
     start_transfer(e,x0,z0,dx,dz);
   if (e->anim.id && e != g_pose_e && gait != e->clipname && moving) {
     /* All cycles start on the left foot. Carry phase through a blend. */
@@ -1294,7 +1301,7 @@ static void player_update(int pi, const inputs *in) {
     if (mx < -0.2f) e->face = -1;
     bool mv = mx * mx + mz * mz > 0.04f;
     e->st = mv ? S_WALK : S_IDLE;
-    player_stride(e, x0, z0);
+    street_stride(e, x0, z0);
     /* Gameplay turns immediately. Swing through the camera-facing side,
      * retaining the current angle if the stick reverses again mid-step. */
     if (e->face != facing && !g_freeze) e->turn_yaw += (float)facing*3.1416f;
@@ -1566,6 +1573,7 @@ static void boss_phase(ent *e) {
 
 static void enemy_update(int ei) {
   ent *e = &W.e[ei];
+  e->crowd_stride = false;
   if (!e->used) return;
   apply_invuln(e);
   if (e->hold > 0) { e->hold--; return; }
@@ -1750,7 +1758,14 @@ static void enemy_update(int ei) {
       int tp = temper_of(e->def);
       if (tp != FACE_PLAIN) clip = tp == FACE_FEAR ? "react_fear" : tp == FACE_ANGER ? "react_rage" : "react_bliss", arrived = true;
     }
-    char_play(e, clip && arrived ? clip : clip && !strcmp(clip, "block") ? clip : arrived ? idle_clip(e) : e->def == D_CREEP ? "lurch" : (d->speed > 2.4f ? "run" : "walk"), 0.15f);
+    /* Only ordinary locomotion follows the crowd clock. Reactions,
+     * bluffs and the Creep's lurch have their own authored timing. */
+    if (clip && (arrived || !strcmp(clip,"block"))) {
+      e->stride_yaw = 0;
+      char_play(e,clip,.15f);
+    } else if (e->def == D_CREEP || !crowd.id || !e->agent) {
+      char_play(e,arrived ? idle_clip(e) : e->def == D_CREEP ? "lurch" : d->speed > 2.4f ? "run" : "walk",.15f);
+    } else e->crowd_stride = true;
     if (e->token && absf(dx) < reach + 0.15f && absf(dz) < 0.45f && e->cd == 0 && ready) {
       if (e->agent && crowd.id) cw_crowd_clear_target(crowd, AG(e->agent));
       e->cd = 0;
@@ -2122,7 +2137,9 @@ void sim_tick(const inputs *in) {
         /* the street's depth band holds whoever the crowd moves (the navmesh reaches the pavement for Arthur's walk to the
            jukebox): a thrower keeping its range walked onto the docks pavement, out of every fighter's reach, and the wave
            never ended (two bots on the docks, 40 s without progress) */
+        float x0 = e->x, z0 = e->z;
         e->x = p.x, e->z = e->def == D_ARTHUR || g_legacy_band ? p.z : clampf(p.z, -LANE_Z, LANE_Z);
+        if (e->crowd_stride) street_stride(e,x0,z0);
       }
     }
   }
