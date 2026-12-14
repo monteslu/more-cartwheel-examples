@@ -1448,18 +1448,30 @@ t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows)
         q[3]=255;
         continue;
       }
+      /* Deep, slanting clefts retain shadow through the snow. Vary
+       * the width of their exposed rims with the local bedding. */
+      float joint = fabsf(seam-.47f) + .07f*(bed-.5f);
+      float fissure = smooth(clamp01((.084f-joint)*17));
+      float lip = smooth(clamp01((.045f-fabsf(joint-.104f))*25));
       float snow = smooth(clamp01((height-22)*.030f+(up-.58f)*2.25f
-                                  +(bed-.5f)*1.45f+(grit-.5f)*.87f+.36f*cut));
+                                  +(bed-.5f)*1.45f+(grit-.5f)*.87f+.24f*cut-.46f*fissure));
       snow *= smooth(clamp01((up-.34f)*3.6f+.6f*(grit-.5f)));
       /* A cooler belt of vegetation across low shelves separates the
        * two near spurs from the snow above. Keep sheer rock exposed. */
       float shelf=smooth(clamp01((up-.37f)*3.9f))*
                   smooth(clamp01((21-height)*.078f+1.3f*(warp-.5f)));
+      /* Moss and spruce litter follow the same shelves as the trees.
+       * Broken patches of ochre grass pick up the warm morning light. */
+      float grass = smooth(clamp01(4*(warp-.53f)+1.45f*(seam-.5f)+.31f));
+      float cover = shelf*smooth(clamp01((grit+.5f*warp-.46f)*3));
       float ice = .66f+.41f*grit+.16f*seam;
+      float relief = 1+(.29f*lip-.52f*fissure)*(1-.66f*snow)*(1-.57f*shelf);
+      ice *= relief;
+      rock *= relief;
       uint8_t *q = px+4*(w*y+x);
-      q[0] = b8(mixf(rock*(1-.41f*shelf),ice,snow));
-      q[1] = b8(mixf(rock*(1.06f-.28f*shelf),ice,snow));
-      q[2] = b8(mixf(rock*(1.14f-.39f*shelf),ice,snow));
+      q[0] = b8(mixf(rock*(1-.41f*shelf+cover*(.43f*grass-.08f)),ice,snow));
+      q[1] = b8(mixf(rock*(1.06f-.28f*shelf+cover*(.12f*grass-.02f)),ice,snow));
+      q[2] = b8(mixf(rock*(1.14f-.39f*shelf-.20f*cover),ice,snow));
       q[3] = 255;
     }
   t3_texture *t = t3_texture_new(w,h,px);

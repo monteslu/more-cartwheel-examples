@@ -233,10 +233,11 @@ is built for Farmlands.
   to keep the plaster and foliage smooth. Check the ridge and village at 1920 × 1080 with
   `node deps/cartwheel-engine/tools/with-gpu-suite.mjs village node tests/arenafps-courtyard.mjs`.
   Skyvault samples each mountain texel on the same triangle split used by the renderer. Tilted beds
-  of rock cross the slopes in world space. The snow thins out on steep faces. Firs take root on
-  shelves with a face normal at least 0.65 along the up axis. The apparent height of a tree
-  from the causeway determines whether it gets three, four or seven tiers of branches. The
-  largest silhouettes also get a raised centre.
+  of rock form shelves across the near slopes. Deep cracks expose stone through the snow.
+  Mist collects on the gorge floor and between ridges, leaving the inner shelves clearer.
+  Firs take root on triangles whose face normals have an up component of at least 0.65.
+  The apparent height of a tree from the causeway determines whether it gets three, four
+  or six tiers of branches. The largest silhouettes also get a raised centre.
   The Terraces have glazed galleries and amber markers around the island. Farmlands scatters grass directly
   on its field triangles and places windbreaks beyond the field wall. A separate mesh extends all 896 boundary
   samples to a wooded ridge and distant hills. It reuses the grass material and leaves collision and navigation

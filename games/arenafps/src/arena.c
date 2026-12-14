@@ -2953,6 +2953,12 @@ static t3_vec3 sk_cross(t3_vec3 a, t3_vec3 b) { return (t3_vec3){ a.y * b.z - a.
 static float sk_haze(t3_vec3 p) {
   float d = sqrtf(p.x * p.x + p.z * p.z) - 30;
   if (d < 0) d = 0;
+  /* A clear inner gorge gives the first spur a silhouette against
+   * the mist. Leave the far range and the valley floor in haze. */
+  if (SK.id == ARENA_SKYVAULT) {
+    float shelf = CW_CLAMP((p.y+26)*.06f,0,1);
+    d *= 1-.64f*shelf*CW_CLAMP((119-d)/65,0,1);
+  }
   return SK.fmax * (1 - expf(-d * SK.k * expf(-fmaxf(p.y, 0) / SK.hscale)));
 }
 static int sk_bearing(t3_vec3 p, int steps) { /* 0 toward the sun .. steps-1 away from it */
@@ -3631,6 +3637,11 @@ static float sk_gorge(float x, float z) {
     float d = r-crest;
     h = fmaxf(h, y - fabsf(d)*(d>0 ? 1.46f : .83f+.13f*sinf(17*u)));
   }
+  /* Tilt the low bedding planes through the gorge. Slow the rise
+   * over each shelf and steepen its lip, preserving the distant peaks. */
+  float bank = CW_CLAMP((108-r)/24,0,1)*CW_CLAMP((h+30)/13,0,1);
+  float bed = .39f*h + .059f*x - .082f*z + .65f*sinf(.11f*x+.047f*z);
+  h -= bank*2.25f*sinf(bed);
   /* Keep the gorge below the decks and the supports at both ends. */
   return fminf(h + .65f*sk_ledge(x,z,h), fmaxf(-38,-18+1.4f*(r-44)));
 }
@@ -3672,13 +3683,13 @@ static void sk_ridge_light(t3_vec3 sun) {
 static void sk_firs(void) {
   uint32_t rs = 6317;
   int cols = SK.cols;
-  for (int clump = 0; clump < 101; clump++) {
-    float az = sk_rnd(&rs)*(cols-1), row = 11+11*sk_rnd(&rs);
+  for (int clump = 0; clump < 135; clump++) {
+    float az = sk_rnd(&rs)*(cols-1), row = 11+8*sk_rnd(&rs);
     for (int tree = 0; tree < 32; tree++) {
       float u = az + 9*(sk_rnd(&rs)+sk_rnd(&rs)-1);
       if (u < 0) u += cols-1;
       if (u >= cols-1) u -= cols-1;
-      float v = row + 1.65f*(sk_rnd(&rs)+sk_rnd(&rs)-1);
+      float v = row + 1.22f*(sk_rnd(&rs)+sk_rnd(&rs)-1);
       int i = (int)u, j = (int)v, base = j*cols+i;
       float a = u-i, b = v-j;
       int idx[] = {base,base+cols+1,base+(a>b ? 1 : cols)};
@@ -3709,8 +3720,8 @@ static void sk_firs(void) {
        * from the causeway. Small crowns share a two-vertex strip. */
       float size = h/r;
       if (size < .038f && tree%2) continue;
-      int stride = size > .088f ? 3 : 2;
-      int tiers = size > .073f ? 7 : size > .049f ? 4 : 3;
+      int stride = size > .10f ? 3 : 2;
+      int tiers = size > .080f ? 6 : size > .055f ? 4 : 3;
       uint32_t seed = 1237u + 32u*clump + tree;
       for (int k=0; k<=2*tiers+2; k++) {
         bool tip = k==2*tiers+2, branch = k>=2 && !(k%2);
