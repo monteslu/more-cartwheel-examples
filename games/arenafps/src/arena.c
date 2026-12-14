@@ -2851,9 +2851,11 @@ void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_n
 #include "cartwheel/environment.h"
 
 #define SK_W 128     /* haze steps */
-#define SK_ROWS 32   /* rows 0..15: the sky's haze by bearing from the sun (0 toward it, 15 away); 16..31: four glows x four bearings */
 #define SK_HZ 16
-enum { GLOW_WARM, GLOW_PALE, GLOW_COOL, GLOW_RED, GLOWS };
+enum { GLOW_WARM, GLOW_PALE, GLOW_COOL, GLOW_RED,
+       GLOW_LAMP, GLOW_HONEY, GLOW_OFFICE, GLOW_SHADE,
+       GLOW_GLASS, GLOW_SKY, GLOW_ROSE, GLOW_BRASS, GLOWS };
+#define SK_ROWS (SK_HZ + 4 * GLOWS) /* horizon plus four sun bearings per light */
 
 static struct {
   mesh_build b;
@@ -3318,7 +3320,8 @@ static void sk_glow_box(float x, float y, float z, float s, int glow) {
   sk_glow_quad(c[3], c[1], c[5], c[7], glow), sk_glow_quad(c[0], c[2], c[6], c[4], glow);
   sk_glow_quad(c[2], c[3], c[7], c[6], glow), sk_glow_quad(c[1], c[0], c[4], c[5], glow);
 }
-static void sk_building(uint32_t *rs, float x, float z, float w, float d, float h, bool downtown, float *tallest, t3_vec3 *top_at) {
+typedef struct sk_rooftop { float x, y, z, width, depth; } sk_rooftop;
+static void sk_building(uint32_t *rs, float x, float z, float w, float d, float h, bool downtown, sk_rooftop *top) {
   static const float COL[5][3] = { { 0.07f, 0.08f, 0.10f }, { 0.20f, 0.19f, 0.19f }, { 0.18f, 0.12f, 0.10f }, { 0.26f, 0.24f, 0.22f }, { 0.14f, 0.15f, 0.16f } };
   int kind = downtown && sk_rnd(rs) < 0.6f ? 0 : 1 + (int)(sk_rnd(rs) * 4) % 4;
   bool office = kind == 0 || kind == 4 || (kind == 3 && sk_rnd(rs) < 0.5f);
@@ -3326,7 +3329,8 @@ static void sk_building(uint32_t *rs, float x, float z, float w, float d, float 
   float v = 0.85f + sk_rnd(rs) * 0.3f;
   sk_srgb(COL[kind][0] * v, COL[kind][1] * v, COL[kind][2] * v, alb), sk_srgb(0.05f, 0.06f, 0.08f, pane), sk_srgb(0.08f, 0.08f, 0.09f, dark);
   float lit_floor = office ? 0.15f + sk_rnd(rs) * 0.25f : 0.04f, lit_win = office ? 0.08f : 0.12f + sk_rnd(rs) * 0.28f;
-  int glow = office ? (sk_rnd(rs) < 0.75f ? GLOW_COOL : GLOW_PALE) : (sk_rnd(rs) < 0.7f ? GLOW_WARM : GLOW_PALE);
+  bool cool = sk_rnd(rs) < (office ? .68f : .12f);
+  uint32_t detail = *rs ^ 0xa1599d31u; /* independent of block layout */
   /* a podium and a tower set back on it, or one block */
   int parts = h > 26 && sk_rnd(rs) < 0.6f ? 2 : 1;
   float y0 = -0.8f;
@@ -3339,6 +3343,8 @@ static void sk_building(uint32_t *rs, float x, float z, float w, float d, float 
     int nf = sk_faces_toward(&f, pw, pd, fc);
     for (int k = 0; k < nf; k++) {
       int cols = (int)(fc[k].w / 3.0f);
+      float facing = fc[k].n.x*sinf(SK.sun_az) + fc[k].n.z*cosf(SK.sun_az);
+      float sky_line = h*(.52f+.34f*sk_rnd(&detail));
       for (float fy = fmaxf(y0 + 3.0f, 3.0f); fy < y1 - 1.6f; fy += 3.4f) {
         bool floor_on = sk_rnd(rs) < lit_floor;
         /* Keep the block layout stable. Occupancy uses the original
@@ -3350,19 +3356,33 @@ static void sk_building(uint32_t *rs, float x, float z, float w, float d, float 
           float cx = -fc[k].w / 2 + bay*(c+.5f);
           bool lit = floor_on || sk_rnd(rs) < lit_win;
           if (fy < 8 && !lit) continue;
-          float width = office ? bay-.52f : 1.65f;
-          float height = office ? 1.83f : 1.47f;
-          if (lit) {
-            int light = (c + k + (int)fy) % 5 ? glow : GLOW_PALE;
-            float blind = ((c*3 + (int)fy) % 4)*.16f;
-            sk_rect(&fc[k], cx, fy, width, height-blind, .08f, NULL, light);
-          } else sk_rect(&fc[k], cx, fy, width, height, .06f, pane, -1);
+          /* A bay can be partly occupied. Use different blinds on each
+           * side of a mullion, with a shared reflection on the dark panes. */
+          float width = office ? bay-.38f : 1.74f;
+          float height = fminf(office ? 2.12f : 1.63f, y1-fy-.56f);
+          int glass = GLOW_GLASS;
+          if (fy > sky_line + cx*.22f && sk_rnd(&detail) > .21f)
+            glass = facing > .6f && fy > 15 ? GLOW_ROSE : GLOW_SKY;
+          int panes = fy > 8 && ((office && h > 23) || lit) ? 2 : 1;
+          float step = width/panes;
+          float occupancy = lit ? .78f : 0;
+          for (int j = 0; j < panes; j++) {
+            float r = sk_rnd(&detail);
+            int light = glass;
+            float blind = 0;
+            if (r < occupancy) {
+              bool warm = sk_rnd(&detail) < (cool ? .27f : .86f);
+              light = warm ? (r < .29f ? GLOW_LAMP : GLOW_HONEY) : (r < .31f ? GLOW_OFFICE : GLOW_SHADE);
+              blind = .19f * (int)(sk_rnd(&detail)*5);
+            }
+            sk_rect(&fc[k], cx+(j-.5f*(panes-1))*step, fy, step-.12f, height-blind, .08f, NULL, light);
+          }
         }
       }
     }
     if (p == parts - 1) {
       if (sk_rnd(rs) < 0.5f) sk_box(&f, pw * 0.15f, -pd * 0.1f, pw * 0.35f, pd * 0.35f, y1 - 0.1f, y1 + 3, dark, true); /* plant room */
-      if (h > *tallest) *tallest = h, *top_at = sk_v3(x, y1, z);
+      if (h > top->y) *top = (sk_rooftop){ x, y1, z, pw, pd };
       if (h > 23) {
         /* Rooftop plant and a vent stack interrupt the rectangular silhouettes.
          * Pick their side by block so the skyline's random stream is unchanged. */
@@ -3381,7 +3401,7 @@ static void sk_building(uint32_t *rs, float x, float z, float w, float d, float 
             for (int sign = -1; sign <= 1; sign += 2)
               sk_rect(&fc[k], sign*edge, y0, .28f, y1-y0, .13f, dark, -1);
             if (downtown)
-              sk_rect(&fc[k], 0, y1-.39f, fc[k].w*.82f, .18f, .24f, NULL, GLOW_COOL);
+              sk_rect(&fc[k], 0, y1-.39f, fc[k].w*.82f, .14f, .24f, NULL, cool ? GLOW_OFFICE : GLOW_BRASS);
           }
         }
       }
@@ -3392,8 +3412,7 @@ static void sk_building(uint32_t *rs, float x, float z, float w, float d, float 
 }
 static void sk_city_build(void) {
   uint32_t rs = 0xC17Eu;
-  float tallest = 0;
-  t3_vec3 top = { 0 };
+  sk_rooftop top = { 0 };
   for (int gx = -6; gx <= 5; gx++)
     for (int gz = -6; gz <= 5; gz++) {
       float cx = 15 + 30 * (float)gx, cz = 15 + 30 * (float)gz;
@@ -3413,17 +3432,34 @@ static void sk_city_build(void) {
         float h = r < 70 ? 5 + sk_rnd(&rs) * 6 : 10 + sk_rnd(&rs) * 14;
         if (downtown) h = 24 + sk_rnd(&rs) * 20 + (sk_rnd(&rs) < 0.15f ? 12 : 0);
         else if (r > 80 && sk_rnd(&rs) < 0.08f) h = 30 + sk_rnd(&rs) * 10;
-        sk_building(&rs, x, z, w, d, h, downtown, &tallest, &top);
+        sk_building(&rs, x, z, w, d, h, downtown, &top);
       }
     }
-  if (tallest > 0) { /* the tallest: a mast with a warning lamp, and a lit crown under its roof */
-    float dark[3];
-    sk_srgb(0.12f, 0.12f, 0.13f, dark);
-    sk_frame f = sk_frame_at(top.x, 0, top.z, 0);
-    sk_box(&f, 0, 0, 2.4f, 2.4f, top.y, top.y+5, dark, true);
-    sk_box(&f, 0, 0, .56f, .56f, top.y+4.9f, top.y+14, dark, true);
-    sk_box(&f, 0, 0, 3.2f, 3.2f, top.y+7, top.y+7.63f, dark, true);
-    sk_glow_box(top.x, top.y+14, top.z, .36f, GLOW_RED);
+  /* Step a ribbed crown back from the tallest tower’s roof edges. */
+  if (top.y > 0) {
+    float stone[3], inset[3];
+    sk_srgb(.23f,.21f,.20f,stone);
+    sk_srgb(.075f,.09f,.14f,inset);
+    sk_frame crown = sk_frame_at(top.x, top.y, top.z, 0);
+    for (int j = 0; j < 3; j++) {
+      float scale = .92f - j*.21f, base = 5.5f*j;
+      float width = top.width*scale, depth = top.depth*scale;
+      sk_box(&crown,0,0,width,depth,base,base+5.5f,inset,true);
+      sk_face faces[4];
+      int n = sk_faces_toward(&crown,width,depth,faces);
+      for (int i = 0; i < n; i++) {
+        float span = faces[i].w;
+        int ribs = CW_CLAMP((int)(span/.95f),2,9);
+        for (int rib = 0; rib < ribs; rib++) {
+          float off = ((rib+.5f)/ribs-.5f)*span;
+          sk_rect(&faces[i],off,base+.32f,.28f,4.66f,.08f,NULL,GLOW_BRASS);
+        }
+        sk_rect(&faces[i],0,base+5.14f,span,.18f,.16f,NULL,GLOW_HONEY);
+      }
+    }
+    sk_box(&crown,0,0,1.75f,1.75f,16.5f,19,stone,true);
+    sk_box(&crown,0,0,.41f,.41f,19,28,inset,true);
+    sk_glow_box(top.x,top.y+28,top.z,.32f,GLOW_RED);
   }
   for (int sx = -6; sx <= 6; sx++) /* street lamps: poles both sides of each street, every 12 m */
     for (int side = -1; side <= 1; side += 2)
@@ -3607,7 +3643,11 @@ static void skyline(int id) {
   static float L[SK_ROWS][SK_W][3];
   const float e0 = tune("sun", m->sun) * tune("sky", m->sky) * tune("hazeE", 1);
   const float g = tune("glow", 2.2f);
-  static const float GL[GLOWS][3] = { { 1.0f, 0.55f, 0.22f }, { 1.0f, 0.82f, 0.55f }, { 0.62f, 0.78f, 1.0f }, { 2.0f, 0.12f, 0.06f } };
+  static const float GL[GLOWS][3] = { { 1.0f, 0.55f, 0.22f }, { 1.0f, 0.82f, 0.55f }, { 0.62f, 0.78f, 1.0f }, { 2.0f, 0.12f, 0.06f },
+    /* Apartment lamps, blinds, cool work lights and dark rooms. */
+    { .32f,.118f,.033f }, { .105f,.044f,.013f }, { .106f,.152f,.18f }, { .034f,.041f,.055f },
+    /* Glass facing away from the sun, open sky, dusk and crown trim. */
+    { .002f,.004f,.009f }, { .009f,.015f,.024f }, { .038f,.017f,.014f }, { .24f,.15f,.067f } };
   float E = 1e-4f;
   for (int row = 0; row < SK_ROWS; row++) {
     bool hz = row < SK_HZ;
