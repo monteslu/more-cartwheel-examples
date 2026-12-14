@@ -113,6 +113,13 @@ doorframe 21.3 0 3 2.7 x
 doorframe 0 12.3 3.4 2.7 z
 doorframe 12.3 0 3.4 2.7 x
 water 0 0.3 0 24 24
+probe 0 ISLAND 0 1.2 0 1 -1
+probe 1 BAY01 0 0 -16.8 1 -1
+probe 2 BAY02 16.8 0 0 1 -1
+probe 3 BAY03 0 0 16.8 1 -1
+probe 4 BAY04 -16.8 0 0 1 -1
+probe 5 WEST -19 4.1 0 1 -1
+probe 6 EAST 19 4.1 0 1 -1
 crates -23.8 -14 0.3 0
 barrels -12 -23.4 0
 prop planter -14 4.1 -24.6 0 1 2.2 1.6 1.0

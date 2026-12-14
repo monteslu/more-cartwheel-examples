@@ -274,6 +274,12 @@ function terraces() {
     item(L, 'ammo', 23.8 * sx, 0, 8 * sz);
     spawn(L, 15 * sx, 17.5 * sz); spawn(L, 16.5 * sx, 14 * sz);
   }
+  // navcheck samples the island, each numbered gallery and both
+  // sides of the roof. These are route probes only, never capture rings.
+  L.decor.push('probe 0 ISLAND 0 1.2 0 1 -1',
+    'probe 1 BAY01 0 0 -16.8 1 -1', 'probe 2 BAY02 16.8 0 0 1 -1',
+    'probe 3 BAY03 0 0 16.8 1 -1', 'probe 4 BAY04 -16.8 0 0 1 -1',
+    'probe 5 WEST -19 4.1 0 1 -1', 'probe 6 EAST 19 4.1 0 1 -1');
   L.water = { x: 0, y: 0.3, z: 0, sx: 24, sz: 24 };
   for (const [sx, sz] of QUADS) {
     L.decor.push(`crates ${f(23.8 * sx)} ${f(14 * sz)} 0.3 0`);

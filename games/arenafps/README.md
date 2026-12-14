@@ -55,7 +55,10 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
   to roof over the streets. Each roof has a louvered vent for cover. The stone cap is a flat landing surface.
   The striped awnings mark balconies outside the playable streets.
 - Terraces: a flooded pit with an island, ledges 1.2 m up its walls, tunnels under the terrace to a gallery and spawn
-  rooms whose stairs come up through the terrace floor.
+  rooms whose stairs come up through the terrace floor. From the island, the four galleries are
+  numbered clockwise from 01 in the north. The louvred intakes have flat tops. The orange gauge
+  marks are half a metre apart. Run the native `arenafps_navcheck` with `NAVCHECK_ARENA=2`
+  to check the 21 routes between the island, all four galleries and the two roof pickups.
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
   The windmill rises above Quarry. Look for the twin grain bins above Relay and

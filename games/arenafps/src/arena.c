@@ -1481,12 +1481,10 @@ static void foundry_console(float x, float y, float z, float yaw) {
   }
 }
 
-/* Clockwise bay numbers. The same mark faces the raised deck and
- * the side court, high enough to see over a player on the stairs. */
-static void pier_stencil(wall_frame f, int bay) {
+/* Stencil the bay number onto a vertical plate in an existing batch. */
+static void bay_number(wall_frame f, int bay, float center, mesh_build *m) {
   static const float chalk[] = {.96f,.89f,.71f};
   static const unsigned strokes[] = { 0x77, 0x24, 0x5d, 0x6d, 0x2e };
-  mesh_build *m = &MB[K_PAINT];
   for (int digit=0; digit<2; digit++) {
     unsigned mask = strokes[digit ? bay : 0];
     for (int k=0; k<7; k++) {
@@ -1495,7 +1493,7 @@ static void pier_stencil(wall_frame f, int bay) {
       bool horizontal = k%3==0;
       float u=(digit ? .32f : -.32f)+(horizontal ? 0 : k%3==1 ? -.19f : .19f);
       if (digit && bay==1) u=.32f;
-      float y=5.58f+(horizontal ? (3-k)*.18f : k<3 ? .27f : -.27f);
+      float y=center+(horizontal ? (3-k)*.18f : k<3 ? .27f : -.27f);
       int v=m->nv;
       for (int j=0; j<4; j++) {
         float x=u+(j==0 || j==3 ? -1 : 1)*(horizontal ? .238f : .059f);
@@ -1507,6 +1505,13 @@ static void pier_stencil(wall_frame f, int bay) {
       mb_quad(m,v,v+1,v+2,v+3);
     }
   }
+}
+
+/* Clockwise bay numbers. The same mark faces the raised deck and
+ * the side court, high enough to see over a player on the stairs. */
+static void pier_stencil(wall_frame f, int bay) {
+  mesh_build *m = &MB[K_PAINT];
+  bay_number(f,bay,5.58f,m);
   for (int i=0;i<bay;i++) {
     float u=(i-.5f*(bay-1))*.28f;
     mb_box(m,v3(f.cx-f.tx*u,4.76f,f.cz-f.tz*u),
@@ -2191,6 +2196,70 @@ static void terrace_windows(float half) {
   }
 }
 
+/* Flood gauges share the concrete batch. The long orange ticks mark
+ * half metres above the basin floor. Face the scale into the channel. */
+static void gauge_tick(const wall_frame *f, float y, bool major) {
+  mesh_build *m = &MB[K_WALL];
+  int start = m->nv;
+  for (int j = 0; j < 4; j++) {
+    float s = .993f - ((j==0 || j==3) ? 0 : major ? .22f : .12f);
+    float h = y + (j<2 ? -1 : 1)*(major ? .027f : .013f);
+    t3_vec3 p = v3(f->cx+f->tx*s+f->nx*.059f,h,f->cz+f->tz*s+f->nz*.059f);
+    int v = mb_vert(m,p,v3(f->nx,0,f->nz),s,h);
+    mb_color(m,v,1,major ? .36f : .94f,major ? .026f : .73f);
+  }
+  mb_quad(m,start,start+1,start+2,start+3);
+}
+
+/* Four 2.5 m square intakes. Keep the lids flat for landings, with
+ * the louvres inside the frame and the top of the scale below the lip. */
+static void basin_intake(float x, float z) {
+  trim(x, .38f, z, 2.59f, .23f, 2.59f, K_CLAD, 0);
+  trim(x, 1.86f, z, 2.57f, .14f, 2.57f, K_METAL, 0);
+  for (int i=0; i<4; i++) {
+    wall_frame f = wall_of(i,-1.25f);
+    f.cx += x;
+    f.cz += z;
+    bool inward = f.nx*x+f.nz*z < 0;
+    on_wall(&f,0,-.01f,.61f,2.18f,1.25f,.037f,K_GIRDER);
+    on_wall(&f,.89f,.024f,.63f,.31f,1.21f,.024f,K_METAL);
+    for (int k=7;k<=18;k++) gauge_tick(&f,k*.1f,k%5==0);
+    on_wall(&f,-.19f,.019f,.72f,1.71f,.96f,.023f,K_GRATE);
+    if (inward) {
+      /* Fold each blade down toward the water. */
+      t3_quat yaw = t3_quat_from_axis_angle(v3(0,1,0),f.yaw);
+      t3_quat blade = t3_quat_multiply(yaw,t3_quat_from_axis_angle(v3(1,0,0),.53f));
+      for (int j=0;j<6;j++) {
+        t3_vec3 c = v3(f.cx-.19f*f.tx+.067f*f.nx,.804f+j*.153f,f.cz-.19f*f.tz+.067f*f.nz);
+        mb_box(&MB[K_METAL],c,blade,v3(1.65f,.102f,.037f),KM[K_METAL].uvm,TINT[K_METAL]);
+      }
+    }
+    for (int side=-1;side<=1;side+=2)
+      on_wall(&f,-.19f+side*.836f,.024f,.69f,.076f,1.04f,.087f,K_METAL);
+    on_wall(&f,-.19f,.033f,1.71f,1.75f,.096f,.078f,K_METAL);
+    on_wall(&f,-.19f,.104f,1.74f,.84f,.039f,.016f,K_LAMP);
+  }
+}
+
+/* Read the four tunnel mouths clockwise from the central island.
+ * Keep both ends of each lintel inside the stair openings. */
+static void basin_sign(int i) {
+  static const int bay[] = {1,3,4,2};
+  wall_frame f = wall_of(i,12);
+  on_wall(&f,0,-.02f,3.39f,2.04f,1.58f,.11f,K_METAL);
+  on_wall(&f,0,.08f,3.47f,1.84f,1.41f,.043f,K_GIRDER);
+  for (int side=-1;side<=1;side+=2) {
+    float s = 1.94f*side;
+    on_wall(&f,s,-.01f,3.86f,1.84f,.54f,.08f,K_GRATE);
+    on_wall(&f,s,.045f,4.37f,1.91f,.072f,.084f,K_METAL);
+    on_wall(&f,s,.045f,3.83f,1.91f,.072f,.084f,K_METAL);
+    on_wall(&f,.84f*side,.115f,3.63f,.054f,1.07f,.029f,K_METAL);
+  }
+  f.cx += .136f*f.nx;
+  f.cz += .136f*f.nz;
+  bay_number(f,bay[i],4.17f,&MB[K_LAMP]);
+}
+
 static void dress_terraces(const palette *p) {
   const float H = 26;
   shell_walls(H, 10, K_WALL, K_FLOOR, p->trim);
@@ -2228,15 +2297,14 @@ static void dress_terraces(const palette *p) {
     wall_frame island = wall_of(i^1, -3.5f);
     float sx = (i&1) ? 1 : -1, sz = (i&2) ? 1 : -1;
     terrace_station(sx,sz);
+    basin_sign(i);
     float x = sx*6.75f, z = sz*6.75f;
-    trim(x, .38f, z, 2.59f, .23f, 2.59f, K_CLAD, 0);
-    trim(x, 1.86f, z, 2.57f, .14f, 2.57f, K_METAL, 0);
+    basin_intake(x,z);
     for (int side = -1; side <= 1; side += 2) {
       float s = side*2.56f;
       on_wall(&island, s, -.01f, .42f, 1.80f, .62f, .05f, K_CLAD);
       on_wall(&island, s, .038f, .74f, 1.79f, .22f, .07f, K_METAL);
       on_wall(&island, s, .10f, .81f, 1.29f, .069f, .024f, K_LAMP);
-      trim(x+side*1.19f, .61f, z, .15f, 1.25f, 2.54f, K_GIRDER, 0);
     }
   }
   /* hazard lips along the pit's rim and the ledges */
