@@ -2385,7 +2385,7 @@ const styles = {
 function kickPose(sp, p, name, f, recovery = false) {
   const dash = name === 'dashkick', stomp = name === 'stomp';
   const [drop, lead, trail] = styles[sp.name];
-  const chamber = dash ? 3 : stomp ? 6 : 9;
+  const chamber = dash ? 2.35 : stomp ? 6 : 9;
   const first = dash ? 5 : stomp ? 10 : 14;
   const last = dash ? 18 : stomp ? 16 : 23;
   const end = dash ? 34 : stomp ? 30 : 33;
@@ -2403,7 +2403,9 @@ function kickPose(sp, p, name, f, recovery = false) {
   const sweep = standing ? (jet ? -.09 : mika ? .10 : .07)*(1-2*follow) : 0;
   const drive = standing
     ? ss(chamber,first+(jet ? 1 : mika ? 1.5 : 2),f)*ss(retract,recovery ? 18 : last-(mika ? 1.8 : 1),f)
-    : ss(chamber,first,f)*ss(retract,last,f);
+    // Open the knee while the thigh is still rising. Waiting until tick
+    // three leaves just two frames for the entire lower leg to swing out.
+    : (dash ? Math.min(1,(f/first)**2.3) : ss(chamber,first,f))*ss(retract,last,f);
   const recoil = follow*(up-drive);
   const reach = (jet ? .04 : mika ? .06 : .09)*follow*drive;
   const pivot = ss(0,first,f) * ss(end,last,f);
@@ -2426,7 +2428,8 @@ function kickPose(sp, p, name, f, recovery = false) {
   const support = dash ? lead + (.375*ss(6,18,f) - .075*Math.min(f,5))/sp.scale : lead;
   legTo(sp,p,'L',1,support,.28*arc,.39*arc,.061,.09+.37*pivot);
   const high = sp.name === 'jet' ? 1.12 : sp.name === 'mika' ? 1.02 : .92;
-  const z = lerp(-trail,.27,up) + (stomp ? .39 : .84)*drive + reach - .08*recoil;
+  const gather = dash ? ss(0,1.7,f)*ss(end,retract,f) : up;
+  const z = lerp(-trail,.27,gather) + (stomp ? .39 : .84)*drive + reach - .08*recoil;
   const dashHeight = jet ? .81+.22*travel : mika ? 1.02-.23*travel :
     sp.name==='dolly' ? .92-.18*travel : .88+.115*arc-.078*travel;
   const lift = .49*up + ((stomp ? .18 : dash ? dashHeight : high + sweep) - .49)*drive + .075*recoil;

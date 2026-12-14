@@ -425,6 +425,29 @@ static void gore_stamp(ent *e, int what) {
   }
   r->gore[what] = d;
 }
+/* Sample the extension, leaving the return clean. The node inherits
+   facing and squash from the rig, Trail3D retains the path in world space. */
+static void swing_sync(const ent *e, rig *r) {
+  const char *bone = NULL;
+  t3_vec3 offset = {0};
+  if (e->player && e->st == S_ATK && !W.hitstop && e->t >= ATK[e->atk].a0-5 && e->t <= ATK[e->atk].a1) {
+    switch (e->atk) {
+    case A_PUNCH2: bone = "HandL"; break;
+    case A_PUNCH1:
+    case A_SPIN: bone = "HandR"; break;
+    case A_LAUNCH:
+    case A_DASH:
+    case A_KICK:
+      bone = "FootR";
+      offset = (t3_vec3){0,-.03f,.13f};
+      break;
+    default: break;
+    }
+  }
+  if (bone) cw_node3d_set_position(r->arc, rig_bone_point(&r->sr, bone, offset));
+  cw_node_set(r->arc, "emitting", cw_val_bool(bone != NULL));
+}
+
 /* secondary motion: every live character's springs, once per fixed tick after the animation */
 float g_spring_motion; /* debug: summed speed of every spring tip, so a probe can see the springs move */
 void chars_secondary(void) {
@@ -446,6 +469,9 @@ void chars_secondary(void) {
     }
     for (int k = 0; k < SB_MAX; k++) if (sr->b[k].bone) g_spring_motion += fabsf(sr->b[k].V.x) + fabsf(sr->b[k].V.y) + fabsf(sr->b[k].V.z);
     rig *rg = &RIGS[rig_of[i]];
+    /* The frame callback runs after the 3D pass. Update the trail here
+       so the tip follows this tick's pose even on a fast extension. */
+    if (rg->arc.id) swing_sync(e, rg);
     if (rg->skirt && rg->hips) { /* plumb while the hips stand, along the legs as the body goes down */
       const t3_mat4 *hw = &rg->hips->matrix_world;
       float sy = sqrtf(hw->e[4] * hw->e[4] + hw->e[5] * hw->e[5] + hw->e[6] * hw->e[6]);
@@ -2513,29 +2539,6 @@ static const float HAND_OFF[3] = { 0, -0.05f, 0.05f };
 /* Render probe for player one, each heel and toe in street space. */
 float g_soles[12];
 
-/* Sample the extension, leaving the return clean. The node inherits
-   facing and squash from the rig, Trail3D retains the path in world space. */
-static void swing_sync(const ent *e, rig *r) {
-  const char *bone = NULL;
-  t3_vec3 offset = {0};
-  if (e->player && e->st == S_ATK && !W.hitstop && e->t >= ATK[e->atk].a0-5 && e->t <= ATK[e->atk].a1) {
-    switch (e->atk) {
-    case A_PUNCH2: bone = "HandL"; break;
-    case A_PUNCH1:
-    case A_SPIN: bone = "HandR"; break;
-    case A_LAUNCH:
-    case A_DASH:
-    case A_KICK:
-      bone = "FootR";
-      offset = (t3_vec3){0,-.03f,.13f};
-      break;
-    default: break;
-    }
-  }
-  if (bone) cw_node3d_set_position(r->arc, rig_bone_point(&r->sr, bone, offset));
-  cw_node_set(r->arc, "emitting", cw_val_bool(bone != NULL));
-}
-
 void char_sync(ent *e) {
   if (!e->root.id) return;
   float x = render_x(e);
@@ -2548,7 +2551,6 @@ void char_sync(ent *e) {
   {
     /* the soft shadow on the ground: stays under the actor, smaller and fainter in the air */
     rig *r = &RIGS[rig_of[ent_index(e)]];
-    if (r->arc.id) swing_sync(e, r);
     float bs = 0.75f * BODY_SCALE[e->def] * (1.0f - 0.25f * cw_clampf(e->y, 0, 2) / 2.0f);
     cw_node3d_set_position(r->blob, (t3_vec3){ x, 0.03f, e->z });
     /* Separate sole shadows follow the foot roll from heel to toe.

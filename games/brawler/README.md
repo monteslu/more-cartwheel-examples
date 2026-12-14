@@ -63,7 +63,9 @@ pivot advances ahead of a punch, while the trailing heel lifts and the toes stay
 shadows follow each player’s soles.
 
 Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs dash node tests/brawler-dash.mjs`
-to double tap and attack with each hero on GL and WebGPU. During the running kick, Jet's
+to double tap and attack with each hero on GL and WebGPU. Repeat seven ticks later
+in the stride to catch the other leg position. The test measures heel and toe travel
+through first contact in world space. During the running kick, Jet's
 heel climbs, Mika and Dolly drive down, and Rook rises and settles. The stride solver
 keeps the shoes above the pavement during the three-tick blend. The kick holds its
 final pose through the return to guard. Check both transitions with live input, as
