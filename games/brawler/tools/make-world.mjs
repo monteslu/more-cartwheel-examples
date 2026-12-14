@@ -55,6 +55,7 @@ const DEFS = {
   brass: { set: null, tint: [.88,.43,.041], rough: .64, metal: .35 },
   tube: { set: null, tint: [.27,.25,.18], emissive: [1.35,1.08,.64] },
   oxide: { set: null, tint: [.38,.087,.022], rough: .62 },
+  sodium: { set: null, tint: [.21,.075,.03], emissive: [2.7,.53,.082] },
   rice_paper: { set: null, tint: [.21,.075,.03], emissive: [.95,.33,.065] },
   glow_orange: { set: null, emissive: [3.5, 1.2, 0.3] },
   screen: { set: null, emissive: [0.6, 1.6, 2.4] },
@@ -179,6 +180,14 @@ function freeBay(b, salt) {
   return -1;
 }
 
+// Both the baked shell and its removable detail share the same footprint.
+function freightStack(b) {
+  const x=b.cx+(hf(b.bi,33)-.5)*2;
+  const door=b.door<0 ? Infinity : b.x0+(b.door+.5)*BAY;
+  if (hf(b.bi,31)<=.45 || Math.abs(door-x)<=3.8) return null;
+  return {x,count:1+Math.floor(hf(b.bi,32)*2.99)};
+}
+
 function stageDressing(m, th, stage, B) {
   const { cx, w, h, zf, bi, x0, y0, n } = B;
   if (stage === 0) {
@@ -196,11 +205,10 @@ function stageDressing(m, th, stage, B) {
     }
   } else if (stage === 1) {
     // a stack of containers against some buildings
-    const doorX = B.door >= 0 ? x0 + (B.door + 0.5) * BAY : 1e9;
-    if (hf(bi, 31) > 0.45 && Math.abs(doorX - (cx + (hf(bi, 33) - 0.5) * 2)) > 3.8) { // never in front of the door
+    const stack = freightStack(B);
+    if (stack) {
       const mats = ['metal_red', 'metal_green', 'metal'];
-      const cw = 6.0, ch = 2.5, n = 1 + Math.floor(hf(bi, 32) * 2.99);
-      const cx0 = cx + (hf(bi, 33) - 0.5) * 2;
+      const cw = 6.0, ch = 2.5, {x:cx0,count:n} = stack;
       for (let k = 0; k < n; k++) {
         const mt = mats[Math.floor(hf(bi, 34 + k) * 3) % 3];
         m.box({ front: mt, back: mt, left: mt, right: mt, top: mt, bottom: mt }, [cx0, 0.17 + ch / 2 + k * ch, zf + 1.4], [cw, ch, 2.4], { uv: 2.4 });
@@ -622,6 +630,53 @@ writeProp('quay', m => {
       last=h;
     }
   }
+  // The long side faces the camera. Keep the colour of the corrugated
+  // shell visible between the corner posts and put the bars on the ends.
+  function freight(b, stack) {
+    const {x,count}=stack, front=b.zf+2.6;
+    for (let i=0;i<count;i++) {
+      const y=.17+i*2.5, id=b.bi*3+i;
+      for (const s of [-1,1]) {
+        const post=x+s*2.945;
+        box('steel_dark',post,y+1.25,front,.122,2.38,.143);
+        box('slate',x,y+1.25+s*1.174,front,5.88,.116,.108);
+        for (const h of [.12,2.38]) {
+          box('steel_dark',post,y+h,front,.205,.202,.202);
+          strip('slate',post-.051,y+h,post+.051,y+h,front+.105,.083);
+          for(let j=0;j<3;j++) {
+            const u=post-s*(.23+j*.14);
+            strip('packing',u-.03,y+h-.044,u+.03,y+h+.044,front+.063,.073);
+          }
+        }
+      }
+      const door=x+3;
+      for (const d of [.38,.96,1.44,2.02]) {
+        box('steel_dark',door+.041,y+1.25,front-d,.087,2.36,.047);
+        for (const h of [.28,1.19,2.2])
+          box('slate',door+.054,y+h,front-d,.12,.075,.13);
+        box('label',door+.094,y+.89,front-d+.117,.035,.049,.254);
+      }
+      // A setting sun over two wave crests distinguishes the shipping
+      // line from the directional arrows used for player guidance.
+      const logo=x+(id%2 ? -1.67 : 1.67), paper=front+.024;
+      const rim=j=>[logo+.44*Math.cos(j*Math.PI/18),y+1.32+.44*Math.sin(j*Math.PI/18),paper];
+      for (let j=0;j<18;j++)
+        m.tri('label',[logo,y+1.32,paper],rim(j),rim(j+1),[0,0,1],[0,0],[1,0],[0,1]);
+      for (const h of [1.15,.98]) {
+        const wave=(j,d)=>[logo+j*.049,y+h+.045*Math.sin(j*Math.PI/6)+d,paper];
+        for(let j=-12;j<12;j++)
+          m.quad('label',wave(j,-.04),wave(j+1,-.04),wave(j+1,.04),wave(j,.04),
+            [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+      }
+      for (let j=-2;j<=2;j++)
+        strip('label',x+j*1.14-.097,y+.22,x+j*1.14+.097,y+.22,paper,.067);
+      const u=x+(id%2 ? 2.48 : -2.48);
+      strip('label',u-.18,y+1.88,u+.18,y+1.88,paper,.37);
+      for (let j=0;j<4;j++)
+        strip('slate',u-.135,y+1.98-j*.067,u+(j%2 ? .013 : .14),y+1.98-j*.067,paper+.008,.028);
+      strip('oxide',u-.15,y+1.5,u+.15,y+1.5,paper,.16);
+    }
+  }
   // A rescue station on the blank panel beside each personnel door.
   function lifering(x,z) {
     box('slate',x,1.54,z,.94,1.17,.084);
@@ -679,12 +734,16 @@ writeProp('quay', m => {
     }
     // Skip the container stacks. Alternate a service entrance with a
     // roll-up freight door on the narrowest buildings.
-    if (b.door < 0 && hf(b.bi,31)>.45) continue;
+    const stack = freightStack(b);
+    if (stack) {
+      freight(b,stack);
+      continue;
+    }
     if (b.n===2 && b.bi%2===0) {
       const dx = b.door < 0 ? x : b.x0+(b.door+.5)*BAY;
       lifering(2*x-dx,z-.23);
       box('slate',dx,2.71,z+.22,1.86,.16,1.32);
-      box('rice_paper',dx,2.61,z+.81,1.34,.056,.08);
+      box('sodium',dx,2.61,z+.81,1.34,.056,.08);
       for (const side of [-1,1]) box('oxide',dx+side*.76,1.39,z,.114,2.45,.31);
       continue;
     }
@@ -697,7 +756,7 @@ writeProp('quay', m => {
     const open = b.bi%3===2;
     if (open) {
       // Warm light through the back grille behind strapped freight.
-      box('rice_paper',x,1.36,z+.104,w-.19,.58,.022);
+      box('sodium',x,1.36,z+.104,w-.19,.58,.022);
       for (let i=-4;i<=4;i++) box('slate',x+i*w*.095,1.36,z+.13,.054,.61,.046);
       for (let i=0;i<3;i++) {
         const px=x+(i-1)*.88;
@@ -718,7 +777,7 @@ writeProp('quay', m => {
     const panes = Math.floor(span/.45);
     for (let j=0;j<panes;j++) {
       const u=px+span*((j+.5)/panes-.5);
-      box(hf(b.bi,j+103)>.22 ? 'rice_paper' : 'steel_dark',u,2.16,z+.23,span/panes-.066,.45,.021);
+      box(hf(b.bi,j+103)>.22 ? 'sodium' : 'steel_dark',u,2.16,z+.23,span/panes-.066,.45,.021);
     }
     strip('slate',px-span/2,2.199,px+span/2,2.199,z+.248,.041);
     box('oxide',x,2.98,z+.25,w+.55,.24,.97);

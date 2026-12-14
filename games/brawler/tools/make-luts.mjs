@@ -9,7 +9,7 @@ const S = (x, k) => { const t = x * 2 - 1; const s = Math.sign(t) * Math.pow(Mat
 // shadows: tint added in the darks; highs: tint multiplied into the lights; sat: saturation; con: contrast; gam: midtone gamma
 const MOODS = {
   alley: { shadows: [0.01, 0.0, 0.03], highs: [1.08, 0.98, 0.88], sat: 1.12, con: 0.25, gam: 1.0 },
-  docks: { shadows: [0.0, 0.015, 0.03], highs: [0.9, 1.02, 1.1], sat: 0.85, con: 0.2, gam: 0.95 },
+  docks: { shadows: [0.0, 0.019, 0.042], highs: [1.035, 1.0, 0.955], sat: 1.15, con: 0.28, gam: 0.965 },
   arcade: { shadows: [0.03, 0.0, 0.05], highs: [1.05, 0.95, 1.1], sat: 1.3, con: 0.35, gam: 1.05 },
   factory: { shadows: [0.02, 0.005, 0.0], highs: [1.12, 0.98, 0.82], sat: 1.15, con: 0.3, gam: 1.0 },
 };
