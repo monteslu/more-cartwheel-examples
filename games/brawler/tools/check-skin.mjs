@@ -171,7 +171,7 @@ for (const name of names.length ? names : ALL) {
   let retention = 1, bendError = 0;
   // stretch over every clip
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
-  const plant = streetSpeed[name] ? {idle:1, idle2:1, idle3:1, idle_boxer:1, walk:.54, run:.36, sidestep:.30, shuffle:.62} : name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
+  const plant = streetSpeed[name] ? {idle:1, idle2:1, idle3:1, idle_boxer:1, walk:.54, run:.36, sidestep:.30, shuffle:.62} : name === 'dolly' ? { ...sharedPlants, hammer: 1, headbutt: 1, lariat: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
   const contacts = new Set();
   let drift = 0, gap = 0;
   const badStrides = new Set();
@@ -183,7 +183,7 @@ for (const name of names.length ? names : ALL) {
     const len = Math.max(...chans.map((c) => c.T[c.T.length - 1]));
     const check = pace && plant[an.name];
     const points = [[], []];
-    const kickArc = [];
+    const kickArc = [], headArc = [];
     // Keep the original 12 stretch samples. Add 84 poses for foot placement.
     const steps = check ? 96 : 12;
     for (let f = 0; f <= steps; f++) {
@@ -288,6 +288,22 @@ for (const name of names.length ? names : ALL) {
           // Check strike height through the active frames from sim.c.
           // Only the support leg plants, and a dash has a flight phase.
           // Both soles settle on frame four and hold through compression.
+          if (an.name === 'headbutt' && !k && tick>=14 && tick<=23)
+            headArc.push(joint('Head')[13]);
+          if (an.name === 'lariat') {
+            // Measure each boot plant separately in street coordinates.
+            // Root motion ends on tick 32, then the rear foot gathers.
+            if (sole < -.006) badStrikes.add(an.name);
+            const step = Math.min(5,Math.floor(tick/8));
+            if (step<5 && step%2!==k) {
+              if (Math.abs(tick%8-4)<.5 && sole<.08) badStrikes.add(an.name);
+              continue;
+            }
+            const mark = step===5 && !k ? 4 : step;
+            (points[mark] ??= []).push([m[12],m[14]+Math.min(tick,32)*3.4/60]);
+            gap = Math.max(gap,Math.abs(sole));
+            continue;
+          }
           if (an.name === 'knee' && k===1) {
             if (tick>=9 && tick<=13) {
               const knee = joint('LowerLegR');
@@ -426,6 +442,8 @@ for (const name of names.length ? names : ALL) {
       if (!heights.length || stuck || Math.max(...heights) - Math.min(...heights) < .06)
         badStrikes.add(an.name+' follow-through');
     }
+    if (check && an.name==='headbutt' && !(headArc[0]-Math.min(...headArc)>.04))
+      badStrikes.add('headbutt follow-through');
     if (check) for (const foot of points) {
       for (const [x,z] of foot) for (const [x0,z0] of foot)
         drift = Math.max(drift, Math.hypot(x-x0, z-z0));

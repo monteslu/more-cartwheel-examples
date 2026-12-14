@@ -510,14 +510,8 @@ clip('spin', 0.7, false, (t) => {
 });
 // Dolly's own moves (the windows are the shared attacks': hammer = finisher, headbutt = kick, lariat = spin)
 clip('hammer', 42/60, false, () => GUARD, ['dolly']);
-const BUTT_BACK = G({ Hips: { p: [0, -0.08, -0.08] }, Spine: { r: [-0.35, 0, 0] }, Chest: { r: [-0.2, 0, 0] }, Head: { r: [-0.35, 0, 0] }, UpperArmL: { r: [-1.2, 0, 0.3] }, UpperArmR: { r: [-1.2, 0, -0.3] }, LowerArmL: { r: [-1.6, 0, 0] }, LowerArmR: { r: [-1.6, 0, 0] } });
-const BUTT_IN = G({ Hips: { p: [0, -0.1, 0.16] }, Spine: { r: [0.55, 0, 0] }, Chest: { r: [0.3, 0, 0] }, Head: { r: [0.5, 0, 0] }, UpperArmL: { r: [-1.5, 0, 0.3] }, UpperArmR: { r: [-1.5, 0, -0.3] }, LowerArmL: { r: [-1.1, 0, 0] }, LowerArmR: { r: [-1.1, 0, 0] }, UpperLegL: { r: [-0.6, 0, 0.1] }, LowerLegL: { r: [0.65, 0, 0] }, UpperLegR: { r: [0.3, 0, -0.1] }, LowerLegR: { r: [0.3, 0, 0] } });
-clip('headbutt', 0.56, false, keyed([[0, GUARD], [0.17, BUTT_BACK, 'io'], [0.25, BUTT_IN, 'in'], [0.38, BUTT_IN, 'io'], [0.56, GUARD, 'io']]), ['dolly']);
-clip('lariat', 0.72, false, (t) => { // a running clothesline: one arm straight out from the shoulder, chest leading
-  const run = walkPose(t, 0.36, true), arm = { UpperArmR: { r: [-1.5, 0.55, 0] }, LowerArmR: { r: [-0.1, 0, 0] }, UpperArmL: { r: [-0.5, -0.1, 0.5] }, LowerArmL: { r: [-1.7, 0, 0] }, Hips: { p: [0, -0.1, 0], r: [0, -0.5, 0] }, Spine: { r: [0.2, -0.25, 0] }, Chest: { r: [0.1, -0.3, 0] }, Head: { r: [0, 0.5, 0] } };
-  const hold = merge(run, arm);
-  return t < 0.1 ? lerpPose(GUARD, hold, EASE.io(t / 0.1)) : t < 0.56 ? hold : lerpPose(hold, GUARD, EASE.io((t - 0.56) / 0.16));
-}, ['dolly']);
+clip('headbutt', 33/60, false, () => GUARD, ['dolly']);
+clip('lariat', 42/60, false, () => GUARD, ['dolly']);
 clip('block', 0.5, true, (t) => { const b = S((t / 0.5) * PI * 2); return G({ Hips: { p: [0, -0.14, 0] }, Spine: { r: [0.2, 0, 0] }, UpperArmL: { r: [-1.15 + b * 0.04, 0.35, 0.05] }, LowerArmL: { r: [-2.35, 0, 0] }, UpperArmR: { r: [-1.15 - b * 0.04, -0.35, -0.05] }, LowerArmR: { r: [-2.35, 0, 0] }, Head: { r: [0.25, 0, 0] } }); });
 
 // a 1950s tough: fists up high by the chin, a bounce on the toes, the comb run back through the pompadour (a taunt), a
@@ -2128,6 +2122,7 @@ function materials(glb, sp) {
 const strike = (peak) => (u) => ss(0, peak, u) * (1 - 0.55 * ss(0.72, 1, u)); // build to the blow, ease off on recovery
 const hitEnv = (u) => ss(0, 0.12, u) * (1 - 0.6 * ss(0.45, 1, u));
 const CLIP_FACE = {
+  headbutt: (u) => [['effort', strike(.42)(u)]], lariat: (u) => [['shout', strike(.22)(u)]],
   run: () => [['effort', 0.4]], jump: (u) => [['effort', 0.6 * Math.sin(u * PI)]],
   backfist: (u) => [['snarl', strike(.24)(u)]],
   launcher: (u) => [['shout', strike(.39)(u)]], hammer: (u) => [['effort', strike(.48)(u)]],
@@ -2566,6 +2561,52 @@ function grapplePose(sp,p,name,f) {
     .18*lift+.39*drive,.29*lift+.33*drive,.061+.048*lift,-.39+.32*lift);
 }
 
+// Dolly loads the rear leg, drives from the hips and follows through
+// with the neck. Keep the feet at the guard marks throughout the hit.
+function dollyPose(sp,p,name,f) {
+  const [drop,lead,trail] = styles.dolly;
+  if (name === 'headbutt') {
+    const load = ss(0,8,f)*ss(14,8,f);
+    const drive = ss(7,15,f)*ss(33,21,f);
+    const follow = ss(13,22,f)*ss(31,22,f);
+    const lean = .18-.52*load+.51*drive+.18*follow;
+    p.Hips = {p:[.045*drive-.04*load,-drop-.055*load-.068*drive-.044*follow,.137*drive-.082*load],r:[0,.08*drive,0]};
+    legTo(sp,p,'L',1,lead,0,0,.061,.09);
+    legTo(sp,p,'R',-1,-trail,0,0,.061,-.39);
+    p.Spine = {r:[.58*lean,0,0]};
+    p.Chest = {r:[.42*lean,-.09*drive,.06*follow]};
+    p.Head = {r:[-.16-.12*load+.45*ss(10,16,f)*ss(26,16,f)-.19*follow,0,0]};
+    for (const [sd,s] of [['L',1],['R',-1]]) {
+      p['UpperArm'+sd] = {r:[-.65-.32*load+.54*drive+.15*s*follow,-s*.16,s*(.38+.19*drive)]};
+      p['LowerArm'+sd] = {r:[-2+.64*drive+.24*follow,0,s*.16]};
+    }
+    return;
+  }
+  // sim.c carries the root for 32 ticks. Alternate support every
+  // eight ticks, then set the rear boot back under the guard.
+  const rate = 3.4/60/sp.scale, travel = rate*Math.min(32,f);
+  const hit = ss(0,9,f)*ss(42,33,f), stride = S(PI*f/8);
+  p.Hips = {p:[-.032*stride*hit,-drop-.044*hit+.027*stride*stride*hit,0],r:[0,-.12*hit,0]};
+  for (const [sd,s,start,offset] of [['L',1,lead,8],['R',-1,-trail,0]]) {
+    let z=start, lift=0;
+    for (let a=offset; a<=32; a+=16) {
+      const u=ss(a,a+8,f);
+      z+=(Math.min(a+8,32)*rate+start-z)*u;
+      lift+=.145*4*u*(1-u);
+    }
+    // Right foot lands ahead on its two running steps.
+    if (sd==='R') z+=(lead+trail)*(ss(0,8,f)-ss(32,40,f));
+    legTo(sp,p,sd,s,z-travel,lift,1.6*lift,.061,s>0?.09:-.39+.29*hit);
+  }
+  p.Spine = {r:[.12+.17*hit,-.24*hit,0]};
+  p.Chest = {r:[.06+.025*stride*hit,-.43*hit,.045*hit]};
+  p.Head = {r:[-.16-.14*hit,.72*hit,0]};
+  p.UpperArmR = {r:[-.65-.96*hit,.48*hit,-.38+.24*hit]};
+  p.LowerArmR = {r:[-2+1.83*hit,0,0]};
+  p.UpperArmL = {r:[-.65+(.71+.38*stride)*hit,-.16,.38]};
+  p.LowerArmL = {r:[-2+.69*hit,0,0]};
+}
+
 function fighterPose(sp, clip, t, pose, T) {
   const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
   const walk = shuffle || name === 'walk', run = name === 'run';
@@ -2656,6 +2697,7 @@ function fighterPose(sp, clip, t, pose, T) {
       p[eye] = {r:[pitch*look,gaze*look,0]};
     }
   }
+  if (name === 'headbutt' || name === 'lariat') dollyPose(sp,p,name,t*60);
   if (name === 'backfist') backfistPose(sp,p,t*60);
   if (name === 'launcher') launcherPose(sp,p,t*60);
   if (name === 'grab' || name === 'knee' || name === 'throw') grapplePose(sp,p,name,t*60);
@@ -2750,7 +2792,7 @@ function emit(sp) {
     // playback times when the engine interpolates the hip translation.
     const pivot = sp.hero && c.name === 'spin' && sp.name !== 'dolly';
     const stepping = sp.hero && ['punch1','punch2','launcher','backfist'].includes(c.name);
-    const strike = ['kick','dashkick','stomp','land','jumpkick','finisher','hammer','throw','knee'].includes(c.name);
+    const strike = ['headbutt','lariat','kick','dashkick','stomp','land','jumpkick','finisher','hammer','throw','knee'].includes(c.name);
     const samples = pivot || stepping ? 120 : sp.hero && strike ? 60 : 30;
     // Fifty intervals put exact keys on both heel contacts and both toe-offs.
     const n = travelSpeed[sp.name] && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
