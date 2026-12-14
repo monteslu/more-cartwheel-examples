@@ -2737,6 +2737,62 @@ function recoilPose(sp,p,name,f) {
   }
 }
 
+// Between exchanges each fighter resets their guard in two beats. The
+// wrists finish after the elbows. Keep the planted lower body, and leave
+// both ends of the loop in the same guard as the locomotion blend.
+function resetGuard(name,p,t) {
+  const beat = (start,peak,end) => ss(start,peak,t)*ss(end,peak,t);
+  const turn = (joint,amount,x,y,z) => {
+    p[joint].r=add(p[joint].r,mul([x,y,z],amount));
+  };
+  if (name==='rook') {
+    // Roll one shoulder through, protect the chin with the other fist.
+    const roll=beat(.08,.48,1.04), cover=beat(.32,.78,1.42);
+    turn('Spine',roll,.075,.12,-.06);
+    turn('Chest',roll,.06,.19,-.1);
+    turn('Head',roll,-.06,-.26,.12);
+    turn('UpperArmL',roll,-.41,-.16,.11);
+    turn('LowerArmL',roll,.28,0,-.06);
+    turn('UpperArmR',cover,-.18,.11,.06);
+    turn('HandL',beat(.22,.62,1.15),-.22,.27,0);
+  } else if (name==='mika') {
+    // Slip behind the lead glove and weave back under the rear one.
+    const slip=beat(.08,.43,.88), weave=beat(.57,.99,1.55);
+    const duck=beat(.24,.71,1.27), side=slip-weave;
+    turn('Spine',side,0,-.085,-.16);
+    turn('Chest',side,0,-.18,-.13);
+    turn('Chest',duck,.23,0,0);
+    turn('Head',duck,-.21,0,0);
+    turn('Head',side,0,.24,.13);
+    turn('UpperArmL',slip,-.26,.13,-.08);
+    turn('LowerArmL',slip,-.24,0,-.12);
+    turn('UpperArmR',weave,-.28,-.09,.06);
+    turn('LowerArmR',weave,-.15,0,.07);
+  } else if (name==='jet') {
+    // Check the distance twice with an open hand. Stop short of a jab.
+    const check=beat(.13,.43,.77)+.72*beat(.77,.99,1.48);
+    turn('Chest',check,.06,-.14,0);
+    turn('Head',check,-.09,.11,0);
+    turn('UpperArmL',check,-.58,.06,-.09);
+    turn('LowerArmL',check,.57,0,-.11);
+    turn('HandL',beat(.22,.52,.81)+beat(.84,1.09,1.52),.37,.54,0);
+    turn('UpperArmR',check,.08,0,-.2);
+  } else if (name==='dolly') {
+    // Draw the elbows back, square up and open each hand for the clinch.
+    const brace=beat(.06,.53,1.34);
+    turn('Spine',brace,-.16,.08,0);
+    turn('Chest',brace,-.11,.16,0);
+    turn('Head',brace,.15,-.17,0);
+    for (const [side,s] of [['L',1],['R',-1]]) {
+      const gather=beat(.48-.15*s,.95-.15*s,1.69);
+      turn('UpperArm'+side,brace,.29,0,.32*s);
+      turn('LowerArm'+side,gather,-.28,0,-.16*s);
+      turn('Fing'+side+'1',gather,0,0,.32*s);
+      turn('Fing'+side+'2',gather,0,0,.31*s);
+    }
+  }
+}
+
 function fighterPose(sp, clip, t, pose, T) {
   const name = clip.name, reaction = sp.hero && reactions.has(name);
   const idle = reaction || name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
@@ -2765,7 +2821,7 @@ function fighterPose(sp, clip, t, pose, T) {
     const twist = strideOut ? (run ? .19 : .106)*rock - turn*(run ? .08 : .22) - p.Hips.r[1] : 0;
     p.Spine = {r:[curl*.68+.024*spring,strideOut ? twist*.43 : -turn*.46,-roll*.035]};
     p.Chest = {r:[curl*.32+.024*roll,strideOut ? twist*.57 : -turn*.41-(idle ? .044 : .21)*rock,.042*roll]};
-    const toss = name === 'idle2' ? pose.Head.r[2]*.55 : 0;
+    const toss = !sp.hero && name === 'idle2' ? pose.Head.r[2]*.55 : 0;
     const steady = -twist-p.Hips.r[1];
     p.Neck = {r:[.19,strideOut ? steady*.42 : turn*.42,-.018*roll]};
     p.Head = {r:[-curl-.123-.022*spring,strideOut ? steady*.58 : turn*.52+(idle ? .052 : .29)*rock,toss]};
@@ -2803,6 +2859,7 @@ function fighterPose(sp, clip, t, pose, T) {
       }
     }
   }
+  if (sp.hero && name === 'idle2') resetGuard(sp.name,p,t);
   if (name === 'idle_portrait') {
     // The camera is offset to the right of a three-quarter guard.
     // Split the turn over the neck and skull. Keep the eyes on the lens

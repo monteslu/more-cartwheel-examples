@@ -216,7 +216,7 @@ for (const name of names.length ? names : ALL) {
     const len = Math.max(...chans.map((c) => c.T[c.T.length - 1]));
     const check = pace && plant[an.name];
     const points = [[], []];
-    const kickArc = [], headArc = [];
+    const kickArc = [], headArc = [], guard = [];
     // Keep the original 12 stretch samples. Add 84 poses for foot placement.
     const steps = check ? 96 : 12;
     for (let f = 0; f <= steps; f++) {
@@ -239,6 +239,10 @@ for (const name of names.length ? names : ALL) {
         contacts.add(an.name);
         const tick = t*60;
         const joint = id => W(joints[jname.indexOf(id)]);
+        if (speed[name] && an.name==='idle2') {
+          const head=joint('Head'), left=joint('HandL'), right=joint('HandR');
+          guard.push([head[12],left[14],left[13]-joint('UpperArmL')[13],right[14],left[12]-right[12]]);
+        }
         // In a closed guard the thumb crosses the middle and index
         // fingers. Measure in the hand frame, in units of thumb length.
         // Dolly's clinch and Jet's measuring hand are open between strikes.
@@ -486,6 +490,18 @@ for (const name of names.length ? names : ALL) {
       });
       if (!heights.length || stuck || Math.max(...heights) - Math.min(...heights) < .06)
         badStrikes.add(an.name+' follow-through');
+    }
+    if (guard.length) {
+      // Compare two beats with the starting guard in world metres.
+      const [start,half,between,second,end]=[0,.25,.375,.5,1].map(u=>guard[Math.round(u*steps)]);
+      if (start.some((x,i)=>Math.abs(x-end[i])>.001)) throw new Error(name+' guard loop jumps');
+      const gesture={
+        rook:half[3]-start[3]>.10 && half[1]-start[1]>.07,
+        mika:half[0]-start[0]>.05 && start[0]-second[0]>.09,
+        jet:Math.min(half[1],second[1])-between[1]>.045 && Math.min(half[2],second[2])>-.045,
+        dolly:half[4]-start[4]>.12 && half[4]-second[4]>.06,
+      };
+      if (!gesture[name]) throw new Error(name+' missing guard gesture');
     }
     if (check && an.name==='headbutt' && !(headArc[0]-Math.min(...headArc)>.04))
       badStrikes.add('headbutt follow-through');
