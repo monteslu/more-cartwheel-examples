@@ -32,7 +32,7 @@ const DEFS = {
   plaster_white: { set: 'plaster_white' }, roof_tiles: { set: 'roof_tiles' }, shoji: { set: 'shoji', emissive: [0.76, 0.42, 0.2] },
   lacquer_red: { set: 'lacquer', tint: [0.42, 0.05, 0.03], rough: 0.35, metal: 0 }, lacquer_black: { set: 'lacquer', tint: [0.04, 0.035, 0.03], rough: 0.3, metal: 0 },
   bark: { set: 'bark' }, leaves_pink: { set: 'leaves', tint: [0.95, 0.62, 0.72] }, leaves_green: { set: 'leaves', tint: [0.2, 0.32, 0.14] }, leaves_dark: { set: 'leaves', tint: [0.12, 0.2, 0.1] },
-  rock: { set: 'rock' }, mountain: { set: 'rock', tint: [0.42, 0.48, 0.58] }, mountain_far: { set: 'rock', tint: [0.5, 0.58, 0.72] },
+  rock: { set: 'rock' }, mountain: { set: 'rock', tint: [.11,.19,.31], emissive: [.015,.048,.105] }, mountain_far: { set: 'rock', tint: [.25,.32,.48], emissive: [.088,.082,.14] },
   bag: { set: 'paint_metal', tint: [0.02, 0.02, 0.025], rough: 0.25, metal: 0 },
   bulb: { set: null, emissive: [9, 6.5, 3.6] }, bulb_warm: { set: null, emissive: [6, 3.6, 1.6] }, red_light: { set: null, emissive: [12, 0.6, 0.4] },
   neon_pink: { set: null, emissive: [5, 0.7, 2.6] }, neon_cyan: { set: null, emissive: [0.5, 3.6, 4.8] }, neon_amber: { set: null, emissive: [5, 2.8, 0.5] }, neon_violet: { set: null, emissive: [2.2, 0.7, 5] },
@@ -391,11 +391,22 @@ function garden(m) {
       m.box('lacquer_red',[x+i*w/6,y+1,z+w*.5],[.15,2.1,.16]);
       if (i<3) m.box('paper_lamp',[x+(i+.5)*w/6,y+1.29,z+w*.5],[w/12,.76,.08]);
     }
+    for (const h of [1.16,1.53])
+      m.box('wood_dark',[x,y+h,z+w*.5+.061],[w,.055,.046]);
     const rows = [0,.1,.45,1].map(t => Array.from({length:25},(_,i)=>{
       const u=(i-12)/12;
       return [x+w*(1-.6*t)*u,y+1.84+.61*u**4*(1-t)+1.12*t*t,z+w*(1-.6*t)];
     }));
     m.sheet('roof_tiles',rows,{uv:1.8,twoSided:true});
+    // The sun catches the outer corners, the railing sits in shade.
+    for (const h of [.26,.57]) m.box('lacquer_red',[x,y+h,z+.68*w],[1.44*w,.08,.11]);
+    m.box('wood_dark',[x,y+.15,z+.58*w],[1.49*w,.2,.27*w]);
+    for (let i=-5;i<=5;i++) m.box('lacquer_black',[x+i*w*.14,y+.38,z+.68*w],[.063,.55,.09]);
+    for (const side of [-1,1]) {
+      const [ex,ey,ez]=rows[0][side<0?1:23];
+      m.cyl('brass',[ex,ey-.24,ez],.033,.48,{n:5});
+      m.sphere('lantern_red',[ex,ey-.6,ez],.13,.2,.13,{n:7,rings:4});
+    }
     for(let i=0;i<24;i++) beam('lacquer_black',rows[0][i],rows[0][i+1],.095);
   }
   m.cyl('brass',[2.8,10,-46],.18,2.4,{r1:.025});
@@ -426,6 +437,47 @@ function garden(m) {
       start=end;
     }
   }
+}
+
+// The camera travels horizontally. Give each saddle its own depth so the
+// ridges separate as the fight moves, with the bell tower in the low pass.
+function valley(m) {
+  function ridge(depth,mat,seed,heights,trees) {
+    const n=240;
+    const crest=Array.from({length:n+1},(_,i)=>{
+      const q=i/n*(heights.length-1), j=Math.min(heights.length-2,Math.floor(q));
+      const rise=heights[j]+(heights[j+1]-heights[j])*(q-j);
+      const crags=.006*Math.sin(i*.47+seed)+.003*Math.sin(i*1.17)+.006*(hf(i,seed)-.5);
+      return [(i/n-.5)*1.36*depth,1.4+depth*(rise+crags),-depth*(1+.046*Math.cos(i*.14+seed))];
+    });
+    // Spurs fan out from the crest. Keep their rock folds broad at this scale.
+    const rows=[1,.54,.22,0].map(t=>crest.map(([x,y,z],i)=>[
+      x+depth*.025*t*Math.sin(i*.16),y-(y+depth*.09)*t,
+      z+depth*t*(.18+.044*Math.sin(i*.27+seed)+.025*Math.cos(i*.53))
+    ]));
+    m.sheet(mat,rows,{up:[0,0,1],uv:.16*depth});
+    if (!trees) return;
+    // Staggered whorls of cedar foliage. Set each trunk into the slope
+    // between two exact crest samples, including steep sections.
+    for(let i=0;i<n;i++) {
+      const a=crest[i], b=crest[i+1];
+      for(let k=0;k<2;k++) {
+        const id=2*i+k, f=(k+hf(id,seed+4))*.5;
+        const [x,y,z]=a.map((v,j)=>v+(b[j]-v)*f);
+        const h=(.009+.028*hf(id,seed+5))*(.78+.24*Math.cos(i*.19))*depth;
+        const lean=h*(hf(id,seed+6)-.5)*.18;
+        for(let l=0;l<3;l++) {
+          const w=h*(.22-.041*l)*(.68+.67*hf(id,seed+10+l));
+          const base=y+h*(.24*l-.16), cx=x+lean*l/3;
+          m.tri(mat,[cx-w,base,z],[cx+w,base+(.24*hf(id,seed+14+l)-.12)*h,z],[cx+lean*.5,base+h*(.52+.15*hf(id,seed+19+l)),z],
+            [0,.28,.96],[0,1],[1,1],[.5,0]);
+        }
+      }
+    }
+  }
+  ridge(111,'mountain_far',31,[.18,.27,.14,.10,.16,.132,.075,.109,.062,.043,.092,.16,.128,.23,.15,.12,.18],false);
+  ridge(62,'mountain',53,[.16,.12,.11,.18,.10,.075,.048,.042,.008,-.016,.027,.093,.12,.084,.16,.11,.14],true);
+  ridge(29,'leaves_dark',67,[.09,.13,.06,.11,.052,.021,.004,-.019,-.025,-.022,-.002,.042,.058,.13,.08,.15,.12],true);
 }
 
 function stage3() {
@@ -462,7 +514,8 @@ function stage3() {
   tree(m, -14.5, -1.0, 3.8, 1.5, 'leaves_pink', 2);
   tree(m, 12, -3.8, 5.2, 1.6, 'leaves_green', 3, true);
   tree(m, 14.8, -1.2, 4.2, 1.3, 'leaves_dark', 4, true);
-  for (let i = 0; i < 9; i++) if(i!==4 && i!==5) tree(m, -24 + i * 6 + hf(i, 41) * 3, -16 - hf(i, 42) * 6, 6 + hf(i, 43) * 4, 2.2, i % 2 ? 'leaves_dark' : 'leaves_green', 10 + i, true);
+  // Leave the central pass clear of the low polygon garden canopies.
+  for (let i = 0; i < 9; i++) if(i<3 || i>5) tree(m, -24 + i * 6 + hf(i, 41) * 3, -16 - hf(i, 42) * 6, 6 + hf(i, 43) * 4, 2.2, i % 2 ? 'leaves_dark' : 'leaves_green', 10 + i, true);
   stoneLantern(st, m, -7.6, -4.4, 0); stoneLantern(st, m, 7.6, -4.4, 1);
   // a weapon rack and a drum on the veranda
   m.box('wood_dark', [-4.2, 1.3, -7.2], [2.2, 0.08, 0.2], { uv: 1 }); m.box('wood_dark', [-4.2, 1.9, -7.2], [2.2, 0.08, 0.2], { uv: 1 });
@@ -472,9 +525,7 @@ function stage3() {
   for (let i = 0; i < 6; i++) { const x = (i < 3 ? -1 : 1) * [1.98, 3.47, 6.4][i%3]; st.part('Lamp' + i, [x, 4.8 - .23*(i%3), -5.3], (p) => { p.box('steel_dark', [0, .1, 0], [.02, 1.34, .02], { uv: 1 });
     for (const y of [-.43,-1.17]) p.cyl('lacquer_black',[0,y,0],.17,.07,{n:16});
     p.sphere(i%3 ? 'lantern_red':'paper_lamp', [0,-.8,0], .26,.43,.26, { n: 12, rings: 8, bump: (a, b, c) => 1 + 0.04 * Math.cos(Math.atan2(c, a) * 12) }); }); }
-  // mountains: layers of rock ridges fading into the haze
-  for (let i = 0; i < 7; i++) { const x = -160 + i * 55 + hf(i, 51) * 20, h = 60 + hf(i, 52) * 70; m.sphere('mountain', [x, -10, -170 - hf(i, 53) * 40], 45 + hf(i, 54) * 25, h, 40, { n: 18, rings: 10, uv: 12, bump: (a, b, c) => 1 + 0.12 * Math.sin(a * 5 + i) * Math.cos(c * 4) + 0.06 * Math.sin(b * 13 + i) }); }
-  for (let i = 0; i < 6; i++) { const x = -260 + i * 100 + hf(i, 61) * 30, h = 120 + hf(i, 62) * 80; m.sphere('mountain_far', [x, -20, -380 - hf(i, 63) * 60], 90 + hf(i, 64) * 40, h, 60, { n: 18, rings: 10, uv: 20, bump: (a, b, c) => 1 + 0.1 * Math.sin(a * 4 + i * 2) * Math.cos(c * 3) }); }
+  valley(m);
   // the courtyard ends in a low wall with a gate looking out over the valley
   m.box('plaster_white', [0, 0.6, -14.5], [40, 1.2, 0.5], { uv: 2 }); m.box('roof_tiles', [0, 1.3, -14.5], [40.6, 0.2, 1.0], { uv: 2.2 });
   st.write('stage3.glb');
