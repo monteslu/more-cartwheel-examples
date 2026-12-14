@@ -3606,15 +3606,18 @@ static void sk_firs(void) {
       float light=.71f+1.07f*sk_rnd(&rs);
       /* Offset alternate boughs along the trunk. The centre seam
        * catches light above each dark skirt and keeps the crown round
-       * when seen against the sky. Use fewer tiers on distant shelves. */
-      int stride = r < 85 ? 3 : 2;
-      int tiers = stride==3 ? 7 : 4;
+       * when seen against the sky. Allocate tiers by angular height
+       * from the causeway. Small crowns share a two-vertex strip. */
+      float size = h/r;
+      if (size < .038f && tree%2) continue;
+      int stride = size > .088f ? 3 : 2;
+      int tiers = size > .073f ? 7 : size > .049f ? 4 : 3;
       uint32_t seed = 1237u + 32u*clump + tree;
       for (int k=0; k<=2*tiers+2; k++) {
         bool tip = k==2*tiers+2, branch = k>=2 && !(k%2);
         float level = k<2 ? -.13f+.26f*k : .15f+.85f*(k-2)/(2*tiers);
         float radius = k<2 ? .095f : tip ? .012f : (.96f-level*.84f)*(branch ? 1.2f : .62f);
-        for (int side=-1;side<=1;side+=4-stride) {
+        for (int side=-1;side<=1;side+=(stride==3 ? 1 : 2)) {
           float x = side*w*radius*(.63f+.68f*sk_rnd(&seed))+level*lean;
           float lift = side ? .43f*(sk_rnd(&seed)-.5f) : .23f;
           t3_vec3 pos=sk_add(p,sk_mul(right,x));
