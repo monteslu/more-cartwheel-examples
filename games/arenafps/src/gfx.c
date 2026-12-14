@@ -443,6 +443,38 @@ static void tiles(float u, float v, texel *t, float cr, float cg, float cb, floa
 static void g_tiles_sand(float u, float v, texel *t) { tiles(u, v, t, .66f, .55f, .45f, .30f, 600); }
 static void g_tiles_slate(float u, float v, texel *t) { tiles(u, v, t, 0.34f, 0.38f, 0.4f, 0.3f, 610); }
 
+/* Terraces after rain. Stagger the head joints and cut each slab
+ * across a slightly different part of the slate bed. All noise periods
+ * close on the 5.6 m repeat, including the shear along the grain. */
+static void g_wet_slate(float u, float v, texel *t) {
+  int row = (int)(v*8);
+  float x = u*5 + (row&1)*.5f, y = v*8;
+  int col = (int)x % 5;
+  float id = h01(col,row,912), hue = h01(col,row,913);
+  float grit = h01((int)(u*N),(int)(v*N),914);
+  float rough = fbm(u,v,42,3,915);
+  float face = fbm(u,v,7,4,916);
+  float bed = fbm(u+id,v*4+u+hue+.041f*face,9,3,917);
+  float seam = 1-clamp01(18*fabsf(bed-.57f));
+  float edge = fminf(1.6f*fabsf(fractf(x+.5f)-.5f),fabsf(fractf(y+.5f)-.5f));
+  edge += .026f*(rough-.5f)+.019f*(grit-.5f);
+  float joint = 1-smooth(clamp01((edge-.003f)*65));
+  float lip = 1-smooth(clamp01(edge*28));
+  /* Low spots fill first. Broader damp margins darken the stone before
+   * standing water levels the grain and sharpens the specular lobe. */
+  float low = fbm(u,v,3,4,918)+.22f*(face-.5f)+.11f*(rough-.5f)+.07f*(id-.5f);
+  float damp = smooth(clamp01((low-.36f)*4.2f));
+  float pool = smooth(clamp01((low-.56f)*16));
+  float tone = .42f+.105f*(id-.5f)+.08f*(face-.5f)+.075f*(bed-.5f)
+             +.08f*(rough-.5f)+.046f*(grit-.5f)+.027f*seam;
+  tone = mixf(tone,.23f,joint)*(1-.2f*damp);
+  rgb(t,tone*(.91f+.09f*(hue-.5f)),tone,tone*(1.07f-.08f*(hue-.5f)));
+  float relief = .031f*(rough-.5f)+.01f*(grit-.5f)+.023f*(bed-.5f)-.004f*seam;
+  t->h = .51f + relief*(1-.92f*pool) - (.071f*lip+.068f*joint)*(1-.68f*pool);
+  t->rough = mixf(.74f-.24f*damp+.13f*(bed-.5f)+.12f*joint,.19f,pool);
+  t->ao = 1-.29f*joint-.09f*lip;
+}
+
 /* ashlar stone: courses a quarter tile... an eighth high (0.5 m), random lengths, recessed mortar, weathering */
 static void g_blocks(float u, float v, texel *t) {
   float rowf = v * 8;
@@ -698,9 +730,9 @@ static void g_truck(float u,float v,texel *t) {
 }
 
 static const gen_fn GEN[TEX_KINDS] = { g_dirt, g_concrete, g_rubber, g_paint, g_rust, g_steel, g_wood, g_gravel, g_grass, g_chain, g_glass, g_primer,
-                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field, g_fieldstone, g_truck };
+                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field, g_fieldstone, g_truck, g_wet_slate };
 static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 2.5f, 4, 1, 5, 1.5f, 3, 3, 2, 2, 0.5f, 1.5f,
-                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f, 3.35f, 3.2f };
+                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f, 3.35f, 3.2f, 3.6f };
 
 static tex_set SETS[TEX_KINDS];
 static float ANISO = 8; /* the sets' anisotropic filtering (tex_anisotropy) */

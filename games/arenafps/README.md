@@ -144,6 +144,17 @@ node deps/cartwheel-engine/tools/with-gpu-suite.mjs mill node tests/arenafps-mil
 node deps/cartwheel-engine/tools/with-gpu-suite.mjs ridge node games/arenafps/tools/battle-shots.mjs gl --only quarry-mill,relay-barn,depot-shed,orchard,crossroads-ridge,overview
 ```
 
+The Terraces deck uses staggered slate. A single dampness field darkens the
+stone, smooths the grain in puddles and brings out the wall lamps in patches.
+It occupies the existing floor draw. The roof accents in other arenas still
+use dry slate. Check both renderers from the south walkway at 1080p and inspect
+the frames in `out/arena-slate`. The foreground should retain the grain without
+a bright grid, and the lamps should catch the wet areas below the stairs.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs slate node tests/arenafps-slate.mjs
+```
+
 For the CSG arenas, tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
 tool into levels/*.cwcsg and checks their flow (loops, dead ends, how far spawns are from the power items).
 

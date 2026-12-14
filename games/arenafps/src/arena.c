@@ -112,7 +112,7 @@ static const kmat KMAT[ARENAS][K_KINDS] = {
     [K_LAMP] = { TEX_GLASS, 1, 1, 0, 0.3f, { 1, 1, 1 } },
   },
   { /* TERRACES: slate tiles, formed concrete, teal panels, hazard lips */
-    [K_FLOOR] = { TEX_TILES_SLATE, 4, 1, 0, 1, { 1, 1, 1 } },
+    [K_FLOOR] = { TEX_WET_SLATE, 5.6f, 1, 0, 1, { 1, 1, 1 } },
     [K_WALL] = { TEX_SLAB, 2.5f, 1, 0, 1, { 0.92f, 0.92f, 0.95f } }, /* at 4 m a repeat its pits blur into blocks at arm's length */
     [K_ACCENT] = { TEX_PANEL_TEAL, 4, 1, 0.1f, 1, { 1, 1, 1 } },
     [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.85f, 1, { 0.42f, 0.44f, 0.47f } },
