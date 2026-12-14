@@ -1337,10 +1337,10 @@ t3_texture *tex_schist(void) {
 
 /* Sample the same triangle split as sk_ground. Each vertex falls on
  * a texel centre in the low resolution polar haze table. */
-static float crag_sample(const float *v, int cols, float x, float y) {
+static float crag_sample(const float *v, int axis, int cols, float x, float y) {
   int i = (int)x, j = (int)y;
   float a = x-i, b = y-j;
-  v += 3*(j*cols+i)+1;
+  v += 3*(j*cols+i)+axis;
   return (1-fmaxf(a,b))*v[0] + fminf(a,b)*v[3*cols+3]
        + fabsf(a-b)*(a>b ? v[3] : v[3*cols]);
 }
@@ -1348,26 +1348,34 @@ static float crag_sample(const float *v, int cols, float x, float y) {
 /* Polar strip for the mountain ranges. Warp two intersecting sets of fractures
  * and break the tilted layers into smaller, darker fissures. */
 t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows) {
-  const int w = 2048, h = 256;
+  const int w = 2048, h = village == 0 ? 512 : 256;
   uint8_t *px = malloc((size_t)w*h*4);
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
-      float u = (x+.5f)/h, v = (y+.5f)/h;
+      float u = (x+.5f)*8/w, v = (y+.5f)/h;
       if (village == 0) {
         /* Ledges cross the slope in metres. Snow sticks to shelves
          * and fills the gullies, leaving ribs of bare rock exposed. */
         float gx = CW_CLAMP((x+.5f)*cols/w-.5f,0,cols-1.001f);
         float gy = CW_CLAMP(v*rows-.5f,0,rows-1.001f);
-        float height = crag_sample(grid->pos,cols,gx,gy);
-        float up = crag_sample(grid->nor,cols,gx,gy);
-        float warp = fbm(u,v,5,3,493);
-        float seam = fbm(u+.065f*warp+.27f*v,v,28,3,101);
-        float grit = fbm(u,v,105,2,483);
-        float bed = fbm(u,height*.021f+.11f*warp+.014f*grit,16,2,921);
-        float cut = clamp01((.14f-fabsf(seam-.47f))*8);
-        float rock = .41f+.21f*(warp-.5f)+.71f*(bed-.5f)+.61f*(grit-.5f)-.26f*cut;
-        float snow = smooth(clamp01((height-19)*.037f+(up-.58f)*1.96f
+        float height = crag_sample(grid->pos,1,cols,gx,gy);
+        float up = crag_sample(grid->nor,1,cols,gx,gy);
+        /* Intersect the cliff with tilted strata in world space.
+         * Radial UVs alone smear the rock across steep faces. */
+        float wx = crag_sample(grid->pos,0,cols,gx,gy);
+        float wz = crag_sample(grid->pos,2,cols,gx,gy);
+        float s = (wx-.31f*wz+.19f*height)*.009f;
+        float t = (wz+.23f*wx-.47f*height)*.009f;
+        float warp = fbm(s,t,5,3,493);
+        float seam = fbm(s+.065f*warp+.27f*t,t,22,3,101);
+        float grit = fbm(s,t,79,2,483);
+        float layer = .012f*height+.003f*wx-.0016f*wz+.066f*warp+.009f*grit;
+        float bed = fbm(s,layer,23,3,921);
+        float cut = clamp01((.11f-fabsf(seam-.47f))*10);
+        float rock = .37f+.26f*(warp-.5f)+.75f*(bed-.5f)+.51f*(grit-.5f)-.21f*cut;
+        float snow = smooth(clamp01((height-22)*.030f+(up-.58f)*2.25f
                                     +(bed-.5f)*1.45f+(grit-.5f)*.87f+.36f*cut));
+        snow *= smooth(clamp01((up-.34f)*3.6f+.6f*(grit-.5f)));
         /* A cooler belt of vegetation across low shelves separates the
          * two near spurs from the snow above. Keep sheer rock exposed. */
         float shelf=smooth(clamp01((up-.37f)*3.9f))*

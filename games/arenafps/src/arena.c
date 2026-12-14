@@ -3521,15 +3521,19 @@ static float sk_gorge(float x, float z) {
    * the far range peeks through the saddles of the nearest one. */
   float h = -38;
   for (int i = 0; i < 3; i++) {
-    float u = a + 1.31f*i + .0034f*r + .042f*sinf(7*a+2*i);
-    float crest = 81 + 40*i + 9*sinf(5*u) + 4*sinf(13*u);
+    /* Keep the spurs running down the face. A rapid rotation across
+     * rings stretches a few grid cells into near-vertical curtains. */
+    float u = a + 1.31f*i + .0034f*(81+40*i) + .0012f*(r-81-40*i)
+            + .031f*sinf(7*a+2*i);
+    float crest = 81 + 40*i + 8*sinf(5*u) + 2.7f*sinf(13*u);
     float ravine = fabsf(sinf(7*u)) + .43f*fabsf(sinf(19*u)) + .19f*fabsf(sinf(47*u));
     float y = 9 + 24*i + (9+4*i)*sinf(4*u) + 6*sinf(11*u+.9f) - (8+3*i)*ravine;
     y += (3+4*i)*sinf(3*a+1.83f*i);
     float d = r-crest;
-    h = fmaxf(h, y - fabsf(d)*(d>0 ? 1.65f : .97f+.3f*sinf(17*u)));
+    h = fmaxf(h, y - fabsf(d)*(d>0 ? 1.46f : .83f+.13f*sinf(17*u)));
   }
-  return h + sk_ledge(x,z,h);
+  /* Keep the gorge below the decks and the supports at both ends. */
+  return fminf(h + .65f*sk_ledge(x,z,h), fmaxf(-38,-18+1.4f*(r-44)));
 }
 
 /* The distant ridges lie beyond the live shadow map. Trace the sun
@@ -3581,33 +3585,45 @@ static void sk_firs(void) {
       int idx[] = {base,base+cols+1,base+(a>b ? 1 : cols)};
       float wt[] = {1-fmaxf(a,b),fminf(a,b),fabsf(a-b)};
       t3_vec3 p = {0};
-      float up = 0;
+      t3_vec3 corners[3];
       for (int k=0; k<3; k++) {
         float *q = SK.b.pos+3*idx[k];
-        p = sk_add(p,sk_mul(sk_v3(q[0],q[1],q[2]),wt[k]));
-        up += wt[k]*SK.b.nor[3*idx[k]+1];
+        corners[k] = sk_v3(q[0],q[1],q[2]);
+        p = sk_add(p,sk_mul(corners[k],wt[k]));
       }
+      /* A smoothed ridge normal can face up on a sheer triangle. */
+      t3_vec3 edge1 = sk_add(corners[1],sk_mul(corners[0],-1));
+      t3_vec3 edge2 = sk_add(corners[2],sk_mul(corners[0],-1));
+      float up = fabsf(sk_norm(sk_cross(edge1,edge2)).y);
       float r = sqrtf(p.x*p.x+p.z*p.z);
-      if (r<56 || r>127 || p.y < -19 || p.y>21 || up<.58f) continue;
+      if (r<56 || r>127 || p.y < -19 || p.y>21 || up<.65f) continue;
       /* The treeline thins to wind-pruned spires below the snow.
        * Share the lean and crown width across a tree's whole whorl. */
       float alpine=CW_CLAMP((p.y-6)/16,0,1);
       float h=(2.8f+4.3f*sk_rnd(&rs))*(1-.54f*alpine);
       float w=h*(.13f+.073f*sk_rnd(&rs)), lean=w*(sk_rnd(&rs)-.5f);
       t3_vec3 n=sk_v3(-p.x/r,0,-p.z/r), right=sk_v3(n.z,0,-n.x);
-      float light=.69f+1.49f*sk_rnd(&rs);
-      static const float height[]={-.16f,.12f,.19f,.41f,.44f,.65f,.68f,1};
-      static const float width[]={.18f,.19f,1,.42f,.85f,.28f,.58f,.01f};
-      for (int k=0;k<8;k++) {
-        float tier=(k==2 || k==4 || k==6) ? .45f : 1;
-        float shade=light*tier*(.28f+height[k]);
-        for (int side=-1;side<=1;side+=2) {
-          float x=side*w*width[k]*(.71f+.52f*sk_rnd(&rs))+height[k]*lean;
+      float light=.71f+1.07f*sk_rnd(&rs);
+      /* Offset alternate boughs along the trunk. The centre seam
+       * catches light above each dark skirt and keeps the crown round
+       * when seen against the sky. Use fewer tiers on distant shelves. */
+      int stride = r < 85 ? 3 : 2;
+      int tiers = stride==3 ? 7 : 4;
+      uint32_t seed = 1237u + 32u*clump + tree;
+      for (int k=0; k<=2*tiers+2; k++) {
+        bool tip = k==2*tiers+2, branch = k>=2 && !(k%2);
+        float level = k<2 ? -.13f+.26f*k : .15f+.85f*(k-2)/(2*tiers);
+        float radius = k<2 ? .095f : tip ? .012f : (.96f-level*.84f)*(branch ? 1.2f : .62f);
+        for (int side=-1;side<=1;side+=4-stride) {
+          float x = side*w*radius*(.63f+.68f*sk_rnd(&seed))+level*lean;
+          float lift = side ? .43f*(sk_rnd(&seed)-.5f) : .23f;
           t3_vec3 pos=sk_add(p,sk_mul(right,x));
-          pos.y+=h*(height[k]+.064f*(sk_rnd(&rs)-.5f));
-          int t=mb_vert(&SK.b,pos,n,(u+.5f+.08f*side)/cols,(v+.5f+.03f*k)/SK.rows);
-          mb_color(&SK.b,t,.06f*shade,.178f*shade,.14f*shade);
-          if (k && side==1) mb_quad(&SK.b,t-3,t-2,t,t-1);
+          pos.y += h*(level+(tip ? 0 : lift/tiers));
+          t3_vec3 normal = sk_norm(sk_add(sk_add(n,sk_mul(right,side*.86f)),sk_v3(0,branch ? .08f : .7f,0)));
+          int t=mb_vert(&SK.b,pos,normal,(u+.5f+.09f*side)/cols,(v+.5f+.19f*level)/SK.rows);
+          float shade=light*(.41f+level)*(branch ? .52f : 1.27f)*(side ? .78f : 1);
+          mb_color(&SK.b,t,.068f*shade,.19f*shade,.15f*shade);
+          if (k && side>=0) mb_quad(&SK.b,t-stride-1,t-stride,t,t-1);
         }
       }
     }

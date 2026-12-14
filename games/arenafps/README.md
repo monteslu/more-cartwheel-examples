@@ -216,6 +216,10 @@ is built for Farmlands.
 - The Foundry has vented panels and steel frames under the covered walkways. Courtyard pairs a warmer limestone
   pavement with shuttered houses, flowering window boxes and cypresses on the hills beyond the rooftops.
   Courtyard and Skyvault trace sunlight across their distant ridges once when the map loads.
+  Skyvault samples each mountain texel on the same triangle split used by the renderer. Tilted beds
+  of rock cross the slopes in world space. The snow thins out on steep faces. Firs take root on
+  shelves with a face normal at least 0.65 along the up axis. Within 85 m of the map centre each
+  crown has a raised centre and seven tiers of branches. Distant trees use four tiers.
   The Terraces have glazed galleries and amber markers around the island. Farmlands scatters grass directly
   on its field triangles and places windbreaks beyond the field wall. A separate mesh extends all 896 boundary
   samples to a wooded ridge and distant hills. It reuses the grass material and leaves collision and navigation
