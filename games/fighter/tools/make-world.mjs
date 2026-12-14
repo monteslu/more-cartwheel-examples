@@ -238,6 +238,65 @@ function sign(st, name, x, y, z, w, h, mat) {
   st.m.box('steel_dark', [x, y, z - 0.08], [w + 0.2, h + 0.2, 0.14], { uv: 1 });
   st.part(name, [x, y, z], (p) => { p.box(mat, [0, 0, 0], [w, h * 0.16, 0.04], { uv: 1 }); p.box(mat, [0, h * 0.34, 0], [w * 0.8, h * 0.12, 0.04], { uv: 1 }); p.box(mat, [0, -h * 0.34, 0], [w * 0.6, h * 0.12, 0.04], { uv: 1 }); for (const s of [-1, 1]) p.box(mat, [s * w * 0.5, 0, 0], [0.05, h, 0.04], { uv: 1 }); });
 }
+// Flat neon tubing sits on the front of each metal cabinet. Join the
+// strokes with a half-width overlap and batch them with the alley lights.
+function tubing(m,x,y,z,scale) {
+  return (mat,width,...path) => {
+    for(let i=1;i<path.length;i++) {
+      const [a,b]=path[i-1], [c,d]=path[i];
+      const r=width*.5/Math.hypot(c-a,d-b), u=(c-a)*r, v=(d-b)*r;
+      const p=(h,k)=>[x+h*scale,y+k*scale,z];
+      m.quad(mat,p(a-u+v,b-v-u),p(c+u+v,d+v-u),p(c+u-v,d+v+u),p(a-u-v,b-v+u),
+        [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+    }
+  };
+}
+
+function shopBadge(m,x,food) {
+  const accent=food?'neon_pink':'neon_cyan';
+  m.cyl('steel_dark',[x,1.87,-5.65],.639,.125,{axis:'z',n:36});
+  const tube=tubing(m,x,1.87,-5.57,.54);
+  const arc=(x,y,r,a,b,n)=>Array.from({length:n+1},(_,i)=>{
+    const t=(a+(b-a)*i/n)*PI;
+    return [x+r*Math.cos(t),y+r*Math.sin(t)];
+  });
+  tube(accent,.039,...arc(0,0,1,.08,1.92,36));
+  if(food) {
+    tube('neon_amber',.057,[-.68,.04],[.68,.04],...arc(0,.12,.67,-.08,-.92,14),[-.68,.04]);
+    tube('neon_amber',.057,[-.26,-.63],[.26,-.63]);
+    for(const a of [-.28,0,.28])
+      tube(accent,.049,[a,.23],[a+.04,.34],[a-.04,.49],[a,.62]);
+  } else {
+    tube(accent,.053,[-.61,-.48],[.61,-.48],[.47,-.14],[-.47,-.14],[-.61,-.48]);
+    tube(accent,.067,[-.12,-.15],[-.25,.23]);
+    tube('neon_pink',.068,...arc(-.3,.42,.194,0,2,16));
+    for(const a of [.15,.39]) tube('neon_pink',.075,[a-.047,-.02],[a+.047,-.02]);
+  }
+}
+
+// Vertical katakana. The long vowel mark runs down the sign.
+function alleyLetters(m,x,y,z,food) {
+  const mat=food?'neon_pink':'neon_cyan';
+  const glyph=(h,...pts)=>tubing(m,x,y+h,z,.18)(mat,.185,...pts);
+  if(food) { // ラーメン
+    glyph(.69,[-.68,.88],[.7,.88]);
+    glyph(.69,[-.92,.29],[.91,.29],[.64,-.4],[.22,-.8],[-.31,-1]);
+    glyph(.23,[0,.84],[0,-.84]);
+    glyph(-.23,[.65,.94],[.32,.14],[-.24,-.54],[-.92,-.97]);
+    glyph(-.23,[-.61,.46],[.8,-.58]);
+    glyph(-.69,[-.89,.78],[-.29,.43]);
+    glyph(-.69,[-.81,-.83],[-.06,-.62],[.56,-.07],[.88,.54]);
+  } else { // ゲーム
+    glyph(.6,[-.5,.76],[-.71,.12],[-1,-.19]);
+    glyph(.6,[-.65,.29],[.81,.29]);
+    glyph(.6,[.29,.27],[.16,-.44],[-.25,-.96]);
+    for(const dx of [.34,.8]) glyph(.6,[dx,1.07],[dx+.13,.76]);
+    glyph(0,[0,.9],[0,-.9]);
+    glyph(-.61,[-.1,.92],[-.87,-.68],[.74,-.49]);
+    glyph(-.61,[.38,.14],[.96,-.83]);
+  }
+}
+
 // An illuminated drinks kiosk and a shuttered late-night arcade. Keep the
 // hot signs outside the centre of the action when both fighters close in.
 function nightMarket(m) {
@@ -260,8 +319,9 @@ function nightMarket(m) {
   light('neon_amber',2,.41,-5.55,.58,.016);
   for (const s of [-1,1]) {
     const x=4.63*s;
-    m.box('metal',[x,1.34,-5.89],[3.12,2.68,.2]);
-    for(let i=0;i<21;i++) light('steel_dark',x,.13*i+.05,-5.77,3.12,.022);
+    m.box('steel_dark',[x,1.34,-5.89],[3.12,2.68,.2]);
+    shopBadge(m,x-s*.56,s<0);
+    for(let i=0;i<21;i++) light('steel',x,.13*i+.05,-5.77,3.12,.016);
     m.box('steel_dark',[x,2.89,-5.51],[3.54,.38,1.06]);
     light(s<0?'neon_pink':'neon_cyan',x,2.735,-4.97,3.42,.034);
     for(const dx of [-1.5,1.5]) {
@@ -276,13 +336,14 @@ function nightMarket(m) {
       m.box('steel_dark',[u,y,z],[.68,2,.24]);
       for(const dy of [-.73,.73]) m.box('steel',[s*2.83,y+dy,z],[.48,.068,.07]);
       light(glow,u+.29*s,y,z+.13,.018,1.95);
-      for(let j=-1;j<=1;j++) {
-        const y0=y+j*.52;
-        for(const sign of [-1,1]) {
-          light(glow,u,y0+sign*.17,z+.13,.34,.027);
-          light(glow,u+sign*.16,y0,z+.13,.027,.32);
+      if(!i) alleyLetters(m,u,y,z+.142,s<0);
+      else {
+        const tube=tubing(m,u,y,z+.142,1);
+        for(let j=0;j<3;j++) {
+          const h=.52-j*.46;
+          if(i%2) tube(glow,.033,[-.18,h+.12],[0,h-.07],[.18,h+.12]);
+          else tube(glow,.038,[-.16,h],[0,h+.18],[.16,h],[0,h-.18],[-.16,h]);
         }
-        light(glow,u,y0,z+.13,j===0?.045:.21,j===0?.22:.037);
       }
     }
   }
