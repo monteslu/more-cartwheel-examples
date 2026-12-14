@@ -141,6 +141,12 @@ export function headModel(H, F) {
     const dy = F.relax * 0.022 * ss(0.35 * F.mw, F.mw, ax) * G1(yn - F.tm, 0.09) * G1(ax - F.mw, 0.2) + 0.035 * G1(xn, 0.14) * G1(yn - (yB + 0.015), 0.05);
     const Q = l > 1e-6 ? add(P, mul(nh, (d * R) / l)) : P.slice();
     Q[1] += dy * HY * fm;
+    // Ease the final rows into the underside of the jaw.
+    if (F.chinRound) {
+      const under=ss(-.78,-1,yn);
+      Q[1] += HY*F.chinRound*under;
+      Q[0] *= 1+.24*under;
+    }
     return { P: Q, xn, yn, front: Math.sin(a) };
   };
   /** the column angle where the front of the head is at xn (0 is the middle; +x is the character's left) */
@@ -243,6 +249,11 @@ export function buildHead(m, M, BI, o = {}) {
   const NC = o.cols ?? 84, NR = o.rows ?? 66;
   // rows (bottom to top) with the mouth line snapped onto one row and doubled
   const ts = []; for (let i = 0; i <= NR; i++) ts.push(Tw.fwd(i / NR));
+  if (F.chinRound) {
+    // Preserve the face texture mapping while adding intermediate
+    // rings where the jaw wraps under the chin.
+    for (let i=3;i>=0;i--) ts.splice(i+1,0,lerp(ts[i],ts[i+1],.5));
+  }
   let km = 0; for (let i = 1; i < NR; i++) if (Math.abs(ts[i] - F.tm) < Math.abs(ts[km] - F.tm)) km = i;
   ts[km] = F.tm;
   const rows = ts.map((t, i) => ({ t, seam: i === km ? 'lower' : null }));
@@ -270,7 +281,21 @@ export function buildHead(m, M, BI, o = {}) {
     m.ellipsoid(o.glowEyes ? 'glow' : 'eye', e.c, re, re, re, { axis: e.Fe, U: e.Xe, V: e.Ye, steps: 10, n: 18, bone: BI['Eye'+sd] ?? BI.Head,
       uvFn: (p) => { const q = sub(p, e.c); return [0.5 + dot(q, e.Xe) / (2.1 * re), 0.5 + (o.gazeLift ?? 0) - dot(q, e.Ye) / (2.1 * re)]; } });
     const lid = (e0, dir, list, bone, tg) => { // rings at elevation e0 + dir*de (radius in re), as arcs over the eye's front
-      const ring = ([de, r]) => { const el = e0 + dir * de; return { c: e.c, U: e.Xe, V: add(mul(e.Fe, Math.cos(el)), mul(e.Ye, Math.sin(el))), ru: r * re, rv: r * re }; };
+      const ring = ([de, r]) => {
+        const el = e0 + dir * de;
+        const row = { c: e.c, U: e.Xe, V: add(mul(e.Fe, Math.cos(el)), mul(e.Ye, Math.sin(el))), ru: r * re, rv: r * re };
+        if (F.lidTaper) row.shape = (p,a) => {
+          // Narrow the aperture toward the corners, keeping the lash
+          // rim and the first skin row on the same spherical arc.
+          const angle=el-e0*F.lidTaper*(1-ss(0,.9,de))*Math.cos(a)**2;
+          const d=mul(e.Xe,Math.cos(a));
+          const v=add(mul(e.Fe,Math.cos(angle)),mul(e.Ye,Math.sin(angle)));
+          const size=dir<0 ? 1+.31*(r-1) : r;
+          const q=add(e.c,mul(add(d,mul(v,Math.sin(a))),size*re));
+          for(let k=0;k<3;k++) p[k]=q[k];
+        };
+        return row;
+      };
       const uv = (p) => projUV(p);
       m.loft('lash', list.slice(0, 2).map(ring), { n: 18, arc: [0.02, PI - 0.02], bone, uvFn: uv, tag: 'lash' + tg });
       m.loft('face', list.slice(1).map(ring), { n: 18, arc: [0.02, PI - 0.02], bone, uvFn: uv, tag: 'lid' + tg });
@@ -304,6 +329,19 @@ export function buildHead(m, M, BI, o = {}) {
     const sz = F.ear * (1 + 0.15 * F.cauli), ry = (o.hero ? .248 : .29) * HY * sz, rz = 0.19 * R * sz;
     const cen = add(add(S, mul(O, 0.02 * R)), mul(Bb, 0.07 * R));
     const lumpy = (a) => 1 + 0.12 * F.cauli * Math.sin(a * 5 + sx) * Math.sin(a * 3);
+    if (o.hoops) {
+      // Anchor the clasp to the lobe, with the hoop just outside the jaw.
+      const clasp = add(add(cen,mul(up,-ry*.92)),mul(O,.046*R));
+      const axis = norm(add(O,mul(Bb,.48)));
+      const normal = norm(cross(axis,[0,1,0]));
+      const loop = Array.from({length:21},(_,i)=>{
+        const a=PI*i/10;
+        const U=add(mul(axis,Math.sin(a)),[0,Math.cos(a),0]);
+        return {c:add(clasp,add(mul(U,.112*R),[0,-.112*R,0])),U,V:normal,ru:.019*R,rv:.019*R};
+      });
+      m.loft('buckle',loop,{n:8,bone:BI.Head});
+      m.ellipsoid('buckle',clasp,.037*R,.039*R,.035*R,{bone:BI.Head,steps:5,n:10});
+    }
     if (o.hero) {
       // Fold the outer rim back into a recessed concha. Taper toward
       // the lobe and roll the inner ridge into the upper bowl.
@@ -546,6 +584,11 @@ export function paintFace(M, P, N = 512) {
         const cheek = fm * G2(ax - .65, yn + .36, .19, .17);
         mulc(c, 1 + .088*plane - .08*cheek - .23*jaw);
         ao -= .32*jaw;
+        if (F.chinRound) {
+          const underside = ss(-.87,-.98,yn);
+          mulc(c,1-.38*underside);
+          ao -= .29*underside;
+        }
         ro -= .11*plane;
         const concha = G2(Math.abs(aRel)-PI/2-.17,yn+.126,.082,.136);
         mulc(c,1-.32*concha);

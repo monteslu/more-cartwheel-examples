@@ -172,7 +172,7 @@ function headOf(sp, world) {
     features.socket *= .84;
     features.tm = -.555;
     features.mw *= sp.name === 'mika' ? 1.08 : 1.045;
-    features.relax = .96;
+    features.relax = sp.face?.relax ?? .96;
     features.naso *= .8;
   }
   const M = headModel({ hc, R, RZ, HY, HS, ring }, features);
@@ -1161,7 +1161,7 @@ function build(sp) {
   // ── head: a sculpted face (sockets, eyes and lids, nose, lips and a mouth that opens, teeth, ears) on the head envelope ──
   const M = headOf(sp, world), { hc, R, RZ, HY } = M.H, headRing = M.H.ring, F = M.F;
   const skinJoints = hero ? Object.fromEntries(bonesOf(sp).map((name,i) => [name,i])) : BI;
-  buildHead(m, M, skinJoints, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
+  buildHead(m, M, skinJoints, { hero, mouthInset: hero ? .12 : 0, gazeLift: hero ? .002 : 0, hoops: sp.hoops, glowEyes: !!sp.glowEyes, piercings: sp.piercings, lipRing: sp.lipRing, cols: hero ? 66 : 48, rows: hero ? 54 : 40 });
   if (sp.shades && hero) {
     // Follow the swept lens with the rim. The bottom edge narrows
     // towards the cheek and the outside corners turn back to the ears.
@@ -2794,7 +2794,12 @@ export const SPECS = [
     scale: 1.13, width: 1.5, chest: 1.2, sw: 0.255, hw: 0.125, arm: 1.32, armLen:1.05, leg: 1.115, head: 1.03, hand: 1.2, jaw: 1.05, neck: 1.05, hair: 'bun', headband: true, boots: true, gloves: true, tiedSleeves: true,
     top: 'tank', shirtFab: 'cloth', bottom: 'cargo', pantsFab: 'cloth', temper: 'anger',
     colors: { skin: 0x8c5c3c, shirt: 0xb6b1a2, pants: 0x3f5a4c, shoes: 0x2a1c12, hair: 0x8f897e, accent: 0xc8601e, band: 0xc8601e, glove: 0x7a5a30, belt: 0x1a1510 } },
-  { name: 'mika', hero: true, fig: { waist: .939, hip: 1.04, bust: .76 }, neckShort: .026, neck: .86, hairlineH: .53, shoulders: 2.055, heads: 7.48, skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: .99, jaw:.925, cheek:.992 }, adam: false, face: { eyeR: .165, lidUp: .233, lidLow: -.286, browTilt: -.021, noseLen: .93, noseW: .91, noseProj: .98, tipUp: 1, lipU: .93, lipL: .94, mw: 0.23, cheek: .87, hollow:.15, ear:.85, jawAng: 0.6, chin: 0.8, chinW: 0.8, brow: 0.78, browThick: .041, browArch: .054, tilt: 0.08, socket: 0.9, naso: 0.4 }, paint: { freckles: 1, liner: .54, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: .16, iris: [0.25, 0.42, 0.22], hairline: true },
+  { name: 'mika', hero: true, hoops: true, fig: { waist: .939, hip: 1.04, bust: .76 }, neckShort: .026, neck: .86, hairlineH: .53, shoulders: 2.055, heads: 7.48,
+    skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: 1.17, jaw:.96, cheek:1.015 }, adam: false,
+    face: { eyeR: .176, eyeX: .389, prot: .279, lidUp: .256, lidLow: -.29, browTilt: -.041,
+    noseLen: .93, noseW: .98, noseProj: .98, tipUp: 1, lipU: .93, lipL: .94, mw: 0.23, cheek: 1.13, hollow:.08, ear:.88, jawAng: 0.6, chin: .66, chinW: 1.1,
+    brow: 0.78, browThick: .046, browArch: .063, browY: .192, tilt: .095, socket: .69, lidTaper: .64, chinRound: .058, relax: 1.29, naso: .28 },
+    paint: { freckles: .85, liner: .09, rouge: 0xd78b77, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: .16, iris: [.24,.49,.34], hairline: true },
     scale: 0.97, width: .98, chest: .99, sw: 0.185, hw: .093, armLen:1.055, arm: 1.17, leg: 1.227, head: 1.14, hand: 1.10, jaw: 0.75, nose: 0.8, hair: 'ponytail', hairRoot: [0, 0.203, -0.1], hairB: [0, -0.13, -0.06], headband: true, wristband: true,
     top: 'tank', bottom: 'tight', pantsFab: 'cloth', lip: 0x9d3741,
     colors: { skin: 0xeab089, shirt: 0xf5a925, pants: 0x262836, shoes: 0xe8e8e8, hair: 0x8a2d1a, accent: 0xd03040, band: 0xd03040 } },
