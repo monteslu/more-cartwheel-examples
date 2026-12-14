@@ -62,6 +62,13 @@ heel and off the toe, with the ankle moving around each contact point. The shoul
 pivot advances ahead of a punch, while the trailing heel lifts and the toes stay on the street. Two small contact
 shadows follow each player’s soles.
 
+Tap Attack in mid-stride with either foot forward, then repeat while reversing.
+The punch starts from the last displayed ankle positions. The supporting leg
+takes the weight while the other shoe steps into the lunge. The shoulders
+return to the authored attack before the first active frame. Run
+`node deps/cartwheel-engine/tools/with-gpu-suite.mjs strikes node tests/brawler-strikes.mjs`
+to replay both leads and a turning strike with each hero on GL and WebGPU.
+
 Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs dash node tests/brawler-dash.mjs`
 to double tap and attack with each hero on GL and WebGPU. Repeat seven ticks later
 in the stride to catch the other leg position. The test measures heel and toe travel

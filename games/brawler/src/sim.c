@@ -2700,6 +2700,13 @@ void sim_sync_extras(void) {
 
 /* ── rig access for the ragdolls (rag.c: presentation only) ───────────── */
 int rig_id_of(const ent *e) { return e->root.id ? rig_of[ent_index(e)] : -1; }
+/* char_sync retained the solved ankles before the next clip advanced. */
+void rig_ankle(int rid, int foot, t3_vec3 *pos, t3_quat *rot) {
+  rig *r = &RIGS[rid];
+  if (!r->contact[foot].id) return;
+  *pos = r->ankle[foot];
+  *rot = r->ankle_rot[foot];
+}
 cw_node rig_model(int rid) { return RIGS[rid].model; }
 cw_node rig_root(int rid) { return RIGS[rid].root; }
 void rig_release(int rid) { /* a corpse rag.c kept on the street is done: hide it and give the rig back */
