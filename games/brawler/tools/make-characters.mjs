@@ -380,6 +380,8 @@ for (const [name,ticks] of [['dashkick',34],['stomp',30],['launcher',38],['backf
 const FLY = G({ Hips: { p: [0, 0, 0], r: [-0.2, 0, 0] }, Spine: { r: [-0.35, 0, 0] }, Chest: { r: [-0.2, 0, 0] }, Head: { r: [0.3, 0, 0] },
   UpperLegR: { r: [-1.6, 0, -0.1] }, LowerLegR: { r: [0.05, 0, 0] }, FootR: { r: [0.5, 0, 0] }, UpperLegL: { r: [-0.3, 0, 0.1] }, LowerLegL: { r: [1.9, 0, 0] },
   UpperArmL: { r: [-0.6, 0, 1.0] }, UpperArmR: { r: [0.3, 0, -1.0] }, LowerArmL: { r: [-0.8, 0, 0] }, LowerArmR: { r: [-0.8, 0, 0] } });
+clip('airreturn', 7/60, false, () => GUARD, ['rook','mika','jet','dolly']);
+clip('dropkick', 8/60, false, () => GUARD, ['rook','mika','jet','dolly']);
 clip('land', 19/60, false, () => GUARD, ['rook','mika','jet','dolly']);
 clip('jumpkick', 0.8, false, keyed([
   [0, G({ Hips: { p: [0, -0.18, 0] }, UpperLegL: { r: [-0.7, 0, 0.1] }, LowerLegL: { r: [1.2, 0, 0] }, UpperLegR: { r: [-0.7, 0, -0.1] }, LowerLegR: { r: [1.2, 0, 0] } })],
@@ -2200,7 +2202,7 @@ const CLIP_FACE = {
   dashkick: (u) => [['snarl', strike(.22)(u)]], stomp: (u) => [['effort', strike(.36)(u)]],
   punch1: (u) => [['snarl', strike(0.35)(u)]], punch2: (u) => [['snarl', strike(0.38)(u)]], kick: (u) => [['snarl', strike(0.38)(u)]],
   stab: (u) => [['snarl', strike(0.4)(u)]], knee: (u) => [['snarl', strike(0.32)(u)]],
-  finisher: (u) => [['shout', strike(0.45)(u)]], haymaker: (u) => [['effort', ss(0, 0.3, u) * (1 - ss(0.38, 0.44, u))], ['shout', ss(0.38, 0.46, u) * (1 - 0.7 * ss(0.6, 1, u))]], jumpkick: (u) => [['shout', strike(0.25)(u)]], swing: (u) => [['shout', strike(0.45)(u)]],
+  finisher: (u) => [['shout', strike(0.45)(u)]], haymaker: (u) => [['effort', ss(0, 0.3, u) * (1 - ss(0.38, 0.44, u))], ['shout', ss(0.38, 0.46, u) * (1 - 0.7 * ss(0.6, 1, u))]], jumpkick: (u) => [['shout', strike(0.25)(u)]], dropkick: (u) => [['effort', S(PI*u)]], swing: (u) => [['shout', strike(0.45)(u)]],
   slam: (u) => [['effort', ss(0, 0.4, u) * (1 - ss(0.45, 0.6, u))], ['shout', ss(0.45, 0.62, u) * (1 - 0.6 * ss(0.8, 1, u))]],
   spin: (u) => [['shout', strike(0.2)(u)]], throw: (u) => [['effort', ss(0, 0.3, u) * (1 - ss(0.35, 0.5, u))], ['shout', ss(0.35, 0.55, u) * (1 - 0.6 * ss(0.8, 1, u))]],
   grab: () => [['effort', 0.7]], pickup: (u) => [['effort', 0.5 * Math.sin(u * PI)]], getup: (u) => [['effort', 0.8 * Math.sin(u * PI * 0.9)]], getup_prone: (u) => [['effort', 0.8 * Math.sin(u * PI * 0.9)]],
@@ -2450,28 +2452,36 @@ function kickPose(sp, p, name, f, recovery = false) {
   p.LowerArmR = {r:[-2.25+1.54*pivot-.38*swing-.31*recoil,0,0]};
 }
 
-// Street jumps last 47 ticks. The kick can begin anywhere on that arc,
-// so keep the strike extended until the game starts the landing clip.
+// Finish either airborne strike at the contact pose on tick four of land.
+// A short descent leaves time to push with the front foot only. Keep
+// the rear shoe underneath the hips to absorb the weight on touchdown.
 function aerialPose(sp, p, name, f) {
   const [drop,lead,trail,reach,lean,turn] = styles[sp.name];
   const agile = sp.name === 'mika' || sp.name === 'jet';
   const kick = name === 'jumpkick', landing = name === 'land';
   const spring = ss(0,8,f), tuck = ss(4,22,f)*ss(45,28,f);
-  const drive = kick ? ss(0,3,f) : 0;
-  const follow = kick ? ss(3,32,f) : 0;
+  const retract = name === 'airreturn', short = name === 'dropkick';
+  const jab = short ? ss(0,3.6,f)*ss(8,4,f) : 0;
+  const drive = kick ? Math.min(1,f*.212) : retract ? ss(7,0,f) : 0;
+  const follow = kick ? ss(4,32,f) : retract ? .75*drive : 0;
+  // Jet lifts the heel through the arc. Mika drives high then cuts
+  // downward, while Dolly keeps both hands forward to brace her landing.
+  const jet = sp.name === 'jet', mika = sp.name === 'mika';
+  const heel = jet ? -.074*drive+.185*follow : mika ? .074*drive-.135*follow : 0;
+  const guard = sp.name === 'dolly' ? drive : 0;
   const sink = landing ? ss(4,8,f)*ss(19,8,f) : 0;
   const brace = landing ? ss(0,4,f) : 0;
-  const air = landing ? 1-brace : kick ? 1 : spring;
-  const fold = kick ? 1 : landing ? air*.42 : tuck;
-  const leanIn = lean + (agile ? .49 : .57)*sink + .11*fold - (agile ? .99 : .85)*drive + .17*follow;
-  const yaw = -.12*turn + .32*drive - .18*fold;
+  const air = landing ? 1-brace : short ? .58*ss(8,0,f) : retract ? ss(7,1,f) : kick ? 1 : spring;
+  const fold = kick ? 1 : landing ? air*.42 : retract ? air : short ? .43*jab : tuck;
+  const leanIn = lean + (agile ? .49 : .57)*sink + .11*fold - (agile ? .99 : .85)*drive + .17*follow - .39*jab;
+  const yaw = -.12*turn + .32*drive - .18*fold - .18*jab;
   const dropY = landing ? drop + (agile ? .175 : .215)*sink : drop*(1-air)+.045*fold;
-  p.Hips = {p:[.023*fold,-dropY,.056*sink+.095*drive],r:[0,yaw,-.072*fold]};
-  const zL = lerp(lead,.38,fold) - .71*drive + .18*follow;
+  p.Hips = {p:[.023*fold,-dropY,.056*sink+.095*drive+.087*jab],r:[0,yaw,-.072*fold]};
+  const zL = lerp(lead,.38,fold) - .71*drive + .18*follow + .54*jab;
   const zR = lerp(-trail,-.29,air) + .14*fold + 1.17*drive;
   const rise = landing ? .08*air : .055*air;
-  legTo(sp,p,'L',1,zL,rise+.44*fold-.13*drive+.09*follow,.32*air,.061,.09+.16*air);
-  legTo(sp,p,'R',-1,zR,rise+.24*fold+.53*drive-.135*follow,.48*air-1.68*drive,.061,-.39*(1-air),true);
+  legTo(sp,p,'L',1,zL,rise+.44*fold-.13*drive+.09*follow+.24*jab,.32*air-.72*jab,.061,.09+.16*air,short);
+  legTo(sp,p,'R',-1,zR,rise+.24*fold+.53*drive-.135*follow+heel,.48*air-1.68*drive,.061,-.39*(1-air),true);
   // The front arm leads takeoff, then guards the face as the rear arm
   // swings back. Allow the ribs to follow the hips down after impact.
   const lag = landing ? ss(4,10,f)*ss(19,10,f) : 0;
@@ -2481,8 +2491,8 @@ function aerialPose(sp, p, name, f) {
   p.Head = {r:[-.86*leanIn-.1+.14*fold,.52*turn,-.09*fold]};
   p.UpperArmL = {r:[-.588-reach-.58*air+.61*drive+.14*lag,-.095,.28+.28*fold+.22*lag]};
   p.LowerArmL = {r:[-2.27+1.4*reach+1.16*air-.49*fold,0,.21]};
-  p.UpperArmR = {r:[-.57+.76*air+.51*drive-.38*follow+.94*lag,.095,-.28-.44*fold-.37*lag]};
-  p.LowerArmR = {r:[-2.32+1.44*air+1.03*lag,0,-.21]};
+  p.UpperArmR = {r:[-.57+.76*air+.51*drive-.38*follow+.94*lag-.79*jab-1.31*guard,.095,-.28-.44*fold-.37*lag+.25*guard]};
+  p.LowerArmR = {r:[-2.32+1.44*air+1.03*lag-.53*guard,0,-.21]};
 }
 
 // The street clear-out is active on ticks 9..33. Step under the centre
@@ -2828,7 +2838,7 @@ function fighterPose(sp, clip, t, pose, T) {
   if (name === 'grab' || name === 'knee' || name === 'throw') grapplePose(sp,p,name,t*60);
   if (name === 'finisher' || name === 'hammer') finishPose(sp,p,t*60);
   if (name === 'spin' && sp.name !== 'dolly') spinPose(sp,p,t*60);
-  if (name === 'jump' || name === 'jumpkick' || name === 'land') aerialPose(sp,p,name,t*60);
+  if (name === 'jump' || name === 'jumpkick' || name === 'land' || name === 'airreturn' || name === 'dropkick') aerialPose(sp,p,name,t*60);
   if (name === 'kick' || name === 'dashkick' || name === 'stomp') kickPose(sp,p,name,t*60);
   if (name === 'punch1' || name === 'punch2') {
     // The shoulder leads the wrist. Protect the opposite cheek through
@@ -2919,7 +2929,7 @@ function emit(sp) {
     // playback times when the engine interpolates the hip translation.
     const pivot = sp.hero && c.name === 'spin' && sp.name !== 'dolly';
     const stepping = sp.hero && ['punch1','punch2','launcher','backfist'].includes(c.name);
-    const strike = ['headbutt','lariat','kick','dashkick','stomp','land','jumpkick','finisher','hammer','throw','knee'].includes(c.name);
+    const strike = ['headbutt','lariat','kick','dashkick','stomp','land','jumpkick','dropkick','airreturn','finisher','hammer','throw','knee'].includes(c.name);
     const samples = pivot || stepping ? 120 : sp.hero && (strike || reactions.has(c.name)) ? 60 : 30;
     // Fifty intervals put exact keys on both heel contacts and both toe-offs.
     const n = travelSpeed[sp.name] && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);

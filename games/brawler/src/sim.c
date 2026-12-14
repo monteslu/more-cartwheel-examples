@@ -33,6 +33,7 @@ bool g_legacy_grab; /* autopilot debug "legacygrab 1": the grab as it was (the a
 bool g_legacy_throw; /* autopilot debug "legacythrow 1": the old thrown-body test (it hit the fighters, never the enemies): the throw gate's control */
 bool g_log_frozen; /* autopilot BRAWLER_LOG: name every enemy that stood frozen a second */
 float g_cam[3] = { 1, 0, 0 };
+ent *g_pose_e; const char *g_pose_clip; /* debug "pose <ent> <clip>": that body holds that clip (close-ups) */
 bool g_freeze;
 static cw_crowd crowd;
 static cw_navmesh navm;
@@ -286,8 +287,9 @@ static rig *rig_get(int def) {
      * first dash frames here brings the striking knee back up. */
     const char *clip = r->gltf->animations[i]->name;
     bool hero = def == D_ROOK || def == D_MIKA || def == D_JET || def == D_DOLLY;
-    /* Hitstop can outlast the tail of a recoil during the fade to idle. */
-    if (!strcmp(clip,"dashkick") || (hero && !strncmp(clip,"hit",3)))
+    /* Hold the last key if hit stop outlasts a short move. */
+    if (!strcmp(clip,"dashkick") || !strcmp(clip,"land") ||
+        !strcmp(clip,"airreturn") || !strcmp(clip,"dropkick") || (hero && !strncmp(clip,"hit",3)))
       cw_anim_set_loop(a,CW_LOOP_NONE);
     /* the hit windows live in ATK (fixed ticks, so the simulation never waits on the render-side animation clock);
        a clip shorter than its window would swing at the air: say so once per model */
@@ -425,6 +427,42 @@ static void gore_stamp(ent *e, int what) {
   }
   r->gore[what] = d;
 }
+static const char dropkick[] = "dropkick", retract[] = "airreturn", flying[] = "jumpkick";
+
+/* Count the same integration steps as S_JUMP. Twelve ticks leave time
+ * for a full extension and seven ticks to draw the rear foot back. */
+static const float jump_fall = 18.0f / TPS;
+static int air_ticks(const ent *e) {
+  if (e->vy >= 0) return 12;
+  float y=e->y, vy=e->vy;
+  int left=0;
+  while (left < 12 && y > 0) {
+    y += vy/TPS;
+    vy -= jump_fall;
+    left++;
+  }
+  return left;
+}
+
+/* The animation player keeps running during hit stop. Finish the
+ * extension on contact, hold it, then spend the remaining fall on the
+ * return. Another player's hit can also stop the clock mid-kick. */
+static void air_sync(ent *e) {
+  if (e == g_pose_e || !e->anim.id) return;
+  bool short_kick=e->clipname==dropkick;
+  if (!short_kick && e->clipname!=retract && e->clipname!=flying) return;
+  float tick = (float)cw_anim_player_position(e->anim)*TPS;
+  float speed = 1;
+  if (W.hitstop) {
+    float peak = short_kick ? 4 : 5;
+    speed = e->hitmask && e->clipname!=retract ? cw_clampf(peak-tick,0,1.5f) : 0;
+  } else if (short_kick) {
+    int left = air_ticks(e);
+    speed = left ? fmaxf(0,8-tick)/left : 0;
+  }
+  cw_node_set(e->anim,"speed_scale",cw_val_float(speed));
+}
+
 /* Sample the extension, leaving the return clean. The node inherits
    facing and squash from the rig, Trail3D retains the path in world space. */
 static void swing_sync(const ent *e, rig *r) {
@@ -468,6 +506,7 @@ void chars_secondary(void) {
       face_express(sr, e->clipname, u, g_pick.on && i < W.players ? g_heroes[i] : -1);
     }
     for (int k = 0; k < SB_MAX; k++) if (sr->b[k].bone) g_spring_motion += fabsf(sr->b[k].V.x) + fabsf(sr->b[k].V.y) + fabsf(sr->b[k].V.z);
+    if (e->player && e->st == S_JUMP && e->atk == A_JKICK) air_sync(e);
     rig *rg = &RIGS[rig_of[i]];
     /* The frame callback runs after the 3D pass. Update the trail here
        so the tip follows this tick's pose even on a fast extension. */
@@ -505,7 +544,6 @@ void char_free(ent *e) {
   RIGS[rig_of[ent_index(e)]].busy = false;
   e->root = (cw_node){ 0 };
 }
-ent *g_pose_e; const char *g_pose_clip; /* debug "pose <ent> <clip>": that body holds that clip (close-ups) */
 void char_play(ent *e, const char *clip, float blend) {
   if (!e->anim.id) return;
   if (e == g_pose_e && g_pose_clip) clip = g_pose_clip;
@@ -1374,23 +1412,21 @@ static void player_update(int pi, const inputs *in) {
   case S_JUMP: {
     e->t++;
     e->x += e->vx / TPS, e->y += e->vy / TPS;
-    const float fall = 18.0f / TPS;
-    e->vy -= fall;
+    e->vy -= jump_fall;
     e->x += in->mx * 0.8f / TPS * 1.0f;
+    bool posed = e->anim.id && e != g_pose_e && (e->def <= D_JET || e->def == D_DOLLY);
+    int left = posed ? air_ticks(e) : 12;
     if (e->atk == A_JKICK) {
       do_hits(e);
     } else if ((in->atk || in->kick) && e->y > 0.4f) {
       e->atk = A_JKICK, e->hitmask = 0;
-      char_restart(e, "jumpkick", 0.04f);
+      if (left < 12) char_restart(e, dropkick, .025f);
+      else char_restart(e, flying, .028f);
     }
-    /* The landing clip plants both feet on its fourth tick. Match the
-     * discrete fall, even after a late kick or a drop from above. */
-    if (e->vy < 0 && e->clipname != land && e->anim.id && e != g_pose_e &&
-        (e->def <= D_JET || e->def == D_DOLLY)) {
-      float y = e->y, vy = e->vy;
-      int left = 0;
-      while (left < 4 && y > 0) { y += vy / TPS; vy -= fall; left++; }
-      if (y <= 0 && (!left || e->atk != A_JKICK || cw_anim_player_position(e->anim) >= 3.0f / TPS)) {
+    if (posed && e->clipname != land) {
+      if (e->atk == A_JKICK && left > 0) {
+        if (left == 7 && e->clipname == flying) char_play(e, retract, .035f);
+      } else if (left <= 4) {
         char_play(e, land, (float)left / TPS);
         if (left < 4) cw_anim_player_seek(e->anim, (float)(4 - left) / TPS, false);
       }

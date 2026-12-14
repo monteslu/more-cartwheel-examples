@@ -71,6 +71,16 @@ keeps the shoes above the pavement during the three-tick blend. The kick holds i
 final pose through the return to guard. Check both transitions with live input, as
 sampling the exported clip alone misses the blend and any unintended replay.
 
+Tap Attack or Kick in the air. With at least twelve ticks of airtime left,
+the fighter extends the rear leg and gathers it before landing. Later inputs
+use the lead foot for a shorter kick. The same damage, range and input
+window apply to both. Try it just above the street on the way down.
+
+Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs air node tests/brawler-air.mjs`
+to check the transition, the last accepted input, a hit on a live opponent
+and the return to guard. The test measures both ends of each shoe through
+the landing fade on both renderers.
+
 ### Checking strikes under load
 
 Replay a kick and both punches at normal speed and one frame at a time. Look for the shoe and glove
