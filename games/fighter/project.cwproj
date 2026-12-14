@@ -1,6 +1,8 @@
 ; fighter's release builds: node <host sdk>/tools/cwexport.mjs --project games/fighter --preset <preset>
 name = "fighter"
 app = "fighter"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 2
 title = "Fighter"
 app_id = "org.cartwheel.fighter"
 export.linux-x64.platform = "linux-x64"

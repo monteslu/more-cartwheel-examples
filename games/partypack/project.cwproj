@@ -1,6 +1,8 @@
 ; partypack's release builds: node <host sdk>/tools/cwexport.mjs --project games/partypack --preset <preset>
 name = "Party Pack"
 app = "partypack"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Party Pack"
 app_id = "org.cartwheel.partypack"
 export.linux-x64.platform = "linux-x64"

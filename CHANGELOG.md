@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.68.0
+
+- **Every game for more than one player** says in its cart how many can play at once (the manifest's `players`), so a launcher or play.wasmcart.org can offer it to several people: four for Arena FPS, Street Toughs, Coop Platformer, Crawler, Horde, Party Pack and Pirates, two for Fighter and Jetski. Sky Fighter and Tux Racer are for one player and say nothing.
+- **Every game**: built against Cartwheel Engine v0.128.0, which writes that count into the cart from the game's project.
+
 ## 0.67.0
 
 - **Tux Racer**: layered ridges, snow-covered race gates and route flags line the courses, and the dial shows speed and jumps separately. Terrain keeps its depth when the quality drops from Ultra to Very Low.

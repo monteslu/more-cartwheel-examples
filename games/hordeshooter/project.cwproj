@@ -1,6 +1,8 @@
 ; hordeshooter's release builds: node <host sdk>/tools/cwexport.mjs --project games/hordeshooter --preset <preset>
 name = "Horde"
 app = "hordeshooter"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Horde"
 app_id = "org.cartwheel.hordeshooter"
 export.linux-x64.platform = "linux-x64"

@@ -1,6 +1,8 @@
 ; crawler's release builds: node <host sdk>/tools/cwexport.mjs --project games/crawler --preset <preset>
 name = "Crawler"
 app = "crawler"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Crawler"
 app_id = "org.cartwheel.crawler"
 export.linux-x64.platform = "linux-x64"

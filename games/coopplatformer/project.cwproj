@@ -1,6 +1,8 @@
 ; coopplatformer's release builds: node <host sdk>/tools/cwexport.mjs --project games/coopplatformer --preset <preset>
 name = "coopplatformer"
 app = "coopplatformer"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Co-op Platformer"
 app_id = "org.cartwheel.coopplatformer"
 export.linux-x64.platform = "linux-x64"

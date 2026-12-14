@@ -1,6 +1,8 @@
 ; export presets (node <host sdk>/tools/cwexport.mjs --project games/brawler --preset <preset>)
 name = "Street Toughs"
 app = "brawler"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Street Toughs"
 app_id = "org.cartwheel.brawler"
 export.linux-x64.platform = "linux-x64"

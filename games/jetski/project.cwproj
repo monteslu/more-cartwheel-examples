@@ -1,5 +1,7 @@
 name = "jetski"
 app = "jetski"
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 2
 title = "Jetski"
 app_id = "org.cartwheel.jetski"
 render.width = 1920

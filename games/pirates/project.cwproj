@@ -1,5 +1,7 @@
 name = Pirates
 app = pirates
+# the most pads the game reads at the same time (the cart manifest's players)
+players = 4
 title = "Pirates"
 app_id = org.cartwheel.pirates
 render.width = 1920
