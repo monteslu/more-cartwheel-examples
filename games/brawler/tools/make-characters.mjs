@@ -1403,9 +1403,11 @@ function build(sp) {
         m.loft('hair',rings,{bone:BI.Head,n:8,tile:.18});
         card(points,width*1.8,.001,0,onHead);
       };
-      lock(1,-.16,1.16,-.12,.016,.001);
+      lock(1,-.30,1.26,-.12,.016,.001);
+      lock(1,-.43,1.22,.075,.006,.003);
       lock(1,.19,.98,-.41,.012,0);
       lock(-1,.47,.56,-.34,.013,.001);
+      lock(-1,.35,.47,-.075,.005,.002);
       lock(-1,.47,.81,-.07,.009,0);
     }
     const tie = add(hc, [0, HY * 0.5, -RZ * .98]);
@@ -1793,7 +1795,14 @@ function build(sp) {
         [hx+sx*x*s,hy-y*s,z*s],w*s,h*s,d*s,{bone:H,n:10,steps:5,e:3.1});
       palmPad(tape,.001,.016,0,.032,.037,.045);
       palmPad(tape,.006,.048,.002,.029,.047,.057);
-      palmPad(sp.gloves ? 'glove' : 'sole',.026,.044,.005,.008,.016,.034);
+      if (sp.name === 'mika') {
+        // Sit the patch above the wrap's 35 mm back surface. A buried
+        // patch only showed through in two spots between the knuckles.
+        palmPad('sole',.034,.041,.002,.005,.016,.033);
+        for (const z of [-.009,.002,.013]) {
+          palmPad(shirtMat,.038,.041,z,.0025,.009,.003);
+        }
+      } else palmPad(sp.gloves ? 'glove' : 'sole',.026,.044,.005,.008,.016,.034);
       for (const z of [-.034,-.011,.012,.035]) palmPad(tape,.011,.075,z,.023,.026,.016);
     }
     const padding = hero && sp.gloves ? 1.23 : 1;
@@ -3105,10 +3114,10 @@ export const SPECS = [
     top: 'tank', shirtFab: 'cloth', bottom: 'cargo', pantsFab: 'cloth', temper: 'anger',
     colors: { skin: 0x8c5c3c, shirt: 0xb6b1a2, pants: 0x3f5a4c, shoes: 0x2a1c12, hair: 0x8f897e, accent: 0xc8601e, band: 0xc8601e, glove: 0x7a5a30, belt: 0x1a1510 } },
   { name: 'mika', hero: true, hoops: true, fig: { waist: .939, hip: 1.04, bust: .76 }, neckShort: .026, neck: .94, hairlineH: .53, shoulders: 2.055, heads: 7.48,
-    skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: 1.09, jaw:.96, cheek:1.005 }, adam: false,
-    face: { eyeR: .176, eyeX: .399, prot: .248, lidUp: .268, lidLow: -.289, browTilt: -.034, browGap: .145, browLen: .657,
-    noseLen: .93, noseW: .98, noseProj: .98, tipUp: 1, lipU: .93, lipL: .94, mw: 0.23, cheek: 1.13, hollow:.08, ear:.88, jawAng: 0.6, chin: .66, chinW: 1.1,
-    brow: 0.78, browThick: .053, browArch: .061, browY: .192, tilt: .095, socket: .69, lidTaper: .64, chinRound: .059, relax: .89, naso: .28 },
+    skull: { w: 0.96, h: 0.97, d: 0.96, slope: .28, chin: 1.16, jaw:1.01, cheek:1.035 }, adam: false,
+    face: { eyeR: .169, eyeX: .409, prot: .232, lidUp: .218, lidLow: -.273, browTilt: -.052, browGap: .121, browLen: .682,
+    noseLen: .93, noseW: .98, noseProj: .98, tipUp: 1, lipU: .85, lipL: .87, mw: .246, cheek: 1.13, hollow:.08, ear:.88, jawAng: 0.6, chin: .66, chinW: 1.1,
+    brow: .89, browThick: .059, browArch: .051, browY: .167, tilt: .076, socket: .91, lidTaper: .64, chinRound: .059, relax: .32, naso: .28 },
     paint: { freckles: .85, liner: .09, rouge: 0xd78b77, browColor: 0x421916, ruddy: 0.34, eyeShadow: [0.55, 0.36, 0.36], eyeShadowAmt: .16, iris: [.24,.49,.34], hairline: true },
     scale: 0.97, width: .98, chest: .99, sw: 0.185, hw: .093, armLen:1.055, arm: 1.17, leg: 1.227, head: 1.14, hand: 1.10, jaw: 0.75, nose: 0.8, hair: 'ponytail', hairRoot: [0, 0.203, -0.1], hairB: [0, -0.13, -0.06], headband: true, wristband: true,
     top: 'tank', bottom: 'tight', pantsFab: 'cloth', lip: 0x9d3741,
