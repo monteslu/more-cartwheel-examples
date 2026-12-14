@@ -2432,8 +2432,11 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
        * without collapsing it into the chest during a double flex. */
       t3_object *cap = m->deltoid[side];
       cap->position = pos;
-      cap->position.y -= .008f * sm(.35f, 1.35f, fabsf(m->cur[j][2]));
-      cap->quaternion = t3_quat_slerp((t3_quat){0,0,0,1}, m->bones[j]->quaternion, .20f);
+      t3_vec3 arm = t3_vec3_apply_quat((t3_vec3){0,-1,0}, m->bones[j]->quaternion);
+      float lift = sm(-.92f, .06f, arm.y);
+      cap->position.x *= 1 - .10f * lift;
+      cap->position.z += .027f * arm.z;
+      cap->quaternion = t3_quat_slerp((t3_quat){0,0,0,1}, m->bones[j]->quaternion, .44f);
     }
   }
   for (int h = 0; h < 2; h++) hand_pose(m->fing[h], h, m->fist[h], m->claw[h]);

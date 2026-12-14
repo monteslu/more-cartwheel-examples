@@ -77,3 +77,27 @@ for (const side of ['L','R']) {
   assert.deepEqual(cap.translation,joint('UpperArm').translation);
   assert.ok(bones.has(cap.name),cap.name+' must influence the shoulder');
 }
+
+// A high kick rotates the leg panels past the waistband. Check that
+// their upper ends start under the leather on both sides in bind pose.
+function positions(material) {
+  const points = [];
+  for (const mesh of json.meshes) for (const p of mesh.primitives) {
+    if (json.materials[p.material].name !== material) continue;
+    const xyz = acc(p.attributes.POSITION);
+    for (let i=0;i<xyz.length;i+=3) points.push(xyz.slice(i,i+3));
+  }
+  assert.ok(points.length, 'missing '+material);
+  return points;
+}
+const shorts = positions('leather_pants');
+const waist = Math.max(...shorts.map(p=>p[1]));
+const strap = positions('leather_belt').filter(p=>Math.abs(p[1]-waist)<.06);
+for (const sign of [-1,1]) {
+  const outside = pts => Math.max(...pts.map(p=>sign*p[0]));
+  const rim = shorts.filter(p=>p[1]>=waist-.03);
+  const cover = outside(strap)-outside(rim);
+  assert.ok(Number.isFinite(cover) && cover>0 && cover<.04,
+    'trunks should tuck inside the waistband, side '+sign+', clearance '+cover+' m');
+  console.log('Waistband',sign,'lateral clearance',Math.round(cover*1000),'mm');
+}

@@ -470,11 +470,57 @@ function build(sp) {
     m.ellipsoid('metal',[0,yc,r.c[2]+r.rv*r.mod(FRONT)],.046,.045,.015,
                 {weights:(k,p)=>torsoW(p,FRONT),steps:6,n:14});
   }
-  if (sp.belt) {
+  if (sp.champ) {
+    // Sample a common waist section for the leather, turned rims and relief.
+    // Polar angles start at the centre of the buckle and increase toward +X.
+    const cy = waist-.012, r = ringAt(cy,1.08,1.1,.021);
+    const at = (a,h,d) => {
+      const x = Math.sin(a), z = Math.cos(a);
+      const radius = (Math.abs(x/r.ru)**r.e + Math.abs(z/r.rv)**r.e)**(-1/r.e);
+      // The top rolls back into the narrower abdomen above the trunks.
+      const reach = radius+d-.019*ss(-.009,.053,h);
+      return [x*reach,cy+h,r.c[2]+z*reach];
+    };
+    const weights = (k,p) => torsoW(p, Math.atan2(p[2]-r.c[2],p[0]));
+    const band = (mat, profile) => m.loft(mat,profile.map(([h,d])=>({
+      ...r, c:[0,cy+h,0], surface:a=>at(a,h,d)
+    })),{n:64,weights,tile:.26});
+    band('belt',[[-.057,-.013],[-.056,-.002],[-.05,.003],[0,.004],[.05,.003],[.055,-.002],[.048,-.034]]);
+    for (const edge of [-1,1])
+      band('metal',[-.003,0,.003].map((v,i)=>[edge*.044+v,i===1?.006:.003]));
+    // Contour rings go from the outside bevel to the centre. Subdivide
+    // the face as well so its centre follows the strap through a waist bend.
+    function plate(a,w,h,side) {
+      const layer = (mat,profile,n,shape) => m.loft(mat,profile.map(([scale,d])=>({
+        ...r,c:at(a,0,d),surface:t=>{
+          const [x,y] = shape(t);
+          return at(a+w*scale*x,h*scale*y,d);
+        }
+      })),{n,weights,flip:false,uvFn:(p,k,j)=>[j/n,profile[k][0]*.43]});
+      const oval = t => {
+        const curve = x => Math.sign(x)*Math.abs(x)**.76;
+        return [curve(Math.cos(t)),curve(Math.sin(t))];
+      };
+      layer('metal',[[1,-.002],[1,.009],[.945,.015],[.88,.015],[.84,.01]],32,oval);
+      layer('harness',[[.86,.009],[.84,.011],[.58,.012],[.32,.013],[.01,.013]],32,oval);
+      layer('buckle',[[.79,.011],[.765,.014],[.73,.011]],32,oval);
+      // A five-point star with a raised ridge down each point.
+      const star = t => {
+        const angle = t+PI/2, radius = Math.cos(t*5)>0 ? 1 : .48;
+        return [Math.cos(angle)*radius*(side ? .68 : .46),Math.sin(angle)*radius*.68];
+      };
+      layer('metal',[[1,.011],[.96,.017],[.52,.021],[.02,.026]],10,star);
+      if (!side) for (const sign of [-1,1]) for (const y of [-.015,0,.015]) {
+        const p = at(a+sign*.307,y,.014);
+        m.ellipsoid('buckle',p,.005,.005,.005,{n:8,steps:4,weights});
+      }
+    }
+    plate(0,.60,.078,false);
+    for (const sign of [-1,1]) plate(sign*.94,.247,.046,true);
+  } else if (sp.belt) {
     m.loft('belt', [ringAt(waist - 0.035, 1.07, 1.08, 0.016), ringAt(waist - 0.03, 1.09, 1.1, 0.02), ringAt(waist + 0.005, 1.09, 1.1, 0.02), ringAt(waist + 0.01, 1.07, 1.08, 0.016)], { n: 32, weights: (k, P, a) => torsoW(P, a), tile: 0.3 });
     const p = prof(waist - 0.012);
-    if (sp.champ) { m.ellipsoid('metal', [0, waist - 0.012, p[2] * bd * 1.1 + 0.03 + p[3]], 0.13, 0.085, 0.016, { bone: BI.Hips, steps: 6, n: 20, e: 2.6 }); m.ellipsoid('buckle', [0, waist - 0.012, p[2] * bd * 1.1 + 0.043 + p[3]], 0.07, 0.045, 0.01, { bone: BI.Hips, steps: 5, n: 16, e: 2.2 }); for (const sd of [1, -1]) m.ellipsoid('metal', [sd * 0.17, waist - 0.012, p[2] * bd * 0.95 + 0.02 + p[3]], 0.04, 0.05, 0.012, { bone: BI.Hips, steps: 5, n: 12, e: 2.6 }); }
-    else m.ellipsoid('buckle', [0, waist - 0.012, p[2] * bd * 1.1 + 0.022 + p[3]], 0.032, 0.024, 0.008, { bone: BI.Hips, steps: 4, n: 10, e: 3 });
+    m.ellipsoid('buckle', [0, waist - 0.012, p[2] * bd * 1.1 + 0.022 + p[3]], 0.032, 0.024, 0.008, { bone: BI.Hips, steps: 4, n: 10, e: 3 });
   }
   // open garments over the top: jackets, vests, coats (double sided, the front left open), armour plates
   const outer = sp.outer;
@@ -1202,13 +1248,13 @@ function build(sp) {
           const cap = ss(-.36,.93,c);
           const u = 1-t;
           const arc = (d,a,b) => from[d]*u*u*u+3*t*u*(a*u+b*t)+to[d]*t*t*t;
-          p[0] = lerp(p[0],arc(0,ax+sx*.071,ax+sx*.183),cap);
-          p[1] = lerp(p[1],arc(1,ySh+.088,ySh+.002),cap);
+          p[0] = lerp(p[0],arc(0,ax+sx*.070,ax+sx*.162),cap);
+          p[1] = lerp(p[1],arc(1,ySh+.082,ySh+.010),cap);
           // Pull in the posterior head and let the clavicle carry the
           // cap until the muscle wraps down toward the arm band.
           p[2] *= 1 - (.055+.085*Math.max(-z,0))*4*t*u;
           const f=lerp(t*t*(2-t),t*t,cap);
-          const capWeight = 2.6*f*(1-f)*ss(-.45,.47,c);
+          const capWeight = 3.65*f*(1-f)*ss(-.49,.38,c);
           const w=[...torsoW(from,a).map(([b,v])=>[b,v*(1-f)]),...armW(to).map(([b,v])=>[b,v*f])];
           for (const weight of w) weight[1] *= 1-capWeight;
           w.push([BONE_NAMES.length+(sx>0 ? 0 : 1),capWeight]);
@@ -1381,7 +1427,8 @@ function build(sp) {
       - 0.34 * ss(yKn - 0.14, yAn + 0.08, y); // ankle
     const form = contour ? .082*G(y-yHip+.19,.09) + .09*G(y-yKn-.075,.058)
       - .066*G(y-yKn,.03) + .117*G(y-yKn+.134,.063) : 0;
-    return [legR * (k+form), legR * (k+1.4*form) * 1.04];
+    const taper = sp.champ ? 1-.042*ss(yHip-.19,yHip-.066,y) : 1;
+    return [legR * (k+form)*taper, legR * (k+1.4*form) * 1.04];
   };
   const legMod = (y, sx) => (a) => 1 + 0.07 * gauss(y - (yHip - 0.16), 0.08) * gauss(wrapA(a - (FRONT - sx * 0.4)), 0.7) + 0.08 * gauss(y - (yKn - 0.11), 0.06) * gauss(wrapA(a - BACK), 0.8) + 0.04 * gauss(y - (yHip - 0.12), 0.1) * gauss(wrapA(a - (sx > 0 ? 0 : PI)), 0.6);
   const pantsEnd = bottom === 'trunks' ? yHip - 0.16 : bottom === 'shorts' ? yKn + 0.1 : bottom === 'none' ? yHip + 0.1 : sp.boots ? yAn + 0.2 : yAn + 0.075;
@@ -1412,7 +1459,7 @@ function build(sp) {
     if (bottom === 'cargo') pFolds.push([yHip - 0.25, 0.06, 0.045, sx > 0 ? 0 : PI, 0.45]); // side pockets
     if (pantsEnd > yAn + 0.03) m.loft('skin', ys(yAn + 0.02, pantsEnd + 0.02, 0.025).reverse().map((y) => ringL(y)), { n: 20, weights: (k, P) => legW(P), tile: 0.3 });
     const rr = ys(pantsEnd, yTop, loosePants ? .012 : .022).reverse().map((y) => ringL(y, 1.05, loose + 0.01 * ss(yKn, yAn, y) * (bottom === 'jeans' ? 1 : 0), bottom === 'none' ? null : pFolds));
-    if (sp.lod) for (const ring of rr) {
+    if (sp.lod || bottom === 'trunks') for (const ring of rr) {
       const join = ss(yHip-.091,yTop,ring.c[1]);
       ring.c[0] *= 1-.25*join;
       ring.ru *= 1-.29*join;
