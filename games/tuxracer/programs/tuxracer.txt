@@ -404,3 +404,5 @@ standard+instbig+senv+l0001+xterrainfxmin_csm_snow_gi_gimrt
 standard+instbig+senv+l0001+xterrainmin_csm_snow_gi_gimrt
 standard+map+rep+instbig+senv+atest+ds+l0001+xcsm_gi_gimrt
 standard+map+rep+senv+atest+ds+l0001+xcsm_gi_gimrt
+# surveyed (tools/programs.mjs): 1 state(s) the runs drew
+depth+instbig+xterrain_csm_plain_snow_gi_gimrt

@@ -275,7 +275,7 @@ typedef struct mood {
 } mood;
 static const mood MOODS[BIOMES] = {
   /* meadow: a warm afternoon, blue shade, soft haze, shafts under the trees */
-  { { 0.32f, 0.58f, 0.95f }, { 0.62f, 0.76f, 0.95f }, { 1.0f, 0.9f, 0.72f }, 4.4f, 0.5f, 1.1f, 1.0f, 0.1f, 80, 520, 0.0f,
+  { { 0.32f, 0.58f, 0.95f }, { 0.62f, 0.76f, 0.95f }, { 1.0f, 0.9f, 0.72f }, 3.6f, 0.4f, 1.0f, 0.94f, 0.065f, 18, 155, 0.0f,
     -0.7f, 0.55f, { 0.55f, 0.75f, 1.0f }, 0.9f, 0.0006f, 0.9f, 0.5f, { 0.85f, 0.92f, 1.0f }, 0.012f, 0.0f },
   /* caves: cold dark, the torches and crystals are the light, a cyan rim */
   { { 0.04f, 0.05f, 0.1f }, { 0.04f, 0.06f, 0.13f }, { 0.4f, 0.55f, 1.0f }, 0.4f, 0.14f, 0.35f, 1.7f, 0.2f, 24, 280, 1.0f,

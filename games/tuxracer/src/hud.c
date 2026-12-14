@@ -1,5 +1,5 @@
 /* The 2D layer: the racing HUD (time, herring count with the original icon,
- * the speed and jump-charge gauges on the original gauge art, lives) and
+ * the speed and jump-charge gauges, lives) and
  * the text helpers the menus draw with. */
 #include "game.h"
 
@@ -10,15 +10,13 @@
 #include "cartwheel/render2d.h"
 
 static cw_font font_big, font_small;
-static cw_texture tex_herring, tex_life, tex_speed_mask, tex_energy_mask;
+static cw_texture tex_herring, tex_life;
 
 void hud_init(void) {
   font_big = cw_font_load("fonts/TitanOne-Regular.ttf", NULL);
   font_small = cw_font_load("fonts/Fredoka-SemiBold.ttf", NULL);
   tex_herring = cw_texture_load("textures/herring-icon.png", NULL); /* the original icon redrawn (tools/make-signs.mjs) */
   tex_life = cw_texture_load("original/textures/tuxlife.png", NULL);
-  tex_speed_mask = cw_texture_load("original/textures/gaugespeedmask.png", NULL);
-  tex_energy_mask = cw_texture_load("original/textures/gaugeenergymask.png", NULL);
 }
 
 cw_font hud_font(void) { return font_small; }
@@ -83,9 +81,6 @@ void hud_image(const char *asset, float x, float y, float w, float h) {
   cw_r2d_sprite(&(cw_sprite){ .texture = t, .pos = { x, y }, .size = { w, h } });
 }
 
-/* the original gauge outline (gaugeoutline.png's design), drawn as shapes so it is sharp at any size: the dial's
- * circle and the speed band round its top from 230 to 45 degrees, its ends cut square; in the art's 128 px
- * units about its centre (71, 55 from the bottom) */
 static void arc_stroke(float cx, float cy, float r, float w, float a0, float a1, cw_color c) {
   int segs = (int)(fabsf(a1 - a0) / 4) + 2;
   for (int i = 0; i < segs; i++) {
@@ -96,49 +91,38 @@ static void arc_stroke(float cx, float cy, float r, float w, float a0, float a1,
     cw_r2d_polygon(q, 4, c);
   }
 }
-static void disc(float cx, float cy, float r, cw_color c);
-static void gauge_outline(float x, float y, float S) {
-  const cw_color ink = { 0.04f, 0.05f, 0.07f, 0.95f };
-  float cx = x + 71 * S, cy = y + (128 - 55) * S, w = 2.6f * S;
-  arc_stroke(cx, cy, 44 * S, w, 0, 360, ink);          /* the dial */
-  arc_stroke(cx, cy, 68.5f * S, w, 45, 230, ink);      /* the band's outer edge */
-  for (int e = 0; e < 2; e++) { /* its square ends: radial lines from the dial out to the band edge (the dial is its inner edge) */
-    float a = TR_DEG(e ? 230 : 45), ca = cosf(a), sa = -sinf(a), n0 = -sa, n1 = ca, h = w / 2;
-    float r0 = 44 * S, r1 = 68.5f * S + h;
-    cw_vec2 q[4] = { { cx + ca * r0 - n0 * h, cy + sa * r0 - n1 * h }, { cx + ca * r1 - n0 * h, cy + sa * r1 - n1 * h },
-                     { cx + ca * r1 + n0 * h, cy + sa * r1 + n1 * h }, { cx + ca * r0 + n0 * h, cy + sa * r0 + n1 * h } };
-    cw_r2d_polygon(q, 4, ink);
-  }
-}
-
-/* the original gauge: a 128 px image, the speed bar sweeping from 225 to 45
- * degrees around (71, 55), green to 60 km/h, yellow to 100, red to 160 */
-static void gauge(const tux_phys *p, float x, float y) {
-  const float S = 1.4f; /* 128 px art at 179 px */
-  disc(x + 71 * S, y + (128 - 55) * S, 74 * S, (cw_color){ 0.02f, 0.05f, 0.1f, 0.42f }); /* a dark dish behind the dial */
-  gauge_outline(x, y, S);
+/* The first half of the speed sweep covers 0-60 km/h. The last two
+ * quarters cover 60-100 and 100-160, matching the original thresholds.
+ * The short lower arc tracks jump charge independently of speed. */
+static void gauge(const tux_phys *p, float right, float bottom) {
   float kmh = p->speed * 3.6f;
-  float frac = kmh <= 60 ? kmh / 60 * 0.5f : kmh <= 100 ? 0.5f + (kmh - 60) / 40 * 0.25f : 0.75f + fminf(1, (kmh - 100) / 60) * 0.25f;
-  cw_color col = kmh <= 60 ? (cw_color){ 0.25f, 0.95f, 0.3f, 0.9f } : kmh <= 100 ? (cw_color){ 1, 0.9f, 0.2f, 0.9f } : (cw_color){ 1, 0.25f, 0.2f, 0.9f };
-  float cx = x + 71 * S, cy = y + (128 - 55) * S, r0 = 40 * S, r1 = 68 * S;
-  float a0 = 225, a1 = 225 + (45 - 225) * frac;
-  int segs = (int)fabsf(a1 - a0) / 6 + 1;
-  for (int i = 0; i < segs; i++) {
-    float a = a0 + (a1 - a0) * (float)i / (float)segs, b = a0 + (a1 - a0) * (float)(i + 1) / (float)segs;
-    float ca = cosf(TR_DEG(a)), sa = -sinf(TR_DEG(a)), cb = cosf(TR_DEG(b)), sb = -sinf(TR_DEG(b));
-    cw_vec2 q[4] = { { cx + ca * r0, cy + sa * r0 }, { cx + ca * r1, cy + sa * r1 }, { cx + cb * r1, cy + sb * r1 }, { cx + cb * r0, cy + sb * r0 } };
-    cw_r2d_polygon(q, 4, col);
-  }
-  /* the energometer: a vertical bar filling the gauge's left column with the jump charge */
-  float e = p->jump_amt < 0 ? 0 : p->jump_amt > 1 ? 1 : p->jump_amt;
-  cw_r2d_rect((cw_rect){ x + 8 * S, y + (128 - 3 - 103 * e) * S, 10 * S, 103 * e * S }, (cw_color){ 0.3f, 0.6f, 1, 0.9f });
+  float frac = kmh <= 60 ? kmh / 120 : kmh <= 100 ? .5f + (kmh - 60) / 160 : .75f + fminf(1, (kmh - 100) / 60) * .25f;
+  float charge = fmaxf(0, fminf(1, p->jump_amt));
+  const cw_color mint = { .22f, .96f, .78f, 1 }, yellow = { 1, .88f, .22f, 1 }, red = { 1, .32f, .22f, 1 };
+  const cw_color white = { .95f, .99f, 1, 1 }, steel = { .31f, .47f, .59f, .78f };
   char buf[16];
   snprintf(buf, sizeof buf, "%.0f", kmh);
-  /* the number and its unit stacked by their measured heights, centred in the dial at every text scale */
-  float nh = hud_measure(true, buf, 30, 0).height, kh = hud_measure(false, "km/h", 16, 0).height;
-  float ny = cy - 22 - (nh * 0.86f + kh - 50) * 0.5f;
-  hud_title(buf, cx, ny, 30, (cw_color){ 1, 1, 1, 1 }, 1);
-  hud_text("km/h", cx, ny + nh * 0.86f, 16, (cw_color){ 1, 1, 1, 0.9f }, 1);
+  cw_text_metrics speed = hud_measure(true, "888", 36, 0), unit = hud_measure(false, "km/h", 17, 0);
+  float h = speed.height * .86f + unit.height;
+  /* The unit can get wider than the number at 200% text scale. Keep
+   * its bottom corners inside the ticks, even as the speed changes. */
+  float r = fmaxf(82, fmaxf(speed.width * .56f, .5f * hypotf(unit.width, h)) + 29);
+  float cx = right - r, cy = bottom - r;
+  disc(cx, cy, r, (cw_color){ .014f, .05f, .105f, .81f });
+  arc_stroke(cx, cy, r - 2, 1.6f, 0, 360, steel);
+  for (int i = 0; i < 24; i++) {
+    float a = 222 - i * 11, fill = fminf(1, frac * 24 - i);
+    cw_color c = i < 12 ? mint : i < 18 ? yellow : red;
+    if (fill < 1) arc_stroke(cx, cy, r - 15, 12, a, a - 9.5f, steel);
+    if (fill > 0) arc_stroke(cx, cy, r - 15, 12, a, a - 9.5f * fill, c);
+  }
+  for (int i = 0; i <= 4; i++)
+    arc_stroke(cx, cy, r - 25, 5, 222 - i * 66, 220 - i * 66, white);
+  arc_stroke(cx, cy, r - 15, 7, 232, 308, steel);
+  if (charge > 0)
+    arc_stroke(cx, cy, r - 15, 7, 232, 232 + 76 * charge, (cw_color){ .28f, .79f, 1, 1 });
+  hud_title(buf, cx, cy - h * .5f, 36, white, 1);
+  hud_text("km/h", cx, cy - h * .5f + speed.height * .86f, 17, (cw_color){ .73f, .88f, .97f, 1 }, 1);
 }
 
 static float hud_top;
@@ -158,7 +142,7 @@ void hud_draw(const tux_phys *p, float race_time, int herring, int lives, int he
   float tw = fmaxf(236, hud_measure(true, "00:00:00", 34, 0).width + 32);
   if (time_limit > 0) tw = fmaxf(tw, hud_measure(false, "TIME  (limit 0:00)", 17, 0).width + 32);
   float time_h = fmaxf(70, 14 + lh * 0.85f + th * 0.9f + 6 - 10);
-  panel(12, 10, tw, time_h, 0.42f);
+  panel(12, 10, tw, time_h, 0.72f);
   hud_top = 10 + time_h;
   /* in the Cup the time card names the limit to finish inside (it turns orange once the clock passes it) */
   char tl[40] = "TIME";
@@ -171,7 +155,7 @@ void hud_draw(const tux_phys *p, float race_time, int herring, int lives, int he
   cw_text_metrics hm = hud_measure(true, buf, 34, 0);
   float k = hud_drawn(true, 34) / 34, iw = 48 * k, ih = 30 * k;
   float hw = fmaxf(168, 12 + iw + 12 + hm.width + 14), hh = fmaxf(50, fmaxf(ih + 20, hm.height * 0.9f + 8));
-  panel(size.x - 12 - hw, 10, hw, hh, 0.42f);
+  panel(size.x - 12 - hw, 10, hw, hh, 0.72f);
   hud_top = fmaxf(hud_top, 10 + hh);
   cw_r2d_sprite(&(cw_sprite){ .texture = tex_herring, .pos = { size.x - 12 - hw + 12, 10 + (hh - ih) * 0.5f }, .size = { iw, ih } });
   hud_title(buf, size.x - 12 - hw + 24 + iw, 10 + (hh - hm.height * 0.9f) * 0.5f, 34, herring_need > 0 && herring >= herring_need ? (cw_color){ 0.45f, 1, 0.45f, 1 } : yellow, 0);
@@ -185,9 +169,9 @@ void hud_draw(const tux_phys *p, float race_time, int herring, int lives, int he
   if (lives > 0) {
     float ly = 10 + hh + 6;
     hud_top = fmaxf(hud_top, ly + 38);
-    panel(size.x - 40 - 30 * (float)lives - 8, ly, 30 * (float)lives + 22, 38, 0.42f);
+    panel(size.x - 40 - 30 * (float)lives - 8, ly, 30 * (float)lives + 22, 38, 0.72f);
     for (int i = 0; i < lives; i++) cw_r2d_sprite(&(cw_sprite){ .texture = tex_life, .pos = { size.x - 40 - 30 * (float)i, ly + 6 }, .size = { 26, 26 } });
   }
-  gauge(p, size.x - 190, size.y - 190);
+  gauge(p, size.x - 18, size.y - 18);
   hud_end();
 }

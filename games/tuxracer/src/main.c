@@ -384,11 +384,11 @@ static void build_world_skies(void) {
   }
 }
 
-static float SUNNY_ENV = 0.25f, SUNNY_HEMI = 0.5f; /* TUXRACER_SUNNY="env hemi" overrides (dev) */
+static float SUNNY_ENV = 0.17f, SUNNY_HEMI = 0.47f; /* TUXRACER_SUNNY="env hemi" overrides (dev) */
 /* the original's lighting scripts (sunny_light / foggy_light / night_light.tcl) as engine settings */
 static void apply_conditions(int cond) {
   bool night = cond == COND_NIGHT, cloudy = cond == COND_CLOUDY;
-  /* sunny: the engine's sky with the cube's mountains on a ring (skyring.c); night and cloudy: the original cube */
+  /* All weather uses the mountain ring. The original cubes still provide environment lighting. */
   bool sunny = !night && !cloudy;
   if (getenv("TUXRACER_SUNNY")) sscanf(getenv("TUXRACER_SUNNY"), "%f %f", &SUNNY_ENV, &SUNNY_HEMI);
   sky_ring_init(cw_render3d_scene(G.tree));
@@ -397,12 +397,12 @@ static void apply_conditions(int cond) {
   fx_set_motes(sunny);
   t3_scene_set_background_texture(cw_render3d_scene(G.tree), NULL); /* every condition: the engine's sky, the ring and the deck */
   cw_node_set(G.sky, "time_of_day", cw_val_float(night ? 23.5f : 9.2f)); /* a low morning sun: long tree shadows, warm snow */
-  cw_node_set(G.sky, "sun_energy", cw_val_float(cloudy ? 1.6f : 5.2f));
+  cw_node_set(G.sky, "sun_energy", cw_val_float(cloudy ? 1.6f : 5.45f));
   cw_node_set(G.sky, "mie", cw_val_float(cloudy ? 4 : 0.45f));
   cw_node_set(G.sky, "rayleigh", cw_val_float(cloudy ? 1.6f : 1.15f));
   cw_node_set(G.sky, "night_color", night ? cw_val_color(0.0f, 0.004f, 0.016f, 1) : cw_val_color(0.0004f, 0.0006f, 0.0012f, 1));
   cw_node_set(G.sky, "background", cw_val_bool(true));
-  cw_node_set(G.sky, "sky_energy", cw_val_float(sunny ? 1.7f : cloudy ? 1.3f : 1)); /* the sunny exposure (0.62) would dim a physical sky */
+  cw_node_set(G.sky, "sky_energy", cw_val_float(sunny ? 1.7f : cloudy ? 1.3f : 1)); /* the sunny exposure would dim a physical sky */
   cw_node_set(G.sky, "sun_disk_intensity", cw_val_float(0.02f));
   cw_node_set(G.sky, "environment", cw_val_bool(false)); /* the cube itself lights the scene (env_pending) */
   G.env_pending = cond;
@@ -418,7 +418,7 @@ static void apply_conditions(int cond) {
   cw_node_set(G.env, "ambient_energy", cw_val_float(night ? 0.07f : cloudy ? 0.12f : 0.05f)); /* night: the sky glow fills the slopes the moon misses */
   cw_node_set(G.env, "ambient_color", night ? cw_val_color(0.0f, 0.3f, 1.0f, 1) : cw_val_color(1, 1, 1, 1));
   cw_node_set(G.env, "hemi_energy", cw_val_float(night ? 0.14f : cloudy ? 0.35f : SUNNY_HEMI));
-  cw_node_set(G.env, "sky_color", night ? cw_val_color(0.1f, 0.2f, 0.5f, 1) : cloudy ? cw_val_color(0.6f, 0.62f, 0.68f, 1) : cw_val_color(0.42f, 0.6f, 1.0f, 1));
+  cw_node_set(G.env, "sky_color", night ? cw_val_color(0.1f, 0.2f, 0.5f, 1) : cloudy ? cw_val_color(0.6f, 0.62f, 0.68f, 1) : cw_val_color(0.28f, 0.56f, 1.0f, 1));
   cw_node_set(G.env, "ground_color", night ? cw_val_color(0.05f, 0.08f, 0.15f, 1) : cloudy ? cw_val_color(0.8f, 0.85f, 0.9f, 1) : cw_val_color(0.45f, 0.5f, 0.62f, 1));
   cw_node_set(G.fog, "density", cw_val_float(cloudy ? 0.006f : night ? 0.0025f : 0.0007f)); /* cloudy: mist that still shows the overcast deck and the near range */
   cw_node_set(G.fog, "height_falloff", cw_val_float(cloudy ? 0 : 0.004f));
@@ -432,7 +432,7 @@ static void apply_conditions(int cond) {
   cw_node_set(G.fog, "volumetric", cw_val_bool(night || cloudy)); /* moonbeams through the trees, a real overcast */
   cw_node_set(G.fog, "volumetric_distance", cw_val_float(night ? 90 : 70));
   cw_node_set(G.fog, "volumetric_ambient", cw_val_float(cloudy ? 1 : 0.6f));
-  cw_node_set(G.post, "exposure", cw_val_float(night ? 0.85f : cloudy ? 0.9f : 0.62f));
+  cw_node_set(G.post, "exposure", cw_val_float(night ? 0.91f : cloudy ? 0.86f : 0.68f));
   /* a colour grade per condition (tools/make-luts.mjs) and film grain in the dark */
   cw_node_set(G.post, "grade", cw_val_bool(true));
   cw_node_set(G.post, "lut", cw_val_string(night ? "luts/night.cube" : cloudy ? "luts/cloudy.cube" : "luts/sunny.cube"));
@@ -1454,7 +1454,7 @@ static void snow_pass_exec(cw_pass_ctx *ctx, void *u) {
   t3_vec3 to_sun = sky.active ? sky.sun_direction : (t3_vec3){ 0, 1, 0 };
   bool sunny = G.conditions == COND_SUNNY, night = G.conditions == COND_NIGHT;
   if (night) { const t3_mat4 *mm = cw_node3d_global_transform(G.moon); if (mm) to_sun = t3_vec3_normalize((t3_vec3){ mm->e[8], mm->e[9], mm->e[10] }); }
-  float glint = sunny ? 1.0f : night ? 0.35f : 0.0f, clouds = sunny ? 0.4f : 0.0f;
+  float glint = sunny ? 1.0f : night ? 0.35f : 0.0f, clouds = sunny ? 0.56f : 0.0f;
   float ice = night ? 0.5f : 1.0f; /* at night a mirror-smooth ice patch reflects a near-black sky: flat blue facets */
   const char *dbg = getenv("TUXRACER_SNOW"); /* dev: "glint clouds ice" overrides */
   if (dbg) sscanf(dbg, "%f %f %f", &glint, &clouds, &ice);

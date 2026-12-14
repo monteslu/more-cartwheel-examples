@@ -1427,6 +1427,102 @@ static const t3_gen_attribute a_depth_instbig_xterrain_csm_plain_snow_gi[] = {
   { "nodeAttribute3", "vec4", 6, false },
 };
 
+/* ── depth+instbig+xterrain_csm_plain_snow_gi_gimrt ── */
+static const t3_bk_group_layout g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_terrainFrame = { "terrainFrame", 0, 160, 0, NULL, 0, NULL, 0 };
+static const t3_bk_group_layout g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_render = { "render", 1, 128, 0, NULL, 0, NULL, 0 };
+static const t3_bk_texture_layout t_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_object[] = {
+  { "nodeUniform12", 0, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D, false, false, false, "ext.terrainNormals", 0 },
+  { "nodeUniform20", 2, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainControl", 0 },
+  { "nodeUniform22", 3, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainPair", 0 },
+  { "nodeUniform28", 4, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D_ARRAY, false, false, false, "ext.terrainAlbedo", 0 },
+  { "nodeUniform31", 5, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D_ARRAY, false, false, false, "ext.terrainLayerNormals", 0 },
+  { "nodeUniform76", 6, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D, false, false, false, "ext.terrainMacro", 0 },
+  { "nodeUniform5", 7, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainHeights", 0 },
+};
+static const t3_bk_group_layout g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_object = { "object", 2, 288, 1, t_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_object, 7, NULL, 0 };
+static const t3_bk_group_layout *const groups_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = { &g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_terrainFrame, &g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_render, &g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_object };
+static const t3_gen_property p_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = {
+  { "object.matrixWorld", 2, 16, 64, false },
+  { "ext.terrainCam", 0, 0, 16, false },
+  { "ext.terrainGrid", 0, 16, 16, false },
+  { "ext.terrainHeight", 0, 32, 16, false },
+  { "ext.terrainLod", 0, 48, 16, false },
+  { "ext.terrainFar", 0, 64, 16, false },
+  { "ext.terrainUv0", 0, 80, 16, false },
+  { "ext.terrainUv1", 0, 96, 16, false },
+  { "ext.terrainSlope", 0, 112, 16, false },
+  { "ext.terrainSharp0", 0, 128, 16, false },
+  { "ext.terrainSharp1", 0, 144, 16, false },
+  { "camera.projectionMatrix", 1, 0, 64, false },
+  { "camera.matrixWorldInverse", 1, 64, 64, false },
+  { "ext.terrainNormals.flipY", 2, 80, 4, false },
+  { "ext.terrainControl.flipY", 2, 84, 4, false },
+  { "ext.terrainPair.flipY", 2, 88, 4, false },
+  { "ext.terrainAlbedo.flipY", 2, 92, 4, false },
+  { "ext.terrainAlbedo.flipY#1", 2, 96, 4, false },
+  { "ext.terrainLayerNormals.flipY", 2, 100, 4, false },
+  { "ext.terrainLayerNormals.flipY#1", 2, 104, 4, false },
+  { "ext.terrainNormals.flipY#1", 2, 108, 4, false },
+  { "ext.terrainAlbedo.flipY#2", 2, 112, 4, false },
+  { "ext.terrainLayerNormals.flipY#2", 2, 116, 4, false },
+  { "ext.terrainAlbedo.flipY#3", 2, 120, 4, false },
+  { "ext.terrainAlbedo.flipY#4", 2, 124, 4, false },
+  { "ext.terrainAlbedo.flipY#5", 2, 128, 4, false },
+  { "ext.terrainAlbedo.flipY#6", 2, 132, 4, false },
+  { "ext.terrainLayerNormals.flipY#3", 2, 136, 4, false },
+  { "ext.terrainLayerNormals.flipY#4", 2, 140, 4, false },
+  { "ext.terrainLayerNormals.flipY#5", 2, 144, 4, false },
+  { "ext.terrainAlbedo.flipY#7", 2, 148, 4, false },
+  { "ext.terrainLayerNormals.flipY#6", 2, 152, 4, false },
+  { "ext.terrainAlbedo.flipY#8", 2, 156, 4, false },
+  { "ext.terrainAlbedo.flipY#9", 2, 160, 4, false },
+  { "ext.terrainAlbedo.flipY#10", 2, 164, 4, false },
+  { "ext.terrainAlbedo.flipY#11", 2, 168, 4, false },
+  { "ext.terrainLayerNormals.flipY#7", 2, 172, 4, false },
+  { "ext.terrainLayerNormals.flipY#8", 2, 176, 4, false },
+  { "ext.terrainLayerNormals.flipY#9", 2, 180, 4, false },
+  { "ext.terrainAlbedo.flipY#12", 2, 184, 4, false },
+  { "ext.terrainAlbedo.flipY#13", 2, 188, 4, false },
+  { "ext.terrainNormals.flipY#2", 2, 192, 4, false },
+  { "ext.terrainAlbedo.flipY#14", 2, 196, 4, false },
+  { "ext.terrainLayerNormals.flipY#10", 2, 200, 4, false },
+  { "ext.terrainAlbedo.flipY#15", 2, 204, 4, false },
+  { "ext.terrainAlbedo.flipY#16", 2, 208, 4, false },
+  { "ext.terrainAlbedo.flipY#17", 2, 212, 4, false },
+  { "ext.terrainAlbedo.flipY#18", 2, 216, 4, false },
+  { "ext.terrainLayerNormals.flipY#11", 2, 220, 4, false },
+  { "ext.terrainLayerNormals.flipY#12", 2, 224, 4, false },
+  { "ext.terrainLayerNormals.flipY#13", 2, 228, 4, false },
+  { "ext.terrainAlbedo.flipY#19", 2, 232, 4, false },
+  { "ext.terrainLayerNormals.flipY#14", 2, 236, 4, false },
+  { "ext.terrainAlbedo.flipY#20", 2, 240, 4, false },
+  { "ext.terrainAlbedo.flipY#21", 2, 244, 4, false },
+  { "ext.terrainAlbedo.flipY#22", 2, 248, 4, false },
+  { "ext.terrainAlbedo.flipY#23", 2, 252, 4, false },
+  { "ext.terrainLayerNormals.flipY#15", 2, 256, 4, false },
+  { "ext.terrainLayerNormals.flipY#16", 2, 260, 4, false },
+  { "ext.terrainLayerNormals.flipY#17", 2, 264, 4, false },
+  { "ext.terrainLayerNormals.flipY#18", 2, 268, 4, false },
+  { "ext.terrainLayerNormals.flipY#19", 2, 272, 4, false },
+  { "ext.terrainMacro.flipY", 2, 276, 4, false },
+};
+static const uint8_t kb_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3f };
+static const t3_gen_constant k_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = {
+  { 2, 0, 4, kb_depth_instbig_xterrain_csm_plain_snow_gi_gimrt + 0 },
+  { 2, 4, 4, kb_depth_instbig_xterrain_csm_plain_snow_gi_gimrt + 4 },
+  { 2, 8, 4, kb_depth_instbig_xterrain_csm_plain_snow_gi_gimrt + 8 },
+  { 2, 280, 4, kb_depth_instbig_xterrain_csm_plain_snow_gi_gimrt + 12 },
+};
+static const t3_gen_attribute a_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = {
+  { "position", "vec3", 0, false },
+  { "normal", "vec3", 1, false },
+  { "uv", "vec2", 2, false },
+  { "nodeAttribute0", "vec4", 3, false },
+  { "nodeAttribute1", "vec4", 4, false },
+  { "nodeAttribute2", "vec4", 5, false },
+  { "nodeAttribute3", "vec4", 6, false },
+};
+
 /* ── depth+instbig+xterrain_csm_snow ── */
 static const t3_bk_group_layout g_depth_instbig_xterrain_csm_snow_terrainFrame = { "terrainFrame", 0, 160, 0, NULL, 0, NULL, 0 };
 static const t3_bk_group_layout g_depth_instbig_xterrain_csm_snow_render = { "render", 1, 128, 0, NULL, 0, NULL, 0 };
@@ -40073,6 +40169,7 @@ static const t3_gen_program programs[] = {
   { "depth+instbig+xrim_gi", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "rim_gi", T3_GEN_GL, groups_depth_instbig_xrim_gi, 2, p_depth_instbig_xrim_gi, 3, a_depth_instbig_xrim_gi, 6, k_depth_instbig_xrim_gi, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 18, 19, 0 },
   { "depth+instbig+xterrain_csm_plain_snow", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_plain_snow", T3_GEN_GL, groups_depth_instbig_xterrain_csm_plain_snow, 3, p_depth_instbig_xterrain_csm_plain_snow, 63, a_depth_instbig_xterrain_csm_plain_snow, 7, k_depth_instbig_xterrain_csm_plain_snow, 4, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
   { "depth+instbig+xterrain_csm_plain_snow_gi", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_plain_snow_gi", T3_GEN_GL, groups_depth_instbig_xterrain_csm_plain_snow_gi, 3, p_depth_instbig_xterrain_csm_plain_snow_gi, 63, a_depth_instbig_xterrain_csm_plain_snow_gi, 7, k_depth_instbig_xterrain_csm_plain_snow_gi, 4, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
+  { "depth+instbig+xterrain_csm_plain_snow_gi_gimrt", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_plain_snow_gi_gimrt", T3_GEN_GL, groups_depth_instbig_xterrain_csm_plain_snow_gi_gimrt, 3, p_depth_instbig_xterrain_csm_plain_snow_gi_gimrt, 63, a_depth_instbig_xterrain_csm_plain_snow_gi_gimrt, 7, k_depth_instbig_xterrain_csm_plain_snow_gi_gimrt, 4, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
   { "depth+instbig+xterrain_csm_snow", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_snow", T3_GEN_GL, groups_depth_instbig_xterrain_csm_snow, 3, p_depth_instbig_xterrain_csm_snow, 63, a_depth_instbig_xterrain_csm_snow, 7, k_depth_instbig_xterrain_csm_snow, 4, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
   { "depth+instbig+xterrain_csm_snow_gi", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_snow_gi", T3_GEN_GL, groups_depth_instbig_xterrain_csm_snow_gi, 3, p_depth_instbig_xterrain_csm_snow_gi, 63, a_depth_instbig_xterrain_csm_snow_gi, 7, k_depth_instbig_xterrain_csm_snow_gi, 4, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
   { "depth+instbig+xterrain_csm_snow_gi_gimrt", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_snow_gi_gimrt", T3_GEN_GL, groups_depth_instbig_xterrain_csm_snow_gi_gimrt, 3, p_depth_instbig_xterrain_csm_snow_gi_gimrt, 63, a_depth_instbig_xterrain_csm_snow_gi_gimrt, 7, k_depth_instbig_xterrain_csm_snow_gi_gimrt, 4, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
@@ -40414,4 +40511,4 @@ static const t3_gen_program programs[] = {
   { "standard+senv+l0001+xcsm_plain_gi", T3_GEN_STANDARD, 2097152ull, { 0, 0, 0, 1 }, "csm_plain_gi", T3_GEN_GL, groups_standard_senv_l0001_xcsm_plain_gi, 3, p_standard_senv_l0001_xcsm_plain_gi, 58, a_standard_senv_l0001_xcsm_plain_gi, 2, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 504, 505, 0 },
   { "standard+senv+l0001+xgibuf", T3_GEN_STANDARD, 2097152ull, { 0, 0, 0, 1 }, "gibuf", T3_GEN_GL, groups_standard_senv_l0001_xgibuf, 2, p_standard_senv_l0001_xgibuf, 20, a_standard_senv_l0001_xgibuf, 2, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 506, 507, 0 },
 };
-const t3_gen_table tuxracer_gl = { programs, 389 };
+const t3_gen_table tuxracer_gl = { programs, 390 };

@@ -27,7 +27,7 @@
 
 static const char *const OBJ_TEXTURE[OBJ_KINDS] = {
   [OBJ_TREE3] = "original/common/shrub.png", [OBJ_TREE1] = "original/common/tree.png", [OBJ_TREE2] = "original/common/tree_barren.png",
-  [OBJ_HERRING] = "original/common/herring_standard.png", [OBJ_FLAG] = "original/common/flag.png",
+  [OBJ_HERRING] = "original/common/herring_standard.png", [OBJ_FLAG] = "textures/race-flag.png",
   [OBJ_FINISH] = "original/common/finish.png", [OBJ_START] = "original/common/start.png", [OBJ_FLOAT] = NULL,
 };
 
@@ -61,8 +61,7 @@ static struct {
   t3_object *lamps[2];                /* night: a lamp post either side of each gate and the warm pool they throw on the snow */
   t3_material *lamp_post_mat, *lamp_glass_mat, *lamp_pool_mat;
   t3_geometry *lamp_post, *lamp_head;
-  t3_geometry *gate_poles, *gate_banner;
-  t3_material *pole_mat;
+  t3_geometry *gate_mesh;
   float item_time;
   int *item_slot;                 /* per course object: its instance in item_im[type], -1 for trees and reset points */
   int item_count;
@@ -96,6 +95,11 @@ static t3_material *material(int type) {
 
 /* a gate's banner: the redrawn cloth (tools/make-signs.mjs), matte */
 static t3_material *banner_mat[2];
+/* Approximate retroreflective ink with a gain on the gate atlas.
+ * Warm the return at night so the yellow type stays legible in blue shade. */
+static t3_color gate_return(void) {
+  return night_mode ? (t3_color){ 3.5f, 2.25f, 1.25f } : (t3_color){ 2.15f, 1.85f, 1.65f };
+}
 static t3_material *banner_material(int finish) {
   if (banner_mat[finish]) return banner_mat[finish];
   t3_material *m = t3_mesh_standard_material_new(0xffffff);
@@ -106,6 +110,7 @@ static t3_material *banner_material(int finish) {
   m->side = T3_DOUBLE_SIDE;
   m->roughness = 0.92f;
   m->metalness = 0;
+  m->color = gate_return();
   banner_mat[finish] = m;
   return m;
 }
@@ -115,18 +120,16 @@ static t3_material *banner_material(int finish) {
  * surface (no light: an additive glow by vertex colour, unlit, so it costs no lit-material state on any preset). */
 static t3_object *gate_lamps(const course *c, float gx, float gz, float half_w) {
   if (!O.lamp_post) {
-    O.lamp_post = t3_cylinder_geometry_new(0.05f, 0.07f, 3.2f, 8, 1, false);
+    O.lamp_post = item_mesh_lantern();
+    O.lamp_head = t3_cylinder_geometry_new(0.17f, 0.16f, 0.42f, 12, 1, false);
     t3_mat4 up;
-    t3_mat4_compose(&up, (t3_vec3){ 0, 1.6f, 0 }, t3_quat_identity(), (t3_vec3){ 1, 1, 1 });
-    t3_geometry_apply_matrix4(O.lamp_post, &up);
-    O.lamp_head = t3_cylinder_geometry_new(0.13f, 0.17f, 0.42f, 8, 1, false);
     t3_mat4_compose(&up, (t3_vec3){ 0, 3.35f, 0 }, t3_quat_identity(), (t3_vec3){ 1, 1, 1 });
     t3_geometry_apply_matrix4(O.lamp_head, &up);
     O.lamp_post_mat = t3_mesh_standard_material_new(0x23262c);
     O.lamp_post_mat->roughness = 0.55f, O.lamp_post_mat->metalness = 0.6f;
     O.lamp_glass_mat = t3_mesh_standard_material_new(0x3a2a18);
     O.lamp_glass_mat->emissive = (t3_color){ 1.0f, 0.42f, 0.1f }; /* a deep warm colour: a bright pale one tone-maps to white */
-    O.lamp_glass_mat->emissive_intensity = 1.3f;
+    O.lamp_glass_mat->emissive_intensity = 2.1f;
     O.lamp_glass_mat->roughness = 0.4f;
     O.lamp_pool_mat = t3_mesh_basic_material_new(0xffffff);
     O.lamp_pool_mat->vertex_colors = true;
@@ -185,6 +188,7 @@ static t3_object *gate_lamps(const course *c, float gx, float gz, float half_w) 
   t3_release(pool);
   grp->visible = night_mode;
   t3_object_add((t3_object *)O.scene, grp);
+  t3_release(grp); /* the scene owns it until course teardown */
   return grp;
 }
 
@@ -463,24 +467,14 @@ void course_build_objects(course *c, cw_tree *tree) {
       O.fish_mat->emissive_intensity = 0.1f;
     }
   }
-  if (!O.gate_poles) O.gate_poles = item_mesh_gate_poles();
-  if (!O.gate_banner) O.gate_banner = item_mesh_gate_banner();
-  if (!O.pole_mat) { O.pole_mat = t3_mesh_standard_material_new(0x5a6478); O.pole_mat->roughness = 0.45f; O.pole_mat->metalness = 0.7f; }
+  if (!O.gate_mesh) O.gate_mesh = item_mesh_gate();
   for (int i = 0; i < c->object_count; i++) { /* the gates: one mesh each, not an item card */
     course_object *o = &c->objects[i];
     if (o->type != OBJ_START && o->type != OBJ_FINISH) continue;
     int g = o->type == OBJ_FINISH;
     if (O.gate[g]) continue;
-    t3_object *grp = t3_group_new();
-    t3_mesh *poles = t3_mesh_new(O.gate_poles, O.pole_mat);
-    poles->base.cast_shadow = poles->base.receive_shadow = true;
-    t3_object_add(grp, poles);
-    t3_release(poles);
-    t3_material *bm = banner_material(g);
-    t3_mesh *banner = t3_mesh_new(O.gate_banner, bm);
-    banner->base.cast_shadow = banner->base.receive_shadow = true;
-    t3_object_add(grp, banner);
-    t3_release(banner);
+    t3_object *grp = (t3_object *)t3_mesh_new(O.gate_mesh, banner_material(g));
+    grp->cast_shadow = grp->receive_shadow = true;
     /* the start gate stands 5 m down the hill from the start point: the camera begins behind Tux, inside
      * the gate's pole when the gate is on the line itself, and this way he slides under the banner */
     float gz = o->z + (o->type == OBJ_START ? -5.0f : 0.0f);
@@ -488,6 +482,7 @@ void course_build_objects(course *c, cw_tree *tree) {
     t3_object_set_scale(grp, o->diam / 9.0f, o->height / 6.0f, 1);
     t3_object_add((t3_object *)O.scene, grp);
     O.gate[g] = grp;
+    t3_release(grp);
     if (!O.lamps[g]) O.lamps[g] = gate_lamps(c, o->x, gz, 4.25f * o->diam / 9.0f);
     per_kind[o->type]--; /* no card for it */
   }
@@ -672,6 +667,7 @@ void course_objects_show(const char *what, bool on) {
  * same factor cuts a dim blue snow to dark blue facets, so at night they all but vanish */
 void course_set_night(bool night) {
   night_mode = night;
+  for (int g = 0; g < 2; g++) if (banner_mat[g]) banner_mat[g]->color = gate_return();
   if (O.splats) O.splats->mesh.base.visible = !night; /* multiply blending cannot be softened: the print texture is dark */
   for (int g = 0; g < 2; g++) if (O.lamps[g]) O.lamps[g]->visible = night;
 }

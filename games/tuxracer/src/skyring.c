@@ -5,8 +5,8 @@
  * peaks faded out), and a high cloud deck drifts over (assets/sky/clouds.png).
  * Both are unlit, fogless, transparent meshes that write no depth, drawn
  * before the rest of the transparent scene; the ring sits inside the far
- * plane and follows the camera, so it never parallaxes. Night and cloudy
- * keep the original cubes as the background. */
+ * plane and follows the camera, so it never parallaxes. The ridges take
+ * a blue tint at night and fade into the cloud deck under overcast skies. */
 #include "game.h"
 
 #include <math.h>
@@ -102,7 +102,6 @@ void sky_ring_init(t3_scene *scene) {
   if (ring_tex) ring_tex->wrap_s = ring_tex->wrap_t = T3_REPEAT; /* one wrapping mode on both axes: the generated programs know "rep" */
   t3_geometry *rg = band_geometry(RING_E0, RING_E1, RING_RADIUS);
   t3_material *rm = unlit(ring_tex);
-  rm->color = (t3_color){ 0.84f, 0.87f, 0.93f }; /* the cube was shown linear (darker): keep the mountains from washing out */
   R.ring = t3_mesh_new(rg, rm);
   t3_release(rg);
   R.ring->base.frustum_culled = false;
@@ -145,7 +144,8 @@ void sky_ring_set(bool sunny, bool night) {
   if (R.ring) {
     R.ring->base.visible = !(dbg && strstr(dbg, "noring"));
     /* by night the same range under the moon: deep blue; under an overcast: flat grey-blue */
-    R.ring->materials[0]->color = night ? (t3_color){ 0.07f, 0.1f, 0.2f } : cloudy ? (t3_color){ 0.5f, 0.53f, 0.6f } : (t3_color){ 0.84f, 0.87f, 0.93f };
+    R.ring->materials[0]->opacity = cloudy ? .46f : 1;
+    R.ring->materials[0]->color = night ? (t3_color){ 0.085f, 0.13f, 0.24f } : cloudy ? (t3_color){ 0.5f, 0.53f, 0.6f } : (t3_color){ 0.73f, 0.84f, 1.02f };
   }
   if (R.clouds) R.clouds->base.visible = !night && !(dbg && strstr(dbg, "noclouds"));
   if (R.aurora) R.aurora->base.visible = night && !(dbg && strstr(dbg, "noaurora"));

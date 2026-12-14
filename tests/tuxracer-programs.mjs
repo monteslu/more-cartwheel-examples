@@ -1,9 +1,10 @@
 // tuxracer draws everything it means to on the cart through romdev, GL and WebGPU: a program for every draw state over a
 // whole run, not only at the end of one. Each backend loads the cart once and plays: the title, a race at every preset
 // (Bunny Hill sunny, Bunny Hill by night, Path of Daggers by night), then the preset switched mid-race (Very
-// Low to High and back, High to Very Low and back, through every preset). The run fails on any draw state the engine
-// reports with no program (the cart's log, drained after every stretch), on any skipped draw (render.skipped, which
-// counts the whole run), and on the red "no program" banner in the frames kept at each stretch's end.
+// Low to High and back, High to Very Low and back, through every preset), and Ultra to Very Low during a course change.
+// The run fails on any draw state the engine reports with no program (the cart's log, drained after every stretch),
+// on any skipped draw (render.skipped, which counts the whole run), and on the red "no program" banner in the
+// frames kept at each stretch's end.
 // Control: the release cart of v0.29.1 (--cart w3/rel.wasc or any cart) skipped Tux and the ghost after a switch.
 //   node tests/tuxracer-programs.mjs [--gl] [--webgpu] [--cart <path>] [--expect-fail]
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
@@ -86,6 +87,15 @@ for (const backend of BACKENDS) {
     await cmd(`quality ${from}`); await stretch(`back to ${from}`, 240);
   }
   for (const q of ['low', 'medium', 'ultra', 'verylow', 'high']) { await cmd(`quality ${q}`); await stretch(`switch to ${q}`, 180); }
+  // Switching courses and presets together can use a terrain depth program
+  // absent from either steady state. A fallback draws it without a banner,
+  // so the missing state in the event log is the evidence here.
+  for (const [q, race] of [['ultra', 'twisty_slope sunny'], ['verylow', 'bumpy_ride cloudy']]) {
+    await cmd(`quality ${q}`);
+    await cmd(`race ${race}`);
+    await stretch(`${q} ${race}`, 371);
+    if (!(await rd('race.time') > 0)) problems.push(`${race}: race did not start`);
+  }
   const caught = missing.size > 0 || problems.length > 0;
   for (const [s, at] of missing) console.log(`     no program: ${s} (first at ${at})`);
   for (const p of problems) console.log(`     ${p}`);

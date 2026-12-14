@@ -508,6 +508,15 @@ static void corner_col(const level *L, int bi, float vx, float vy, float *out) {
   static const float TOPB[BIOMES][3] = { { 0.5f, 0.32f, 0.2f }, { 0.34f, 0.4f, 0.62f }, { 0.78f, 0.66f, 0.46f }, { 0.92f, 0.98f, 1.08f }, { 0.5f, 0.34f, 0.32f } };
   float loam = 1.0f - sstep(0.7f, 2.2f, depth);
   for (int c = 0; c < 3; c++) out[c] = mixf(mixf(st[c], HUE2[bi][c], hue * 0.6f), TOPB[bi][c], loam * 0.8f) * var * dk;
+  if (bi == BIOME_MEADOW) {
+    /* Roll the clay horizon through the shared corners. A cool, dark
+     * subsoil sets off both the ochre and the roots under the turf. */
+    float d = depth + 1.35f * (wn(vx, vy * .35f, .18f, 540) - .5f);
+    float clay = sstep(.1f, 1.7f, d), deep = sstep(1.6f, 4.8f, d);
+    const float humus[3] = { .27f, .125f, .10f }, ochre[3] = { 1.0f, .56f, .33f }, shale[3] = { .34f, .22f, .29f };
+    for (int c = 0; c < 3; c++)
+      out[c] = mixf(mixf(humus[c], ochre[c], clay), shale[c], deep) * var * dk;
+  }
 }
 
 static int tile_mat(const level *L, int x, int y) {
@@ -740,17 +749,44 @@ static void bush(mb *p, float x, float y, float z, int seed, float s) {
     mb_ellip(p, x + (float)(k - 1.5f) * 0.38f * s, y + r * 0.7f, z + (hh(seed, k, 15) - 0.5f) * 0.3f, r, r * 0.85f, r, lo, hi, 10, 7);
   }
 }
-static void tree(mb *p, float x, float y, float z, int seed, float s) {
-  float c0[3], c1[3];
-  rgb(c0, 0.2f, 0.1f, 0.05f), rgb(c1, 0.3f, 0.17f, 0.08f);
-  float h = (3.2f + 2.0f * hh(seed, 1, 20)) * s;
-  mb_cone(p, x, y - 0.2f, z, 0.32f * s, 0.2f * s, h, (hh(seed, 2, 20) - 0.5f) * 0.5f, 0, 8, c0, c1);
-  for (int k = 0; k < 4; k++) {
-    float r = (1.5f - 0.2f * (float)k) * s;
-    float lo[3], hi[3];
-    rgb(lo, 0.04f, 0.17f, 0.04f), rgb(hi, 0.16f + 0.08f * hh(seed, k, 21), 0.5f, 0.1f);
-    mb_ellip(p, x + (hh(seed, k, 22) - 0.5f) * 0.8f * s, y + h * (0.7f + 0.17f * (float)k), z + (hh(seed, k, 23) - 0.5f) * 0.6f, r, r * 0.8f, r * 0.9f, lo, hi, 12, 8);
+/* A scalloped leaf mass. Keep the underside cool and let the tips catch
+ * warm light. Three short rings share the same outline at the seam. */
+static void crown(mb *p, float x, float y, float z, float r, int seed, float gold) {
+  enum { N = 9 };
+  int start = p->nv;
+  mb_room(p, 5 * N, 24 * N);
+  for (int j = 0; j <= 4; ++j) {
+    float a = 0.78539816f * (float)j, h = cosf(a), w = sinf(a);
+    for (int i = 0; i < N; ++i) {
+      float th = 6.2831853f * (float)i / N, nx = w * cosf(th), nz = w * sinf(th);
+      float d = r * (0.89f + 0.25f * hh(seed, i, 205));
+      float t = (0.5f + 0.5f * h) * (1.0f + w * (hh(seed, i, 206) - 0.5f) * 0.6f);
+      float col[3] = { 0.025f + (0.14f + 0.31f * gold) * t * t, 0.11f + 0.30f * t, 0.095f - 0.055f * t };
+      mb_vert(p, x + nx * d, y + r * (0.69f * h + w * (hh(seed, i, 207) - 0.5f) * 0.34f),
+              z + nz * d, nx, h, nz, col, 0, 0);
+      if (j) {
+        int u = start + j * N + i, v = start + j * N + (i + 1) % N;
+        if (j > 1) mb_tri_i(p, u - N, v - N, u);
+        if (j < 4) mb_tri_i(p, v - N, v, u);
+      }
+    }
   }
+}
+static void tree(mb *p, float x, float y, float z, int seed, float s) {
+  const float bark[3] = { 0.11f, 0.06f, 0.055f }, fork[3] = { 0.24f, 0.13f, 0.075f };
+  float h = (2.4f + 1.8f * hh(seed, 1, 20)) * s;
+  float lean = (hh(seed, 2, 20) - 0.5f) * s;
+  float gold = hh(seed, 3, 20), spread = s * (0.85f + 0.55f * hh(seed, 4, 20));
+  mb_cone(p, x, y - 0.2f, z, 0.32f * s, 0.17f * s, h * 0.55f + 0.2f, lean, 0, 8, bark, fork);
+  float ax = x + lean, ay = y + h * 0.55f;
+  for (int k = 0; k < 5; ++k) {
+    float a = (float)k * 2.4f + (float)seed, dx = cosf(a) * spread, dz = sinf(a) * spread;
+    float dy = h * (0.32f + 0.29f * hh(seed, k, 22));
+    mb_cone(p, ax, ay - 0.09f * s, z, 0.14f * s, 0.04f * s, dy, dx, dz, 6, fork, bark);
+    crown(p, ax + dx, ay + dy, z + dz, spread * (0.84f + 0.44f * hh(seed, k, 23)), seed * 7 + k, gold);
+    crown(p, ax + dx * 1.65f, ay + dy - 0.24f * s, z + dz * 1.65f, spread * 0.54f, seed * 11 + k, gold);
+  }
+  crown(p, ax, ay + h * 0.66f, z, spread * 1.32f, seed, gold);
 }
 static void mushroom(mb *p, mb *g, float x, float y, float z, int seed, float s) {
   float c0[3], c1[3];
@@ -1002,6 +1038,49 @@ static void buried(mb *p, float x, float y, float z, int seed, int bi, const flo
     mb_ellip(p, x - 0.13f, y + 0.11f, z + 0.07f, 0.012f, 0.012f, 0.006f, socket, socket, 6, 3);
   }
 }
+/* The turf curls over the front edge. Sample by global quarter-metres
+ * so the profile and highlights meet even across chunk boundaries. */
+static void meadow_lip(mb *p, int x, int y, bool thick) {
+  float top = (float)y + 1, z = DEPTH_FRONT;
+  int first = p->nv;
+  mb_room(p, 20, 72);
+  for (int i = 0; i <= 4; i++) {
+    int u = x * 4 + i;
+    float fx = (float)u * .25f;
+    float lush = wn(fx, top, .58f, 541), tuft = hh(u, y, 542);
+    float drop = .13f + .13f * lush + .09f * tuft;
+    float rim[3] = { .29f + .24f * lush, .63f + .20f * tuft, .055f };
+    float leaf[3] = { .075f + .13f * lush, .32f + .17f * tuft, .036f };
+    const float moss[3] = { .035f, .115f, .033f }, shadow[3] = { .068f, .038f, .029f };
+    mb_vert(p, fx, top, z, 0, 1, 0, rim, 0, 0);
+    mb_vert(p, fx, top - .035f - tuft * .04f, z + .10f, 0, .6f, .8f, leaf, 0, 0);
+    mb_vert(p, fx, top - drop, z + .076f, 0, 0, 1, moss, 0, 0);
+    mb_vert(p, fx, top - drop - .065f, z, 0, -.6f, .8f, shadow, 0, 0);
+    if (i) for (int j = 0; j < 3; j++) {
+      int a = first + (i - 1) * 4 + j;
+      mb_tri_i(p, a, a + 1, a + 5);
+      mb_tri_i(p, a, a + 5, a + 4);
+    }
+  }
+  /* Clusters of tapering leaves interrupt the silhouette. */
+  for (int i = 0; i < 3; i++) {
+    float t = hh(x, y, 543 + i), bx = (float)x + ((float)i + .12f + .76f * t) / 3;
+    float leaf[3] = { .15f + .15f * t, .55f, .045f }, tip[3] = { .038f, .14f, .042f };
+    mb_cone(p, bx, top - .06f, z + .097f, .058f, .003f, -.13f - .29f * hh(x, y, 546 + i), .19f * (t - .5f), .012f, 3, leaf, tip);
+  }
+  if (hh(x, y, 549) < .43f) {
+    /* A fork at the first bend, starting behind the turf. Keep the
+     * whole root on its own face when a pit or a low ceiling cuts it. */
+    float a = (float)x + .33f + .34f * hh(x, y, 550);
+    float dx = .36f * (hh(x, y, 551) - .5f), b = a + dx;
+    float len = .54f + (thick ? .94f : .18f) * hh(x, y, 552);
+    float bark[3] = { .40f, .185f, .065f }, end[3] = { .127f, .053f, .029f };
+    mb_cone(p, a, top - .13f, z + .027f, .064f, .037f, -.37f * len, dx, 0, 5, end, bark);
+    mb_cone(p, b, top - .13f - .37f * len, z + .027f, .037f, .018f, -.33f * len, -.8f * dx, 0, 5, bark, bark);
+    mb_cone(p, b - .8f * dx, top - .13f - .70f * len, z + .027f, .018f, .002f, -.30f * len, dx, -.017f, 4, bark, end);
+    mb_cone(p, b, top - .13f - .37f * len, z + .027f, .025f, .002f, -.24f * len, dx > 0 ? .14f : -.14f, -.016f, 4, bark, end);
+  }
+}
 static void wall_detail(const level *L, int x0, int x1, mb *prop, mb *glow, mb *tiles) {
   const float zf = DEPTH_FRONT;
   for (int x = x0; x < x1 && x < WORLD_W; x++) {
@@ -1016,18 +1095,7 @@ static void wall_detail(const level *L, int x0, int x1, mb *prop, mb *glow, mb *
       float r = hh(x, y, 400);
       if (open_above) {
         if (bi == BIOME_MEADOW && t != T_BRICK) {
-          /* turf that hangs over the edge: short dark blades, and now and then a root */
-          for (int k = 0; k < 7; k++) {
-            float bx = fx + ((float)k + hh(x, k, 401)) / 7.0f, len = 0.12f + 0.26f * hh(x, k, 402);
-            float c0[3] = { 0.12f, 0.32f, 0.06f }, c1[3] = { 0.05f, 0.14f, 0.03f };
-            mb_cone(prop, bx, fy + 1.03f, zf + 0.03f, 0.05f, 0.006f, -len, (hh(x, k, 403) - 0.5f) * 0.12f, 0.05f, 3, c0, c1);
-          }
-          if (r < 0.34f) {
-            float c0[3] = { 0.24f, 0.16f, 0.1f }, c1[3] = { 0.14f, 0.09f, 0.06f };
-            /* a side root off the main one, thinning */
-            mb_cone(prop, fx + 0.5f, fy + 0.6f, zf + 0.02f, 0.02f, 0.004f, -(0.5f + 0.5f * hh(x, y, 408)), (hh(x, y, 409) - 0.5f) * 0.9f, 0.0f, 3, c0, c1);
-            mb_cone(prop, fx + 0.2f + 0.6f * hh(x, y, 404), fy + 0.95f, zf + 0.02f, 0.035f, 0.008f, -(0.4f + 0.7f * hh(x, y, 405)), (hh(x, y, 406) - 0.5f) * 0.3f, 0.04f, 4, c0, c1);
-          }
+          meadow_lip(prop, x, y, world_solid(L, x, y - 1));
         } else if (bi == BIOME_FROST && t != T_ICE) {
           /* snow over the edge, and icicles under it, none alike */
           float sn0[3] = { 0.8f, 0.87f, 1.0f }, sn1[3] = { 1.15f, 1.2f, 1.28f }, ic0[3] = { 0.55f, 0.75f, 1.0f }, ic1[3] = { 1.0f, 1.15f, 1.3f };
@@ -1042,6 +1110,17 @@ static void wall_detail(const level *L, int x0, int x1, mb *prop, mb *glow, mb *
         }
       }
       if (open_above) continue;
+      /* Pockets of flat gravel pressed into the clay, lit along the upper edges. */
+      if (bi == BIOME_MEADOW && t != T_BRICK && y >= L->ground[x] - 5 && r > .77f) {
+        float bx = fx + .35f + .3f * hh(x, y, 553), by = fy + .22f + .56f * hh(x, y, 554);
+        float lo[3], hi[3];
+        shade(lo, base, .09f), shade(hi, base, .45f);
+        for (int i = 0; i < 3; i++) {
+          float size = (.10f + hh(x, y, 555 + i) * .11f) / (float)(i + 1);
+          mb_ellip(prop, bx + (i == 0 ? 0 : i == 1 ? .24f : -.25f), by + .19f * (hh(x, y, 558 + i) - .5f),
+                   zf - .012f, size, size * .59f, size * .45f, lo, hi, 6, 3);
+        }
+      }
       /* strata rows (no seam is drawn any more: a thin lit seam box per tile read as a grey rail across the face); the
        * boulders below keep off them so they never line up into a row */
       int phase = (int)(wn(fx, 0, 0.05f, 410) * 3.0f);
@@ -2103,9 +2182,9 @@ static float profile(int b, int l, float x) {
   float u = x / 300.0f;
   switch (b) {
     case BIOME_MEADOW:
-      if (l == 0) return 24.0f + 34.0f * ridge(x, 1.0f / 260.0f, 80);
-      if (l == 1) return 22.0f + 16.0f * fbm(u * 3.0f, 0.7f, 6, 4, 82);
-      if (l == 2) return 20.0f + 7.0f * fbm(u * 6.0f, 0.2f, 8, 3, 84) + 5.0f * tri(x / 4.6f) * (fbm(u * 9.0f, 0.5f, 8, 2, 85) > 0.38f ? 1.0f : 0.25f);
+      if (l == 0) return 19.0f + 27.0f * ridge(x, 1.0f / 260.0f, 80);
+      if (l == 1) return 17.0f + 14.0f * fbm(u * 3.0f, 0.7f, 6, 4, 82);
+      if (l == 2) return 15.0f + 6.0f * fbm(u * 6.0f, 0.2f, 8, 3, 84) + 2.8f * wn(x, 1, 0.43f, 85);
       return smoothg(x) + 2.0f + 1.4f * fbm(x / 40.0f, 0.4f, 8, 3, 86);
     case BIOME_CAVES:
       if (l == 0) return 34.0f + 30.0f * ridge(x, 1.0f / 120.0f, 90);
@@ -2259,7 +2338,7 @@ static bool bd_find(float x, float room, float z0, float zs, float rx, float rz,
   return false;
 }
 static const float RICH[BIOMES][4][3] = {
-  { { 0.36f, 0.45f, 0.62f }, { 0.22f, 0.4f, 0.33f }, { 0.13f, 0.34f, 0.15f }, { 0.2f, 0.42f, 0.13f } },
+  { { 0.18f, 0.31f, 0.51f }, { 0.1f, 0.32f, 0.39f }, { 0.055f, 0.24f, 0.24f }, { 0.065f, 0.21f, 0.12f } },
   { { 0.1f, 0.12f, 0.22f }, { 0.08f, 0.1f, 0.18f }, { 0.07f, 0.08f, 0.15f }, { 0.08f, 0.09f, 0.14f } },
   { { 0.4f, 0.48f, 0.45f }, { 0.4f, 0.4f, 0.33f }, { 0.36f, 0.33f, 0.26f }, { 0.24f, 0.3f, 0.15f } },
   { { 0.5f, 0.6f, 0.74f }, { 0.44f, 0.56f, 0.72f }, { 0.38f, 0.48f, 0.64f }, { 0.34f, 0.42f, 0.58f } },
@@ -2302,8 +2381,14 @@ static void ridge3d(int b, int l) {
       const float *rc = RICH[b][l];
       float gully = 0.75f + 0.35f * n2;
       for (int c = 0; c < 3; c++) c3[c] = rc[c] * gully;
+      if (b == BIOME_MEADOW && l == 3) {
+        float sun = sstep(0.25f, 0.95f, n2) * sh * sh;
+        c3[0] += 0.115f * sun;
+        c3[1] += 0.095f * sun;
+        shade(c3, c3, 0.33f + 0.67f * sh * sh);
+      }
       if (b == BIOME_MEADOW && l == 0) { /* snow on the high peaks */
-        float snow = sstep(52.0f, 57.0f, y + 4.0f * (n2 - 0.5f));
+        float snow = sstep(32.0f, 38.0f, y + 8.0f * (n2 - 0.5f));
         for (int c = 0; c < 3; c++) c3[c] = mixf(c3[c], 0.92f, snow);
       }
       if (b == BIOME_VOLCANO && l < 3) c3[0] += 0.35f * sstep(0.62f, 0.9f, n2) * (1.0f - sh); /* glowing scree low down */
@@ -2345,7 +2430,7 @@ static void ridge3d(int b, int l) {
   }
   free(pos), free(nor), free(col), free(uv), free(idx);
   /* the near layers wear the terrain textures (grass in the meadow, stone elsewhere); the far ones a plain matte */
-  t3_material *m = l >= 2 ? (b == BIOME_MEADOW && l == 3 ? g_mat[MT_GRASS] : b == BIOME_CAVES ? g_mat[MT_CAVE] : g_mat[MT_ROCK]) : g_ridge_m;
+  t3_material *m = l >= 2 && b != BIOME_MEADOW ? (b == BIOME_CAVES ? g_mat[MT_CAVE] : g_mat[MT_ROCK]) : g_ridge_m;
   add_mesh(g, m, 0, 0, 0, false);
   t3_release(g);
 }
@@ -2536,6 +2621,35 @@ void world_backdrop(game *g) {
       if (!FIND(x, 4, -8.0f - 3.0f * hh(x, 2, 170), 3.0f, 0.34f * s, 0.34f * s, 0.6f)) continue;
       if (float_bug) py += 0.5f, g_placed[g_nplaced - 1].y = py, float_bug = false;
       tree(&back, px, py, pz, x, s);
+    }
+    /* Patches of flowering scrub on the near bank. Roots follow the
+     * triangulated hillside even at the edge of a hollow. */
+    for (int x = 0; x < (int)g_bx1[0] && x < WORLD_W; ++x) {
+      if (bmask(0, (float)x) < 0.7f || hh(x, 2, 180) < 0.32f) continue;
+      float tx = (float)x + hh(x, 3, 180), tz = -7.6f + 2.3f * hh(x, 4, 180);
+      if (!bd_seat(3, tx, tz, 0.08f, 0.08f, 3.0f, &py)) continue;
+      float r = 0.35f + 0.53f * hh(x, 5, 180);
+      const float leaf[3] = { 0.035f, 0.12f, 0.075f }, tip[3] = { 0.28f, 0.47f, 0.085f };
+      const float bud[3] = { 0.52f, 0.24f, 0.08f }, petal[3] = { 1, 0.86f, 0.54f };
+      for (int i = 0; i < 9; ++i) {
+        float dx = (hh(x, i, 181) - 0.5f) * r, dz = hh(x, i, 182) * r * 0.32f;
+        float h = (0.45f + 0.64f * hh(x, i, 183)) * r;
+        bool blooms = i < 3 && hh(x, 1, 184) < 0.52f;
+        mb_cone(&back, tx, py, tz, blooms ? 0.025f : 0.08f, 0.008f, h, dx, dz, 3, leaf, tip);
+        if (blooms) mb_cone(&back, tx + dx, py + h, tz + dz, 0.078f, 0.01f, 0.095f, 0.02f, 0, 5, petal, bud);
+      }
+    }
+    /* Cool distant firs break up the skyline behind the broadleaf trees. */
+    for (int x = 0; x < (int)g_bx1[0] && x < WORLD_W; x += 2) {
+      float tx = (float)x + hh(x, 1, 175), tz = LAYER_Z[2] + 1.5f * hh(x, 2, 175);
+      if (bmask(0, tx) < 0.7f || !bd_seat(2, tx, tz, 0.18f, 0.18f, 3.0f, &py)) continue;
+      float h = 3.5f + 6.0f * hh(x, 3, 175);
+      const float base[3] = { 0.064f, 0.125f, 0.16f }, tip[3] = { 0.06f, 0.22f, 0.21f };
+      mb_cone(&back, tx, py, tz, 0.18f, 0.09f, 0.6f * h, 0, 0, 5, base, base);
+      for (int i = 0; i < 3; ++i) {
+        float k = (float)i * 0.23f;
+        mb_cone(&back, tx, py + h * (k + 0.12f), tz, (0.22f - 0.16f * k) * h, 0.01f, h * 0.48f, 0, 0, 6, base, tip);
+      }
     }
     for (int x = (int)g_bx0[2]; x < (int)g_bx1[2]; x += 7 + (int)(hh(x, 1, 171) * 5)) {
       bool broken = hh(x, 4, 171) > 0.45f;
