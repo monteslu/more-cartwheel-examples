@@ -77,7 +77,7 @@ struct fighter_model {
   t3_object *root, *bones[JN], *fing[2][NFING], *jaw_bone, *eye[2], *face_mesh;
   t3_mesh *contact[3];
   float walk, stride[2], lift[2];
-  float ankle_z[2], start_z[2];
+  float ankle_z[2], start_z[2], guard_z[2];
   int settling;
   int step_origin, last_x, step_tick;
   bool walking;
@@ -669,8 +669,21 @@ static void advancing_kick(pose *out, const pose *base, int kind, int nr, const 
 
 /* Standing kicks keep the rear leg in its stance for plant_feet. The
  * contact pose holds for the exact active window, including hitstop. */
-static void standing_kick(pose *out, const pose *base, const spec *s, int nr, bool high, const ft_move *mv, int tick) {
-  pose load = *base, hit = *base, fold;
+static void standing_kick(fighter_model *m, pose *out, const pose *base, const spec *s, int nr, bool high, const ft_move *mv, int tick, float t) {
+  /* The guard still moves through the kick. Sample it at the current
+   * beat on both ends, keeping the authored chamber and hit independent. */
+  pose guard = *base, load = *base, hit = *base, fold;
+  guard_motion(&guard, s, nr, t);
+  /* A shuffle can leave either shoe away from its guard mark.
+   * Project the two leg segments as in plant_feet, including the
+   * outward angle of the thigh before pitching it forward. */
+  for (int i = 0; i < 2; i++) {
+    int thigh = i ? THI_R : THI_L, shin = i ? SHI_R : SHI_L, foot = i ? FOO_R : FOO_L;
+    float pitch = guard.r[thigh][0], knee = guard.r[shin][0];
+    float down = m->bones[shin]->position.y + m->bones[foot]->position.y*cw_cos(knee);
+    m->guard_z[i] = down*cw_cos(guard.r[thigh][2])*cw_sin(pitch)
+                  + m->bones[foot]->position.y*cw_sin(knee)*cw_cos(pitch);
+  }
   float side = nr ? 1 : -1;
   leg(&load, 1, nr, high ? 1.58f : 1.41f, high ? .40f : .12f, 2.20f);
   load.off[2] = -.105f;
@@ -728,7 +741,7 @@ static void standing_kick(pose *out, const pose *base, const spec *s, int nr, bo
 
   if (tick <= mv->su) {
     float u = (float)tick / mv->su;
-    blend(out, base, &load, sm(0, .45f, u));
+    blend(out, &guard, &load, sm(0, .45f, u));
     float snap = sm(.41f, 1, u);
     if (high && s->kind == 1) {
       pose apex = hit;
@@ -745,7 +758,7 @@ static void standing_kick(pose *out, const pose *base, const spec *s, int nr, bo
     if (high && s->kind == 3) leg(&fold, 1, nr, 1.55f, .82f, 1.27f);
     fold.off[2] = -.089f;
     blend(out, &hit, &fold, sm(0, .36f, r));
-    blend(out, out, base, sm(.31f, 1, r));
+    blend(out, out, &guard, sm(.31f, .96f, r));
   }
 }
 
@@ -1769,7 +1782,7 @@ static void pose_for(fighter_model *m, const ft_game *g, int who, pose *out) {
       break;
     }
     if (f->mv == M_5K || f->mv == M_8K) {
-      standing_kick(out, &base, s, nr, f->mv == M_8K, mv, f->t);
+      standing_kick(m, out, &base, s, nr, f->mv == M_8K, mv, f->t, t);
       break;
     }
     /* Wind up from the current point in the jump and recover to the
@@ -2110,6 +2123,18 @@ static void plant_feet(fighter_model *m, float elevation, bool dance, int suppor
        * Both feet support the headbutt and projectile releases. */
       reach.z -= m->root_off[2];
       plant = 1;
+    }
+    if (support >= 0 && (f->mv == M_5K || f->mv == M_8K)) {
+      /* Rotate over the planted heel. Hold the other ankle at its
+       * mark until lift-off and bring it home as the knee unfolds. */
+      float stride = m->guard_z[i] - m->start_z[i];
+      float step = sm(0, 5, f->t);
+      float anchor = m->start_z[i] + stride*step - hip.z;
+      if (i == support) {
+        reach.z = anchor;
+        /* Finish the short gather step before driving off the mat. */
+        drop -= .05f*sm(.005f,.09f,fabsf(stride))*4*step*(1-step);
+      } else reach.z += (anchor-reach.z)*plant;
     }
     if (kick_move && f->mv == M_6K) {
       float u = (float)f->t/kick_move->su, r = (float)(f->t-kick_move->su-kick_move->ac)/kick_move->rc;
