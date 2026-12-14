@@ -4490,9 +4490,11 @@ static void hud_view(int h) {
     for (int j=1; j<4; j++)
       cw_r2d_rect(cw_rect_make(bar+bw*j*.25f,y,.065f*u,bh),cw_rgba(.025f,.057f,.092f,.92f));
   }
+  float speed_left=right;
   if(ride){
     snprintf(s,sizeof s,"%s%s %d km/h",gunner ? "PULSE   " : ride->cpu ? "CPU   " : ride->gunner>=0 ? "CREW   " : "",ride->car.speed<-.5f ? "R" : "D",(int)(fabsf(ride->car.speed)*3.6f+.5f));
-    hud_label(s,right-measure(s,wsz,0).width-2*pad,mid-.5f*name_h,wsz,u,mint,false);
+    speed_left=right-measure(s,wsz,0).width-2*pad;
+    hud_label(s,speed_left,mid-.5f*name_h,wsz,u,mint,false);
   }else{
     snprintf(s,sizeof s,"%d",f->ammo[f->weapon]);
     float nw = measure(s,big,0).width, label = item_name.width;
@@ -4612,9 +4614,16 @@ static void hud_view(int h) {
     float size=body(.63f*u);
     cw_vec2 dim=cw_prompt_text_size(G.font,msg,h,size);
     if(dim.x>r.w*.9f) size*=r.w*.9f/dim.x,dim=cw_prompt_text_size(G.font,msg,h,size);
-    free_bottom-=dim.y+.65f*u;
-    hud_panel(cx-dim.x*.5f-pad,free_bottom,dim.x+2*pad,dim.y+.32f*u,.2f*u,.86f);
-    ptext(msg,h,r.x,free_bottom+.16f*u,size,cw_rgba(1,1,1,1),CW_ALIGN_CENTER,r.w);
+    /* Keep the tyre contact patches visible when the controls fit in the bottom row. */
+    float gap_left=bar+bw+pad, gap=speed_left-gap_left;
+    float x=cx, y=free_bottom-dim.y-.65f*u;
+    if(ride && gap>=dim.x+2*pad+u && dim.y+.32f*u<=row){
+      float half_width=.5f*(dim.x+u)+pad;
+      x=cw_clampf(cx,gap_left+half_width,speed_left-half_width);
+      y=mid-.5f*dim.y-.16f*u;
+    }else free_bottom=y;
+    hud_panel(x-dim.x*.5f-pad,y,dim.x+2*pad,dim.y+.32f*u,.2f*u,.86f);
+    ptext(msg,h,x-.5f*r.w,y+.16f*u,size,cw_rgba(1,1,1,1),CW_ALIGN_CENTER,r.w);
   }
   if (hints) { /* a newcomer's first seconds: the controls */
     float a = CW_MIN(1.0f, (float)(60 * 9 - G.match_ticks) / 60.0f) * 0.92f;

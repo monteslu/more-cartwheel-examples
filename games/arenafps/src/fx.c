@@ -285,7 +285,44 @@ static void motor_loop(float *p,int n) {
     p[i]=.31f*sinf(2*crank)+.19f*sinf(4*crank)+pulse*(.21f*sinf(6*crank)+.13f*sinf(9*crank)+.08f*sinf(14*crank));
   }
 }
+/* The suspension ray already knows where each tyre touched. Leave loose
+ * material there in world space. Two shared burst systems serve the field,
+ * even with four independent chase cameras. */
+static cw_node soil, chaff;
+
+static void wheel_spray(road_vehicle *t) {
+  float speed=fabsf(t->car.speed);
+  if (A.id!=ARENA_BATTLE || speed<2.5f || t->tipped) return;
+  for (int side=0;side<2;side++) {
+    const cw_wheel3d *wheel=&t->car.wheel[2*side];
+    if (!wheel->contact || wheel->normal.y<.6f) continue;
+    float dust=arena_loose_soil(wheel->point);
+    if (dust<0) continue;
+    float slip=fminf(6,fabsf(wheel->slip_side)+fabsf(wheel->slip_long));
+    float travel=(speed-2.5f+slip)*TICK_DT;
+    t->spray[side]+=travel*(1.75f+.26f*dust);
+    if (t->spray[side]<1) continue;
+    t->spray[side]-=1;
+    t3_vec3 at=v3add(wheel->point,v3scale(wheel->normal,.075f));
+    t3_vec3 back=t3_vec3_apply_quat(v3(t->car.speed>0 ? -1 : 1,0,side ? 1.62f : -1.62f),t->pose.q);
+    t3_vec3 dir=v3norm(v3add(back,v3scale(wheel->normal,1.43f+.09f*slip)));
+    cw_particles_burst(chaff,at,dir);
+    t->powder[side]+=.31f+1.24f*dust+.085f*slip;
+    if (t->powder[side]>=1) {
+      t->powder[side]=fminf(1,t->powder[side]-1);
+      cw_particles_burst(soil,at,dir);
+    }
+  }
+}
+
+#ifdef ARENA_AUTOPILOT
+int fx_tyre_particles(void) {
+  return A.id==ARENA_BATTLE ? cw_particles_alive(soil)+cw_particles_alive(chaff) : 0;
+}
+#endif
+
 void fx_motor(road_vehicle *t) {
+  wheel_spray(t);
   if(t->driver<0){
     if(t->motor.id) cw_voice_stop(t->motor,.22f);
     t->motor=(cw_voice){0};
@@ -315,6 +352,20 @@ void fx_init(cw_node root) {
   fill(&P_SPARK, 12, mk_spark);
   fill(&P_HIT, 12, mk_hit);
   fill(&P_DUST, 10, mk_dust);
+  if (A.id==ARENA_BATTLE) {
+    soil=new_ps("TyreDust",32*6,.64f,1.2f,4.6f,26,.21f,1.34f,
+      "0 .47 .32 .18 .42, .085 .55 .41 .25 .68, .55 .68 .54 .36 .19, 1 .72 .61 .48 0",
+      "0 .3, .23 .91, 1 1.76",1,"BILLBOARD","ALPHA");
+    cw_node_set(soil,"texture",cw_val_string("textures/fx/smoke.png"));
+    cw_node_set(soil,"hframes",cw_val_int(8));
+    cw_node_set(soil,"vframes",cw_val_int(8));
+    cw_node_set(soil,"bursts",cw_val_int(32));
+    chaff=new_ps("TyreGrit",32*7,.36f,2.1f,7.8f,29,-13,.052f,
+      "0 .14 .088 .033 1, .5 .32 .24 .086 .93, 1 .18 .12 .04 0",
+      "0 1, .63 .94, 1 .4",1,"STRETCHED","ALPHA");
+    cw_node_set(chaff,"stretch",cw_val_float(.016));
+    cw_node_set(chaff,"bursts",cw_val_int(32));
+  }
   fill(&P_BOOM, 4, mk_boom);
   fill(&P_TRAIL, 24, mk_trail);
   for (int i = 0; i < NCASE; i++) {

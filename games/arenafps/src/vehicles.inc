@@ -135,6 +135,7 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
     }
   }
   road_vehicle *t=&A.trucks[A.ntrucks++];
+  t->spray[1]=.5f;
   t->home=t->pose=(cw_xform3){v3(x,a.y,z),a.q};
   t->driver=t->gunner=t->cpu_target=-1;
   t->aim_yaw=yaw-1.57079633f;

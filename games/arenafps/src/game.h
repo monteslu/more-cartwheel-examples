@@ -157,6 +157,7 @@ typedef struct road_vehicle {
   float aim_yaw, aim_pitch;
   bool rolling, brake;
   float steering, throttle, orbit, tilt, rpm, camera_yaw, arm;
+  float spray[2], powder[2]; /* rear tyre travel since the last burst */
   cw_voice motor;
 } road_vehicle;
 
@@ -272,6 +273,7 @@ void arena_hoist_motion(int ticks);
 void arena_vent_motion(int ticks);
 void arena_gi_quality(void); /* the effects preset's level look: the bounce light grid (Medium and up), the ceiling lamps' reach */
 void arena_ground_check(void);
+float arena_loose_soil(t3_vec3 at);
 void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_node post);
 
 /* a ray through the level (not fighters): true on a hit */

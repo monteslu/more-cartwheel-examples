@@ -279,7 +279,9 @@ static void road_camera(road_vehicle *t,t3_vec3 *eye,float *yaw,float *pitch) {
   /* Arm starts above the roof, so even a rear bumper against a wall
    * leaves a view over the cab. Retract immediately, extend gradually. */
   t3_vec3 pivot=v3add(t->pose.p,v3(0,3.04f,0));
-  t3_vec3 arm=v3scale(look_dir(*yaw,*pitch),-6.6f);
+  /* Leave space behind the rear wheels on the open field. Preserve
+   * the short boom through the narrow lanes on the other maps. */
+  t3_vec3 arm=v3scale(look_dir(*yaw,*pitch),A.id==ARENA_BATTLE ? -7.85f : -6.6f);
   cw_phys_filter filter=cw_phys_filter_layers(~(1u<<2));
   filter.ignore_body=t->car.chassis.id;
   cw_qshape3d shape=cw_qshape3d_sphere(pivot,.23f);
@@ -315,8 +317,8 @@ static void cmd_truck(int argc,const char **argv,cw_reply *r) {
   }
   t3_quat q=t->pose.q;
   t3_vec3 local=t3_vec3_apply_quat(v3sub(f->mv.position,t->pose.p),(t3_quat){-q.x,-q.y,-q.z,q.w});
-  cw_reply_printf(r,"{\"kind\":%d,\"stopLit\":%d,\"reverseLit\":%d,\"driverTick\":%d,\"wheelError\":%g,\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
-      t->kind,cw_node_visible_in_tree(t->stop_lamps),cw_node_visible_in_tree(t->reverse_lamps),
+  cw_reply_printf(r,"{\"kind\":%d,\"tyreParticles\":%d,\"stopLit\":%d,\"reverseLit\":%d,\"driverTick\":%d,\"wheelError\":%g,\"crewTick\":%d,\"handError\":%g,\"local\":[%g,%g,%g],\"gunner\":%d,\"cpu\":%d,\"pulses\":%d,\"aim\":%g,\"driver\":%d,\"seat\":%d,\"x\":%g,\"y\":%g,\"z\":%g,\"yaw\":%g,\"speed\":%g,\"wheels\":%d,\"gap\":%g}",
+      t->kind,fx_tyre_particles(),cw_node_visible_in_tree(t->stop_lamps),cw_node_visible_in_tree(t->reverse_lamps),
       t->driver_tick,t->wheel_error,t->crew_tick,t->hand_error,local.x,local.y,local.z,t->gunner,t->cpu,t->pulses,t->aim_yaw,t->driver,SEAT[h],t->pose.p.x,t->pose.p.y,t->pose.p.z,f->yaw,t->car.speed,t->car.contacts,v3len(v3sub(t->pose.p,f->mv.position)));
 }
 #endif

@@ -5,6 +5,9 @@
 enum { SND_RIFLE, SND_SCATTER, SND_ROCKET, SND_BOOM, SND_RAIL, SND_HIT, SND_HURT, SND_PICKUP, SND_DIE, SND_CLICK, SND_SPAWN, SND_STEP, SND_SHELL, SND_TICK, SND_PAD, SND_LAND, SND_HEAD, SND_KILL, SND_BASH, SND_THROW, SND_BOUNCE, SND_POWER, SND_MOTOR, SND_COUNT };
 
 void fx_init(cw_node root); /* makes the pools under root (after the level is built) */
+#ifdef ARENA_AUTOPILOT
+int fx_tyre_particles(void);
+#endif
 void fx_motor(road_vehicle *t);
 void fx_reset(void);        /* forget the pools (their nodes went with the level) */
 void fx_tick(void);

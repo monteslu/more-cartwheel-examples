@@ -676,6 +676,15 @@ static float field_dry(float x, float z) {
                   -.23f*cw_clampf(hollow,-.8f,.8f),0,1);
 }
 
+/* Use the same surface weights and moisture as the terrain mesh. Skip
+ * platforms and props above the ground even when a wheel touches them. */
+float arena_loose_soil(t3_vec3 at) {
+  if (A.id!=ARENA_BATTLE || !bg_have || fabsf(at.y-bg_height(at.x,at.z))>.12f) return -1;
+  int k=field_cell(at.x,at.z);
+  float turf=field_surface[k]==FIELD_GRASS ? 1 : field_turf[k]/6.f;
+  return (1-.57f*turf)*(.44f+.56f*field_dry(at.x,at.z));
+}
+
 /* A continuous surface for the field. The original three collision
  * meshes stay separate. Share render vertices, texture coordinates and
  * lighting across lanes, matching the diagonal used by bg_height. */
