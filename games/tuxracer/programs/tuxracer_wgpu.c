@@ -1315,6 +1315,49 @@ static const t3_gen_attribute a_depth_instbig_xterrain_csm_plain_snow_gi[] = {
   { "nodeAttribute3", "vec4", 6, false },
 };
 
+/* ── depth+instbig+xterrain_csm_plain_snow_gi_gimrt ── */
+static const t3_bk_group_layout g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_terrainFrame = { "terrainFrame", 0, 160, 0, NULL, 0, NULL, 0 };
+static const t3_bk_group_layout g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_render = { "render", 1, 128, 0, NULL, 0, NULL, 0 };
+static const t3_bk_texture_layout t_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_object[] = {
+  { "nodeUniform9", 1, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D, true, false, false, "ext.terrainNormals", 0 },
+  { "nodeUniform16", 2, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainControl", 0 },
+  { "nodeUniform17", 3, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainPair", 0 },
+  { "nodeUniform22", 5, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D_ARRAY, true, false, false, "ext.terrainAlbedo", 4 },
+  { "nodeUniform23", 7, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D_ARRAY, true, false, false, "ext.terrainLayerNormals", 6 },
+  { "nodeUniform24", 9, T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D, true, false, false, "ext.terrainMacro", 8 },
+  { "nodeUniform5", 11, T3_BK_SAMPLE_UINT, T3_BK_DIM_2D, false, false, false, "ext.terrainHeights", 0 },
+};
+static const t3_bk_group_layout g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_object = { "object", 2, 80, 10, t_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_object, 7, NULL, 0 };
+static const t3_bk_group_layout *const groups_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = { &g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_terrainFrame, &g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_render, &g_depth_instbig_xterrain_csm_plain_snow_gi_gimrt_object };
+static const t3_gen_property p_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = {
+  { "object.matrixWorld", 2, 0, 64, false },
+  { "ext.terrainCam", 0, 0, 16, false },
+  { "ext.terrainGrid", 0, 16, 16, false },
+  { "ext.terrainHeight", 0, 32, 16, false },
+  { "ext.terrainLod", 0, 48, 16, false },
+  { "ext.terrainFar", 0, 64, 16, false },
+  { "ext.terrainUv0", 0, 80, 16, false },
+  { "ext.terrainUv1", 0, 96, 16, false },
+  { "ext.terrainSlope", 0, 112, 16, false },
+  { "ext.terrainSharp0", 0, 128, 16, false },
+  { "ext.terrainSharp1", 0, 144, 16, false },
+  { "camera.projectionMatrix", 1, 0, 64, false },
+  { "camera.matrixWorldInverse", 1, 64, 64, false },
+};
+static const uint8_t kb_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = {0x00, 0x00, 0x80, 0x3f };
+static const t3_gen_constant k_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = {
+  { 2, 64, 4, kb_depth_instbig_xterrain_csm_plain_snow_gi_gimrt + 0 },
+};
+static const t3_gen_attribute a_depth_instbig_xterrain_csm_plain_snow_gi_gimrt[] = {
+  { "position", "vec3", 0, false },
+  { "normal", "vec3", 1, false },
+  { "uv", "vec2", 2, false },
+  { "nodeAttribute0", "vec4", 3, false },
+  { "nodeAttribute1", "vec4", 4, false },
+  { "nodeAttribute2", "vec4", 5, false },
+  { "nodeAttribute3", "vec4", 6, false },
+};
+
 /* ── depth+instbig+xterrain_csm_snow ── */
 static const t3_bk_group_layout g_depth_instbig_xterrain_csm_snow_terrainFrame = { "terrainFrame", 0, 160, 0, NULL, 0, NULL, 0 };
 static const t3_bk_group_layout g_depth_instbig_xterrain_csm_snow_render = { "render", 1, 128, 0, NULL, 0, NULL, 0 };
@@ -29154,6 +29197,7 @@ static const t3_gen_program programs[] = {
   { "depth+instbig+xrim_gi", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "rim_gi", T3_GEN_WGPU, groups_depth_instbig_xrim_gi, 2, p_depth_instbig_xrim_gi, 3, a_depth_instbig_xrim_gi, 6, k_depth_instbig_xrim_gi, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 18, 19, 0 },
   { "depth+instbig+xterrain_csm_plain_snow", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_plain_snow", T3_GEN_WGPU, groups_depth_instbig_xterrain_csm_plain_snow, 3, p_depth_instbig_xterrain_csm_plain_snow, 13, a_depth_instbig_xterrain_csm_plain_snow, 7, k_depth_instbig_xterrain_csm_plain_snow, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
   { "depth+instbig+xterrain_csm_plain_snow_gi", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_plain_snow_gi", T3_GEN_WGPU, groups_depth_instbig_xterrain_csm_plain_snow_gi, 3, p_depth_instbig_xterrain_csm_plain_snow_gi, 13, a_depth_instbig_xterrain_csm_plain_snow_gi, 7, k_depth_instbig_xterrain_csm_plain_snow_gi, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
+  { "depth+instbig+xterrain_csm_plain_snow_gi_gimrt", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_plain_snow_gi_gimrt", T3_GEN_WGPU, groups_depth_instbig_xterrain_csm_plain_snow_gi_gimrt, 3, p_depth_instbig_xterrain_csm_plain_snow_gi_gimrt, 13, a_depth_instbig_xterrain_csm_plain_snow_gi_gimrt, 7, k_depth_instbig_xterrain_csm_plain_snow_gi_gimrt, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
   { "depth+instbig+xterrain_csm_snow", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_snow", T3_GEN_WGPU, groups_depth_instbig_xterrain_csm_snow, 3, p_depth_instbig_xterrain_csm_snow, 13, a_depth_instbig_xterrain_csm_snow, 7, k_depth_instbig_xterrain_csm_snow, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
   { "depth+instbig+xterrain_csm_snow_gi", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_snow_gi", T3_GEN_WGPU, groups_depth_instbig_xterrain_csm_snow_gi, 3, p_depth_instbig_xterrain_csm_snow_gi, 13, a_depth_instbig_xterrain_csm_snow_gi, 7, k_depth_instbig_xterrain_csm_snow_gi, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
   { "depth+instbig+xterrain_csm_snow_gi_gimrt", T3_GEN_DEPTH, 256ull, { 1, 0, 0, 0 }, "terrain_csm_snow_gi_gimrt", T3_GEN_WGPU, groups_depth_instbig_xterrain_csm_snow_gi_gimrt, 3, p_depth_instbig_xterrain_csm_snow_gi_gimrt, 13, a_depth_instbig_xterrain_csm_snow_gi_gimrt, 7, k_depth_instbig_xterrain_csm_snow_gi_gimrt, 1, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 24, 25, 0 },
@@ -29495,4 +29539,4 @@ static const t3_gen_program programs[] = {
   { "standard+senv+l0001+xcsm_plain_gi", T3_GEN_STANDARD, 2097152ull, { 0, 0, 0, 1 }, "csm_plain_gi", T3_GEN_WGPU, groups_standard_senv_l0001_xcsm_plain_gi, 3, p_standard_senv_l0001_xcsm_plain_gi, 41, a_standard_senv_l0001_xcsm_plain_gi, 2, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 528, 529, 0 },
   { "standard+senv+l0001+xgibuf", T3_GEN_STANDARD, 2097152ull, { 0, 0, 0, 1 }, "gibuf", T3_GEN_WGPU, groups_standard_senv_l0001_xgibuf, 2, p_standard_senv_l0001_xgibuf, 19, a_standard_senv_l0001_xgibuf, 2, NULL, 0, { 0, 0, 0 }, { 0, 0, 0 }, NULL, NULL, &text, 530, 531, 0 },
 };
-const t3_gen_table tuxracer_wgpu = { programs, 389 };
+const t3_gen_table tuxracer_wgpu = { programs, 390 };

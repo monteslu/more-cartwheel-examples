@@ -1,17 +1,16 @@
 // The sunny sky's far mountains as a panorama ring (assets/sky/sunny_ring.png)
 // resampled from the original sky cube's side faces by direction: azimuth
-// across (0 = looking down the course, toward -z), elevation -30..+30 degrees
+// across (0 = looking down the course, toward -z), elevation -50..+30 degrees
 // down the rows, alpha fading the sky out above the peaks (+4..+15 degrees)
 // so the engine's ProceduralSky shows through. Plus a tileable cloud layer
 // (assets/sky/clouds.png: value-noise fbm in the alpha) for a high cloud deck.
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
-import { readSgi, toRgbaTopDown } from './lib/sgi-rgb.mjs';
-import { writePng } from '../../../deps/cartwheel-engine/tools/lib/png.mjs';
+import { readImage, writePng } from '../../../deps/cartwheel-engine/tools/lib/png.mjs';
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
-const data = join(root, 'deps/tuxracer/tuxracer-data-0.61.orig/courses/common');
+const data = join(root, 'assets/original/common');
 mkdirSync(join(root, 'assets/sky'), { recursive: true });
-const face = (n) => { const img = readSgi(join(data, n)); return { w: img.w, h: img.h, px: toRgbaTopDown(img) }; };
+const face = (n) => { const { w, h, rgba: px } = readImage(join(data, n)); return { w, h, px }; };
 const sample = (f, s, t) => { // bilinear, s t in 0..1 (t top-down)
   const x = Math.min(f.w - 1, Math.max(0, s * f.w - 0.5)), y = Math.min(f.h - 1, Math.max(0, t * f.h - 0.5));
   const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(f.w - 1, x0 + 1), y1 = Math.min(f.h - 1, y0 + 1), fx = x - x0, fy = y - y0;
@@ -28,7 +27,6 @@ const W = 4096, H = 1024, E0 = -50, E1 = 30;
 // and mirrored, around the ring. Skipped when the file is absent.
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { readImage } from '../../../deps/cartwheel-engine/tools/lib/png.mjs';
 function loadPeak() {
   const src = join(root, 'assets/source/rainier.jpg');
   if (!existsSync(src)) return null;
@@ -83,8 +81,71 @@ function peakAt(out, cx, baseE, degWide, mirror, haze) { // cx: column of the ce
     }
   }
 }
+// Below the photographed summits, project three successively closer
+// ridges into the same cylindrical atlas. Each noise period
+// divides the full turn so the valley continues across the forward seam.
+function valley(out) {
+  const sat = x => Math.min(1, Math.max(0, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const ease = t => t * t * (3 - 2 * t);
+  function hash(i, j) {
+    let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263);
+    h = Math.imul(h ^ h >>> 13, 1274126177);
+    return ((h ^ h >>> 16) >>> 0) / 4294967296;
+  }
+  function noise(x, z, scale) {
+    const mask = W / scale - 1, i = Math.floor(x / scale), j = Math.floor(z / scale);
+    const t = ease(x / scale - i), u = ease(z / scale - j);
+    const a = i & mask, b = (i + 1) & mask;
+    return lerp(lerp(hash(a, j), hash(b, j), t), lerp(hash(a, j+1), hash(b, j+1), t), u);
+  }
+  const slope = new Float32Array(W), last = new Float32Array(W);
+  for (let layer = 0; layer < 3; layer++) {
+    const edge = new Int32Array(W).fill(H);
+    // Leave an opening below the main summit, offset on each ridge.
+    const pass = Float32Array.from(edge, (_, x) =>
+      54 * Math.exp(-(((Math.min(x, W - x)) / (105 + layer * 25)) ** 2)));
+    // Sweep from the near foot up to the skyline. The highest sample
+    // already painted in each column hides the terrain behind it.
+    for (let z = -100; z < 420; z++) {
+      const depth = z + 750 * layer;
+      for (let x = 0; x < W; x++) {
+        const u = x + 65 * noise(x, depth, 128) + 9 * noise(x, depth, 32);
+        let h = 0;
+        for (let size = 256; size >= 2; size /= 2) {
+          const n = noise(u, depth, size);
+          h += size * (.5 - Math.abs(n * 2 - 1));
+        }
+        slope[x] = h * .50 - .0031 * (z - 251) ** 2;
+      }
+      for (let x = 0; x < W; x++) {
+        const h = slope[x], top = Math.round((E1 + 6.2 + layer * 7.4) * H / (E1 - E0) - h + pass[x]);
+        if (top >= edge[x]) continue;
+        const dx = (slope[(x+1)%W] - slope[(x+W-1)%W]) * .5;
+        const dz = h - last[x], up = 1 / Math.hypot(dx, dz, 1);
+        const light = sat((.62 + .76 * dx - .22 * dz) * up);
+        const snow = sat(.42 + (up - .5) * 4 + (h - 20) / 120 - .34 * layer);
+        const fog = sat(.41 - .157 * layer + z / 1500 + Math.max(0, 12 - h) / 168);
+        const rock = [26 + light * 81, 49 + light * 73, 77 + light * 67];
+        const ice = [88 + light * 167, 134 + light * 116, 169 + light * 72];
+        const mist = [153, 185, 216];
+        for (let y = top; y < edge[x]; y++) {
+          const k = (x + y * W) * 4;
+          const fade = ease(sat((H - y - 90) / 175));
+          for (let c = 0; c < 3; c++) {
+            const v = lerp(lerp(rock[c], ice[c], snow), mist[c], fog);
+            out[k+c] = Math.round(lerp(out[k+c], v, fade));
+          }
+          out[k+3] = Math.max(out[k+3], Math.round(255 * fade));
+        }
+        edge[x] = top;
+      }
+      last.set(slope);
+    }
+  }
+}
 for (const cond of ['sunny']) {
-  const F = { front: face(`${cond}front.rgb`), back: face(`${cond}back.rgb`), left: face(`${cond}left.rgb`), right: face(`${cond}right.rgb`) };
+  const F = { front: face(`${cond}front.png`), back: face(`${cond}back.png`), left: face(`${cond}left.png`), right: face(`${cond}right.png`) };
   const out = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) {
     const e = (E1 - (y + 0.5) / H * (E1 - E0)) * Math.PI / 180; // row 0 = the top
@@ -112,13 +173,18 @@ for (const cond of ['sunny']) {
     }
   }
   if (PEAK) { // the big peak ahead, smaller ones around; the cube's own slopes stay underneath
-    peakAt(out, Math.round(W * 0.0), 0.2, 42, false, 0.22);
+    peakAt(out, Math.round(W * 0.0), 0.2, 42, false, 0.09);
     peakAt(out, Math.round(W * 0.17), -0.6, 24, true, 0.42);
     peakAt(out, Math.round(W * 0.83), -0.4, 22, false, 0.44);
     peakAt(out, Math.round(W * 0.42), -1.0, 18, true, 0.52);
     peakAt(out, Math.round(W * 0.6), -0.8, 20, false, 0.52);
     console.log('peak photo composited');
   }
+  // Keep blue shadows on the high snow after the display transform.
+  for (let i = 0; i < out.length; i += 4) {
+    for (let c = 0; c < 3; c++) out[i+c] = Math.round(255 * (out[i+c] / 255) ** (1.82 - .24*c));
+  }
+  valley(out);
   writePng(join(root, `assets/sky/${cond}_ring.png`), W, H, out);
   console.log(`${cond}_ring.png ${W}x${H}`);
 }
