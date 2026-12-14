@@ -30,6 +30,25 @@ function check(dir) {
   }
 }
 
+// In the opening trade on the roof, Mara's flying boot meets Grit's
+// leg near row 475. The centre of the gameplay box is below both boots.
+// Count the warm burst above and below the shin during hitstop.
+function checkJump(dir) {
+  const {w,h,rgba}=readImage(resolve(dir,'jump.png'));
+  assert.equal(w,1920);
+  assert.equal(h,1080);
+  let contact=0, below=0;
+  for (let y=410;y<690;y++) for (let x=845;x<1100;x++) {
+    const i=4*(y*w+x);
+    if (rgba[i+1]>170 && rgba[i+2]>130) {
+      if (y<540) contact++;
+      else below++;
+    }
+  }
+  console.log(dir,'jump contact pixels',contact,'below',below);
+  assert.ok(contact>3000 && contact>3*below,'jump burst missed the boot');
+}
+
 const rd=romdev({session:'fighter-impact-'+process.pid});
 try {
   for (const gpu of ['gl','webgpu']) {
@@ -43,6 +62,9 @@ try {
     await rd.step(197,{looks:[170,172,174,177].map(frame=>({frame,shot:resolve(dir,frame+'.png')}))});
     for (const key of ['cw.three.undrawn','cw.three.missing']) assert.equal(await rd.read(key),0);
     check(dir);
+    await rd.cmd('match 0 3 1');
+    await rd.shot(resolve(dir,'jump.png'),137);
+    checkJump(dir);
   }
 } catch (e) {
   console.error(e);

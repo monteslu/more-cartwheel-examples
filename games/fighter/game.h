@@ -104,7 +104,7 @@ extern const float FIGHTER_COL[FT_MAX_ROSTER][3]; /* each fighter's colour (the 
 void fx_init(cw_node root);
 void fx_reset(void);
 
-void fx_frame(const ft_game *g, float dt);
+void fx_frame(const ft_game *g, fighter_model *const models[2], float dt);
 void fx_bind_lights(cw_node stage);
 void fx_rumble_stop(void); /* both pads' motors off now (menus, pause) */
 extern int32_t fx_rumble_sent[2];

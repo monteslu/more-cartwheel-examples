@@ -347,10 +347,30 @@ static uint32_t light_tick;
 static void light(t3_vec3 p, float e, float cr, float cg, float cb) { if (flash_ok(light_tick)) light_raw(p, e, cr, cg, cb); }
 
 static const float PROJ_COL[FT_MAX_ROSTER][3] = { { 1, 0.45f, 0.1f }, { 0.9f, 0.7f, 0.3f }, { 0.2f, 0.9f, 1 }, { 0.5f, 1, 0.3f }, { 1, .28f, .74f } };
-void fx_event(const ft_game *g, const ft_event *e) {
+/* A jump strike sweeps through its hitbox. During hitstop attach the
+ * burst to the attacking boot or glove in the pose drawn this frame.
+ * Require the original melee box centre so simultaneous projectiles
+ * and late events keep their own coordinates. */
+static t3_vec3 air_contact(const ft_game *g, const ft_event *e, fighter_model *const models[2], t3_vec3 p) {
+  int a = 1-e->who;
+  const ft_fighter *f = &g->f[a];
+  ft_box b;
+  if (!models[a] || (f->mv!=M_JK && f->mv!=M_JP) || !ft_hitbox_active(g,a,&b) ||
+      (b.x0+b.x1)/2!=e->x || (b.y0+b.y1)/2!=e->y) return p;
+  bool kick = f->mv==M_JK;
+  int joint = kick ? (f->facing>0 ? J_FOOT_F : J_FOOT_B) : (f->facing>0 ? J_HAND_F : J_HAND_B);
+  t3_vec3 tip = model_joint(models[a],joint);
+  p.x = tip.x+.07f*f->facing;
+  p.y = tip.y;
+  return p;
+}
+
+static void fx_event(const ft_game *g, const ft_event *e, fighter_model *const models[2]) {
   light_tick = g->tick;
   if (e->type == EV_HIT || e->type == EV_BLOCK || e->type == EV_THROW || e->type == EV_WALL || e->type == EV_SUPER || e->type == EV_KO) fx_count_impact++;
   t3_vec3 p = { (float)e->x / 1000.0f, (float)e->y / 1000.0f, 0.15f };
+  if (models && (e->type==EV_HIT || e->type==EV_BLOCK))
+    p=air_contact(g,e,models,p);
   float k = (float)e->power;
   int who = e->who, other = 1 - e->who;
   switch (e->type) {
@@ -453,13 +473,13 @@ void fx_event(const ft_game *g, const ft_event *e) {
 
 
 void fx_update(float dt) { (void)dt; }
-void fx_frame(const ft_game *g, float dt) {
+void fx_frame(const ft_game *g, fighter_model *const models[2], float dt) {
   if (!FX.ready) return;
   RB.g = g, RB.now += dt;
   /* events since last call */
   uint32_t n = g->ev_seq;
   if (n - FX.seen > 64) FX.seen = n - 64;
-  while (FX.seen < n) { fx_event(g, &g->ev[FX.seen & 63]); FX.seen++; }
+  while (FX.seen < n) { fx_event(g, &g->ev[FX.seen & 63],models); FX.seen++; }
   { /* the test switch's fast combo: a heavy blow's effects on player 2 every fx_boom_every ticks */
     static uint32_t last;
     /* negative: flurries, a blow every -N ticks five times, a new flurry every 40 ticks */
@@ -468,7 +488,7 @@ void fx_frame(const ft_game *g, float dt) {
     if (fire && g->tick != last) {
       last = g->tick;
       ft_event e = { EV_HIT, 1, 3, 0, g->f[1].x, 1100, g->tick };
-      fx_event(g, &e);
+      fx_event(g, &e,NULL);
     }
   }
   /* projectiles carry their glow */

@@ -769,7 +769,7 @@ static void update(void *u, double dtd) {
   super_cine(dt);
   G.d_spring = model_spring_speed(G.mdl[0]) + model_spring_speed(G.mdl[1]);
   stage_frame(&G.sim, dt);
-  fx_frame(&G.sim, dt);
+  fx_frame(&G.sim, G.mdl, dt);
   sound_events();
   cw_vec2 cs = cw_r2d_canvas_size();
   update_camera(dt, cs.x / cs.y);
