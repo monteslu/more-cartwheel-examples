@@ -455,9 +455,9 @@ function build(sp) {
     if (kind === 'gi') { // a wrapped jacket: closed at the belt, opening into a V up to the neck, skirt over the hips, a thick lapel band along the opening
       const gf = [...of, [waist + 0.03, 0.03, 0.012, null], [waist - 0.03, 0.025, 0.014, null], [yC + 0.02, 0.02, 0.02, FRONT + 1.4, 0.4], [yC + 0.02, 0.02, 0.02, FRONT - 1.4, 0.4]];
       // the gi hangs from the shoulders and sits close under the belt: a hand's width of ease, not a padded shell
-      const openAt = (y) => sp.lod ? lerp(0.05, open, ss(waist, yC + 0.1, y)) + 0.1 * ss(yC + 0.05, yN, y) :
+      const openAt = (y) => sp.lod ? (.32+open)*ss(yC-.04,yN+.005,y) :
         lerp(.025,open,ss(yC-.12,ySh,y)) + .19*ss(ySh,yN,y);
-      const rr = ys(y0, ySh + 0.04).map((y) => { const yy = Math.max(y, PROF[1][0] + 0.02), skirt = ss(waist - 0.02, y0, y); const r = ringAt(yy, 1.05 + 0.06 * skirt, 1.07 + 0.06 * skirt, 0.016 + 0.008 * ss(yC, y0, y), torsoMod(yy, 0, gf)); r.c = [0, y, r.c[2]]; shoulderSeam(r, y); r.arc = [FRONT + openAt(y), FRONT - openAt(y) + PI * 2]; if (y < waist) { const lr = 0.078 * LG * (0.8 + 0.2 * W) * 1.1 + 0.028; r.ru = Math.max(r.ru, (hw + lr) * (1 + 0.06 * skirt)); r.rv = Math.max(r.rv, lr * 1.15 + 0.01); } return r; });
+      const rr = ys(y0, ySh + 0.04, sp.lod ? .014 : .025).map((y) => { const yy = Math.max(y, PROF[1][0] + 0.02), skirt = ss(waist - 0.02, y0, y); const r = ringAt(yy, 1.05 + 0.06 * skirt, 1.07 + 0.06 * skirt, 0.016 + 0.008 * ss(yC, y0, y), torsoMod(yy, 0, gf)); r.c = [0, y, r.c[2]]; shoulderSeam(r, y); r.arc = [FRONT + openAt(y), FRONT - openAt(y) + PI * 2]; if (y < waist) { const lr = 0.078 * LG * (0.8 + 0.2 * W) * 1.1 + 0.028; r.ru = Math.max(r.ru, (hw + lr) * (1 + 0.06 * skirt)); r.rv = Math.max(r.rv, lr * 1.15 + 0.01); } return r; });
       rr.push({ ...ringAt(yN + 0.005, 1.06, 1.06, 0.024), c: [0, yN + 0.005, prof(yN)[3] - 0.012], arc: [FRONT + openAt(yN) + 0.1, FRONT - openAt(yN) - 0.1 + PI * 2] });
       if (!sp.lod) {
         // Continue both lapels around the nape. Turn the outer edge
@@ -467,9 +467,26 @@ function build(sp) {
           const cut = openAt(y)+.16;
           rr.push({...r,arc:[FRONT+cut,FRONT+2*PI-cut]});
         }
+      } else {
+        // Use the same cut at the front and at the lapel edge so
+        // the coarser chest rings don't leave an exposed stripe of skin.
+        const collar = rr.at(-1);
+        collar.arc = [FRONT+openAt(yN+.005), FRONT+2*PI-openAt(yN+.005)];
+        // Cross over the sternum and carry the upper flap to the belt.
+        for (const side of [-1,1]) {
+          // Keep the jacket and trim on the same decimated rows.
+          const stride = Math.round(1/sp.lod);
+          const start = rr.findIndex((r,i) => i%stride===0 && r.c[1] >= (side>0 ? yC-.066 : waist-.048));
+          const fold = rr.slice(start).map(r => {
+            const y = r.c[1];
+            const angle = FRONT + side*(openAt(y)+.065*ss(yC-.04,yC+.025,y)) + .97*ss(yC-.012,waist,y);
+            return {...r, ru:r.ru+.009, rv:r.rv+(side>0 ? .015 : .021), arc:[angle-.108,angle+.108]};
+          });
+          m.loft('belt',fold,{n:6,weights:(k,p,a)=>torsoW(p,a),tile:.32});
+        }
       }
       m.loft('outer', rr, { n: 40, weights: (k, P, a) => torsoW(P, a), tile: 0.5 });
-      for (const side of [1, -1]) { // the lapels: a strip on each edge of the opening, standing a little proud
+      if (!sp.lod) for (const side of [1, -1]) { // the lapels: a strip on each edge of the opening, standing a little proud
         const lr = rr.map((r) => ({ ...r, ru: r.ru + 0.006, rv: r.rv + 0.006, arc: side > 0 ? [r.arc[0] - 0.02, r.arc[0] + 0.24] : [r.arc[1] - 0.24, r.arc[1] + 0.02] })).filter((r) => r.c[1] > waist - 0.03);
         if (sp.name === 'bolt') {
           const edge = lr.map(r=>({...r,ru:r.ru+.004,rv:r.rv+.004,
@@ -594,7 +611,27 @@ function build(sp) {
   const headRing = (t, k = 1, add = 0) => { const r = head.ring(t, k, add); const mod0 = r.mod; r.mod = (a) => 1 + (mod0(a) - 1) * 0.35; return r; }; // hair and hats follow the skull, not the face detail
 
   if (sp.moustache) for (const sd of [1, -1]) m.capsule('hair', [sd * 0.008, hc[1] - 0.058 * HS, hc[2] + RZ * 0.98], [sd * 0.06 * HS, hc[1] - 0.07 * HS, hc[2] + RZ * 0.8], 0.012 * HS, 0.005 * HS, { bone: BI.Head, n: 8, caps: 2 });
-  if (sp.beard) { const r = []; for (let i = 0; i <= 6; i++) { const t = -1.06 + 0.5 * (i / 6); const hr = headRing(t, 1.07, 0.006); hr.mod = (a) => 1 + 0.05 * noise1(a * 6 + i, 3); r.push(hr); } m.loft('hair', r, { n: 24, arc: [FRONT - 1.7, FRONT + 1.7], bone: BI.Head, tile: 0.2 }); }
+  if (sp.name === 'crowd8') {
+    // The teacher's beard narrows below the jaw. Sweep the sideburns
+    // up to the temples and leave the upper lip clear in the centre.
+    const chin = head.layout.toWorld;
+    const beard = [];
+    for (let i=0; i<=12; i++) {
+      const t = i/12;
+      beard.push({c:chin([0,-.183+.101*t,.074]), ru:.074, rv:.09, surface:a=>{
+        const side = Math.abs(a-FRONT)/1.52;
+        const u = Math.cos(a);
+        return chin([u*(.012+.062*t**.65),
+          -.18+.097*t+.054*side*side+.046*t*side**3+.003*Math.sin(17*a+t),
+          .068+.033*t-.088*side**1.75+.004*Math.cos(13*a)]);
+      }});
+    }
+    m.loft('hair',beard,{n:42,arc:[FRONT-1.52,FRONT+1.52],bone:BI.Head,tile:.17});
+    for (const side of [-1,1]) {
+      m.capsule('hair',chin([side*.003,-.060,.098]),chin([side*.047,-.093,.077]),
+        .010,.004,{bone:BI.Head,n:12,caps:3});
+    }
+  } else if (sp.beard) { const r = []; for (let i = 0; i <= 6; i++) { const t = -1.06 + 0.5 * (i / 6); const hr = headRing(t, 1.07, 0.006); hr.mod = (a) => 1 + 0.05 * noise1(a * 6 + i, 3); r.push(hr); } m.loft('hair', r, { n: 24, arc: [FRONT - 1.7, FRONT + 1.7], bone: BI.Head, tile: 0.2 }); }
 
   if (sp.mask) { const r = []; for (let i = 0; i <= 6; i++) { const t = -1.05 + 0.95 * (i / 6); r.push(headRing(t, 1.06, 0.004)); } r.forEach((x, i) => { x.mod = (a) => 1 + 0.02 * Math.sin(a * 9 + i); }); m.loft('mask', r, { n: 28, bone: BI.Head, tile: 0.2 }); }
 
@@ -1464,7 +1501,12 @@ function shading(cls, tint, sp) {
   // degenerate, and one bad value blooms over the whole face)
   if (cls === 'fur') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((c) => 0.02 + 0.15 * c), sheenRoughnessFactor: 0.6 }; ext.KHR_materials_specular = { specularFactor: 0.15 }; }
   if (cls === 'leather') ext.KHR_materials_clearcoat = { clearcoatFactor: 0.35, clearcoatRoughnessFactor: 0.38 };
-  if (cls === 'eye') { ext.KHR_materials_clearcoat = { clearcoatFactor: sp.lod ? .7 : .31, clearcoatRoughnessFactor: sp.lod ? .09 : .19 }; /* a mirror coat put the sun into one blinding point that bloomed over the face */ ext.KHR_materials_ior = { ior: 1.376 }; }
+  if (cls === 'eye') {
+    // A tight clearcoat reflection blooms across faces in direct sun.
+    const glossy = sp.lod && !sp.face?.softGlint;
+    ext.KHR_materials_clearcoat = { clearcoatFactor: glossy ? .7 : .31, clearcoatRoughnessFactor: glossy ? .09 : .19 };
+    ext.KHR_materials_ior = { ior: 1.376 };
+  }
   if (cls === 'enamel') ext.KHR_materials_specular = { specularFactor: 0.6 };
   if (cls === 'rubber') ext.KHR_materials_specular = { specularFactor: 0.3 };
   return { ext };
@@ -1568,9 +1610,9 @@ export const CROWD = [
   { ...C, name: 'crowd3', arm: 0.92, hair: 'crop', top: 'longsleeve', outer: true, outerKind: 'jacket', outerFab: 'leather', openFront: 0.35, bottom: 'jeans', beard: true, colors: { skin: 0xd8a882, shirt: 0x2a2a2a, pants: 0x2c4a80, shoes: 0x3b2618, hair: 0x5a3a20, accent: 0x202020, outer: 0x3a2418 } },
   { ...C, name: 'crowd4', scale: 0.95, shoulder: 0.9, bulk: 0.92, hair: 'long', hairRoot: [0, 0.08, -0.12], hairB: [0, -0.16, -0.02], bust: 0.9, hips: 1.08, jaw: 0.72, top: 'tank', bottom: 'jeans', lip: 0x902838, colors: { skin: 0x9a6a48, shirt: 0xc02858, pants: 0x202838, shoes: 0x101010, hair: 0x101010, accent: 0xc02858 } },
   { ...C, name: 'crowd5', scale: 1.05, bulk: 1.15, shoulder: 1.1, hair: 'mohawk', mohawk: 0.9, top: 'none', outer: true, outerKind: 'vest', outerFab: 'leather', openFront: 0.55, bottom: 'tight', pantsFab: 'cloth', boots: true, colors: { skin: 0xe0b890, shirt: 0x2a2a30, pants: 0x3a2a4a, shoes: 0x101010, hair: 0xd03060, accent: 0xa0a0b0, outer: 0x18181c } },
-  { ...C, name: 'crowd6', arm: 0.93, hair: 'crop', top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.1, sleeves: 'three', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xd09a70, outer: 0xe8e4d8, pants: 0xe4dfd2, shoes: 0x2a1a14, hair: 0x1a1410, accent: 0x202020, belt: 0x2a5a2a } },
-  { ...C, name: 'crowd7', arm: 0.88, scale: 0.95, shoulder: 0.9, bulk: 0.9, hair: 'ponytail', hairRoot: [0, 0.2, -0.1], hairB: [0, -0.13, -0.06], bust: 0.7, hips: 1.05, jaw: 0.75, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.08, sleeves: 'three', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xf0c8a8, outer: 0xe8e4d8, pants: 0xe4dfd2, shoes: 0x2a1a14, hair: 0x101010, accent: 0x202020, belt: 0x8a5a20 } },
-  { ...C, name: 'crowd8', arm: 0.91, scale: 1.02, hair: 'none', beard: true, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.1, sleeves: 'long', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xb07a52, outer: 0x2a2a34, pants: 0x2a2a34, shoes: 0x1a1a14, hair: 0xd0d0d0, accent: 0x202020, belt: 0x101010 } },
+  { ...C, name: 'crowd6', face: { softGlint:true, eyeSize:.9, cheek:1.08 }, arm: 0.93, hair: 'crop', top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.1, sleeves: 'three', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xd09a70, outer: 0xe8e4d8, pants: 0xe4dfd2, shoes: 0x2a1a14, hair: 0x1a1410, accent: 0x202020, belt: 0x2a5a2a } },
+  { ...C, name: 'crowd7', face: { softGlint:true, eyeSize:.94, length:.96 }, arm: 0.88, scale: 0.95, shoulder: 0.9, bulk: 0.9, hair: 'ponytail', hairRoot: [0, 0.2, -0.1], hairB: [0, -0.13, -0.06], bust: 0.7, hips: 1.05, jaw: 0.75, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.08, sleeves: 'three', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xf0c8a8, outer: 0xe8e4d8, pants: 0xe4dfd2, shoes: 0x2a1a14, hair: 0x101010, accent: 0x202020, belt: 0x8a5a20 } },
+  { ...C, name: 'crowd8', face: { softGlint:true, eyeSize:.83, brow:1.23, age:.82, width:1.06 }, arm: 0.91, scale: 1.02, hair: 'none', beard: true, top: 'none', outer: true, outerKind: 'gi', outerFab: 'gi', openFront: 0.1, sleeves: 'long', bottom: 'gi', pantsFab: 'gi', obi: true, colors: { skin: 0xb07a52, outer: 0x2a2a34, pants: 0x2a2a34, shoes: 0x1a1a14, hair: 0xd0d0d0, accent: 0x202020, belt: 0x101010 } },
 ];
 const only = process.argv.slice(2);
 for (const s of [...SPECS, ...CROWD]) if ((!only.length && !s.lod) || only.includes(s.name) || (only.includes('crowd') && s.lod)) emit(s);

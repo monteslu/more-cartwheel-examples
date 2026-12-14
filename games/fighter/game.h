@@ -73,7 +73,7 @@ void hand_pose(t3_object *fing[NFING], int side, float fist, float claw);
 enum { CROWD_MAX = 10 };
 /* each spectator has their own excitement, reached by an event after a delay that grows with their distance from it,
  * and their own way of answering it (fists up, one fist pumping, pointing, clapping; a flinch on a big hit) */
-typedef struct crowd_member { t3_gltf *g; cw_node node; t3_object *b[8], *fing[2][NFING], *leg[2][3]; t3_vec3 hips; float x, z, facing, gaze, phase, thr, cheer, clap, ex, flinch, rate, was_cheer; int kind; } crowd_member;
+typedef struct crowd_member { t3_gltf *g; cw_node node; t3_object *b[8], *fing[2][NFING], *leg[2][3]; t3_vec3 hips; float x, z, facing, gaze, phase, thr, cheer, clap, ex, flinch, rate, was_cheer, bow; int kind, model; } crowd_member;
 typedef struct crowd_kick { uint32_t tick; float x, amount; uint8_t type, power; } crowd_kick;
 typedef struct crowd { int n; crowd_member m[CROWD_MAX]; float excite; uint32_t seen; crowd_kick k[16]; uint32_t nk, done[CROWD_MAX]; } crowd;
 extern int32_t crowd_drift_mm; /* peak spectator ankle error in the autopilot */

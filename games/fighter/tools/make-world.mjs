@@ -15,6 +15,7 @@ const hf = (i, salt) => { let h = (Math.imul(i + 1, 2654435761) ^ Math.imul(salt
 const PI = Math.PI;
 
 const DEFS = {
+  drum_skin: { set:null, tint:[.84,.65,.41], rough:.89 },
   brass: { set: 'lacquer', tint: [.9,.53,.17], rough: .36, metal: .64 },
   petal: { set:null, tint:[.95,.29,.31], rough:.86 },
   petal_light: { set:null, tint:[1,.75,.65], rough:.87 },
@@ -480,6 +481,59 @@ function valley(m) {
   ridge(29,'leaves_dark',67,[.09,.13,.06,.11,.052,.021,.004,-.019,-.025,-.022,-.002,.042,.058,.13,.08,.15,.12],true);
 }
 
+// A barrel drum cradled between two lacquered rails on the veranda.
+function verandaDrum(m) {
+  const x = 5, y = 1.24, z = -7;
+  for (const side of [-1, 1]) {
+    const foot = x + .338 * side;
+    m.box('lacquer_black', [foot,.548,z], [.155,.096,.96]);
+    m.box('wood_dark', [foot,.72,z], [.105,.27,.72]);
+    m.box('lacquer_red', [foot,.834,z], [.124,.079,.87]);
+    m.box('brass', [foot,.834,z+.437], [.12,.073,.012]);
+  }
+  m.box('wood_dark', [x,.666,z], [.64,.065,.12]);
+  const shell = (mat, depth, r, h, r1 = r, caps = false) =>
+    m.cyl(mat, [x,y,z+depth], r, h, {axis:'z', n:40, r1, caps, uv:1.8});
+  const rings = [[-.42,.48],[-.32,.516],[-.17,.548],[0,.557],[.17,.548],[.32,.516],[.42,.48]];
+  for (let i=1; i<rings.length; i++) {
+    const [a,r] = rings[i-1], [b,s] = rings[i];
+    shell('lacquer_red',(a+b)/2,r,b-a,s);
+  }
+  for (const side of [-1,1]) {
+    shell('lacquer_black',side*.377,.51,.094,.51,true);
+    shell('brass',side*.335,.514,.014);
+    shell('brass',side*.425,.492,.009,.492,true);
+    shell('drum_skin',side*.436,.48,.018,.48,true);
+  }
+  for (let i=0; i<40; i++) {
+    const a = i*PI/20;
+    m.cyl('lacquer_black',[x+.445*Math.cos(a),y+.445*Math.sin(a),z+.45],.014,.013,{axis:'z', n:6});
+  }
+  // A concentric ink border and three swept commas on the hide.
+  const ink = (...points) => {
+    const uv = points.map(([px,py]) => [px-x,py-y]);
+    m[points.length === 3 ? 'tri' : 'quad']('lacquer_black',...points,[0,0,1],...uv);
+  };
+  const polar = (a,r) => [x+r*Math.cos(a), y+r*Math.sin(a), z+.446];
+  for (let i=0; i<56; i++) {
+    const a = i*PI/28, b = (i+1)*PI/28;
+    ink(polar(a,.345),polar(a,.363),polar(b,.363),polar(b,.345));
+  }
+  for (let i=0; i<3; i++) {
+    const a = i*2*PI/3;
+    const stroke = t => {
+      const mid = .16 + .136*t*t, width = .132*Math.sqrt(Math.max(0,1-(1-2*t)**2))*(1.35-t);
+      return [polar(a+2*t,mid-width),polar(a+2*t,mid+width)];
+    };
+    for (let j=0; j<20; j++) {
+      const [p,q] = stroke(j/20), [r,s] = stroke((j+1)/20);
+      if (!j) ink(p,s,r);
+      else if (j===19) ink(p,q,r);
+      else ink(p,q,s,r);
+    }
+  }
+}
+
 function stage3() {
   const st = new Stage(), m = st.m;
   m.box('blossom_court', [0, -0.15, -1], [36, 0.3, 26], { uv: 11.2, ox:.5, oy:.5 });
@@ -520,7 +574,7 @@ function stage3() {
   // a weapon rack and a drum on the veranda
   m.box('wood_dark', [-4.2, 1.3, -7.2], [2.2, 0.08, 0.2], { uv: 1 }); m.box('wood_dark', [-4.2, 1.9, -7.2], [2.2, 0.08, 0.2], { uv: 1 });
   for (let i = 0; i < 6; i++) m.cyl('wood', [-5.1 + i * 0.36, 1.6, -7.15], 0.022, 2.0, { n: 6, uv: 1 });
-  m.cyl('lacquer_red', [5.0, 1.15, -7.0], 0.55, 0.75, { axis: 'z', n: 20, uv: 1 }); m.cyl('plaster_white', [5.0, 1.15, -6.6], 0.5, 0.02, { axis: 'z', n: 20, uv: 1 });
+  verandaDrum(m);
   // hanging paper lanterns under the eaves (they sway)
   for (let i = 0; i < 6; i++) { const x = (i < 3 ? -1 : 1) * [1.98, 3.47, 6.4][i%3]; st.part('Lamp' + i, [x, 4.8 - .23*(i%3), -5.3], (p) => { p.box('steel_dark', [0, .1, 0], [.02, 1.34, .02], { uv: 1 });
     for (const y of [-.43,-1.17]) p.cyl('lacquer_black',[0,y,0],.17,.07,{n:16});
