@@ -32,8 +32,13 @@ async function check(gpu, id, winner, other = id) {
     // Keep a whole cycle after warmup. Tempo in seat two starts mid-glance.
     const def = side ? other : id;
     const rows = select.map((r,t)=>({
-      beat:(t+71*side+29*def)%278, eyes:gaze(r,side), rival:error(r.slice(45+side*2))
+      beat:(t+71*side+29*def)%278, hands:r.slice(15+16*side,19+16*side), eyes:gaze(r,side), rival:error(r.slice(45+side*2))
     })).slice(20);
+    // Both portraits should move at least one wrist a hand length during
+    // the challenge itself, before the body turns toward the other seat.
+    const challenge = rows.filter(r=>r.beat>=15 && r.beat<=145);
+    const reach = Math.max(...[0,1,2,3].map(i=>span(challenge.map(r=>r.hands[i]))));
+    assert.ok(reach>.15, `fighter ${def} seat ${side} barely gestures (${reach} m)`);
     const lens = rows.filter(r=>r.beat<145 || r.beat>260);
     const glance = rows.filter(r=>r.beat>=188 && r.beat<=204);
     const worst = Math.max(...lens.map(r=>error(r.eyes)));

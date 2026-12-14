@@ -2387,10 +2387,78 @@ static void victory(pose *p, const spec *s, int nr, float t) {
   }
 }
 
+/* A short challenge to the player between glances. Leave time to settle
+ * into guard before turning to the rival. Both seats share the movement,
+ * offset by portrait_phase so a mirror pairing has a call and response. */
+static float portrait_gesture(pose *p, int kind, int nr, float beat) {
+  float show = sm(20,49,beat)*(1-sm(112,145,beat));
+  if (show <= 0) return 0;
+  pose q = *p;
+  float side = nr ? -1 : 1;
+  int wrist = nr ? HAND_L : HAND_R;
+  float first = sm(47,59,beat)*(1-sm(62,78,beat));
+  float second = sm(78,90,beat)*(1-sm(94,112,beat));
+  float pulse = first+second;
+  switch (kind) {
+  case BOLT: { /* Bolt feints with his lead, then rolls the other shoulder. */
+    arm(&q,1,nr,.89f+.55f*first,.39f,1.91f-1.23f*first,.06f);
+    arm(&q,0,nr,.69f+.38f*second,.42f,2.24f-.72f*second,-.14f);
+    q.r[CHEST][1] += side*.14f*(second-first);
+    hands(&q,.98f);
+    break;
+  }
+  case GRIT: /* Grit draws both elbows wide and tightens his grip. */
+    for(int i=0;i<2;i++) arm(&q,i,nr,1.07f+.21f*first,1.08f,2.14f+.16f*second,.13f);
+    hands(&q,.48f+.51f*sm(42,64,beat));
+    break;
+  case VEX: /* Vex flashes two fingers and cocks the wrist. */
+    arm(&q,0,nr,.96f,.65f,2.04f,-.32f);
+    arm(&q,1,nr,.36f,.34f,1.5f,-.17f);
+    q.r[wrist][2] = -side*(.1f+.34f*second);
+    hand(&q,0,nr,.92f);
+    break;
+  case TEMPO: /* Hit the high beat with one finger and drop the other arm. */
+    arm(&q,0,nr,1.16f+.12f*pulse,.68f,1.94f,-.24f);
+    arm(&q,1,nr,.25f,.68f-.25f*pulse,1.18f,-.34f);
+    q.r[wrist][0] = -.13f;
+    q.r[wrist][2] = -side*(.36f-.37f*pulse);
+    hand(&q,0,nr,.93f);
+    break;
+  default: /* Mara beckons twice, gathering the fingertips into the palm. */
+    arm(&q,0,nr,.93f,.49f,1.56f+.25f*pulse,-.41f);
+    arm(&q,1,nr,.32f,.47f,1.25f,-.23f);
+    q.r[wrist][0] = -.16f-.39f*pulse;
+    q.r[wrist][1] = -side*1.14f;
+    hand(&q,0,nr,.04f+.53f*pulse);
+    q.claw[!nr] = .63f*pulse;
+    break;
+  }
+  blend(p,p,&q,show);
+  return show;
+}
+
+/* Release the index (and middle finger for Vex) a beat after the hand
+ * starts rising. Keep the remaining digits wrapped around the palm. */
+static void portrait_fingers(t3_object **fing, int hand_index, int count, float amount) {
+  for(int f=0;f<count;f++) {
+    float s=hand_index ? 1 : -1;
+    float r[3] = {count==1 ? 0 : f ? .17f : -.16f,0,s*.045f};
+    t3_quat straight;
+    quat_euler(r,&straight);
+    int joint[]={2*f,2*f+1,10+f};
+    for(int i=0;i<3;i++) {
+      t3_object *part=fing[joint[i]];
+      if (part) part->quaternion=t3_quat_slerp(part->quaternion,straight,amount);
+      straight=(t3_quat){0,0,0,1};
+    }
+  }
+}
+
 void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int result_tick) {
   if (!m) return;
   const ft_fighter *f = &g->f[who];
   pose p;
+  float gesture = 0;
   step_motion(m, g, who);
   if (result_tick >= 0) {
     memset(&p,0,sizeof p);
@@ -2443,6 +2511,7 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
       hand(&p, 1, nr, .28f + .06f * follow);
       break;
     }
+    gesture = portrait_gesture(&p,m->sp->kind,nr,beat);
   }
   /* joints ease toward the target (about 3 ticks), so state changes read as motion, not snaps */
   float k = m->inited ? 1.0f - cw_exp(-dt * 28.0f) : 1.0f;
@@ -2490,6 +2559,10 @@ void model_pose(fighter_model *m, const ft_game *g, int who, float dt, int resul
     }
   }
   for (int h = 0; h < 2; h++) hand_pose(m->fing[h], h, m->fist[h], m->claw[h]);
+  if (gesture > 0 && (m->def==VEX || m->def==TEMPO)) {
+    int rear = f->facing < 0;
+    portrait_fingers(m->fing[rear],rear,m->def==VEX ? 2 : 1,sm(.35f,.94f,gesture));
+  }
   pose_face(m, g, who, dt, result_tick);
   /* hips carry the body's offset and lean (the knockdown pitch) */
   float sc = m->sp->scale;
