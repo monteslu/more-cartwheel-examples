@@ -78,6 +78,8 @@ export function disp(xn, yn, F) {
   d += 0.038 * F.brow * G2(ax - 0.3, yn - by + 0.02, 0.27, 0.06) + 0.022 * F.brow * G2(xn, yn - (F.browY - 0.03), 0.13, 0.07);
   // the eye sockets: a round hollow under the ridge, deepest at the inner corner; bags under them
   d -= F.socket * 0.1 * G2(ax - F.eyeX + 0.05, yn - F.eyeY + 0.01, 0.2, 0.12);
+  // Blend the lower lid into the cheek with a shallow infraorbital rim.
+  if (F.lidTaper) d += .025 * G2(ax - F.eyeX, yn - F.eyeY + .105, .186, .055);
   d += F.bags * 0.03 * G2(ax - F.eyeX, yn - (F.eyeY - 0.15), 0.14, 0.04);
   // cheekbones, the hollow under them
   d += 0.05 * F.cheek * G2(ax - 0.62, yn + 0.14, 0.2, 0.11);
@@ -144,8 +146,12 @@ export function headModel(H, F) {
     // Ease the final rows into the underside of the jaw.
     if (F.chinRound) {
       const under=ss(-.78,-1,yn);
-      Q[1] += HY*F.chinRound*under;
-      Q[0] *= 1+.24*under;
+      // Carry the lower jaw up toward the ears. Keep the chin pad
+      // forward of the throat, tapering it into the sides of the jaw.
+      const jaw=ss(-.55,-.94,yn);
+      Q[1] += HY*(F.chinRound*under + .065*jaw*ss(.12,.65,ax) + .014*under*(1-fm));
+      Q[0] *= 1+.08*under;
+      Q[2] -= HY*(.045*jaw*ss(.1,.58,ax) + .036*under);
     }
     return { P: Q, xn, yn, front: Math.sin(a) };
   };
@@ -290,7 +296,9 @@ export function buildHead(m, M, BI, o = {}) {
           const angle=el-e0*F.lidTaper*(1-ss(0,.9,de))*Math.cos(a)**2;
           const d=mul(e.Xe,Math.cos(a));
           const v=add(mul(e.Fe,Math.cos(angle)),mul(e.Ye,Math.sin(angle)));
-          const size=dir<0 ? 1+.31*(r-1) : r;
+          // Tuck the lower fold under the cheek while leaving
+          // the lash line just outside the globe.
+          const size=dir<0 ? 1+(.31-.20*ss(.12,.68,de))*(r-1) : r;
           const q=add(e.c,mul(add(d,mul(v,Math.sin(a))),size*re));
           for(let k=0;k<3;k++) p[k]=q[k];
         };
@@ -466,7 +474,7 @@ export function paintFace(M, P, N = 512) {
       const ue = fm * G2(ax - F.eyeX, yn - (F.eyeY - 0.12), 0.15, 0.05);
       mix(c, [skin[0] * 0.78, skin[1] * 0.66, skin[2] * 0.72], ue * (0.18 + 0.35 * age));
       if (!F.mono) { const cr = fm * G2(ax - F.eyeX, yn - (F.eyeY + 0.135), 0.15, 0.018) * F.fold; mulc(c, 1 - 0.32 * cr); h -= 0.8 * cr; }
-      { const rim = fm * G2(ax - F.eyeX, yn - F.eyeY, 0.21, 0.1); mix(c, [skin[0] * 0.55, skin[1] * 0.44, skin[2] * 0.42], rim * 0.4); }
+      { const rim = fm * G2(ax - F.eyeX, yn - F.eyeY, 0.21, 0.1); mix(c, [skin[0] * 0.55, skin[1] * 0.44, skin[2] * 0.42], rim * (F.lidTaper ? .24 : .4)); }
       // occlusion: sockets, under the brow, nose sides, the nasolabial line, mouth corners, under the chin, ear folds
       ao -= fm * (0.22 * G2(ax - F.eyeX, yn - (F.eyeY + 0.06), 0.24, 0.1) + 0.18 * G2(ax - 0.13, yn - (yT + 0.02), 0.06, 0.12) + 0.2 * G2(ax - mw, yn - tm, 0.05, 0.04)
         + 0.12 * G2(xn, yn - (yB - 0.03), 0.18, 0.03));
@@ -585,8 +593,8 @@ export function paintFace(M, P, N = 512) {
         mulc(c, 1 + .088*plane - .08*cheek - .23*jaw);
         ao -= .32*jaw;
         if (F.chinRound) {
-          const underside = ss(-.87,-.98,yn);
-          mulc(c,1-.38*underside);
+          const underside = ss(-.836,-.971,yn);
+          mulc(c,1-.42*underside);
           ao -= .29*underside;
         }
         ro -= .11*plane;
