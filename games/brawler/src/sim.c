@@ -284,7 +284,11 @@ static rig *rig_get(int def) {
     cw_anim_set_stored(a, false);
     /* Hold the planted recovery while the guard fades in. Repeating the
      * first dash frames here brings the striking knee back up. */
-    if (!strcmp(r->gltf->animations[i]->name, "dashkick")) cw_anim_set_loop(a,CW_LOOP_NONE);
+    const char *clip = r->gltf->animations[i]->name;
+    bool hero = def == D_ROOK || def == D_MIKA || def == D_JET || def == D_DOLLY;
+    /* Hitstop can outlast the tail of a recoil during the fade to idle. */
+    if (!strcmp(clip,"dashkick") || (hero && !strncmp(clip,"hit",3)))
+      cw_anim_set_loop(a,CW_LOOP_NONE);
     /* the hit windows live in ATK (fixed ticks, so the simulation never waits on the render-side animation clock);
        a clip shorter than its window would swing at the air: say so once per model */
     for (int k = 1; k < A_COUNT && !clip_checked[def]; k++)
@@ -786,12 +790,17 @@ void ent_hurt(ent *v, ent *a, float dmg, int knock, float fx) {
   } else if (!armour || v->st != S_ATK) {
     /* bosses and the mini boss do not flinch out of an attack (nor the heckler out of his haymaker) */
     if (!(armour && v->st == S_ATK)) {
+      /* Give an extended kicking leg time to fold back under the hips.
+         Dolly uses the same attack slot for a planted headbutt. */
+      bool kicking = v->player && v->st == S_ATK && v->atk == A_KICK && v->def != D_DOLLY;
+      bool extended = kicking && v->t >= 15 && v->t <= 22;
       v->st = S_HIT, v->t = 0;
       v->stun = knock >= 1 ? 22 : 15;
       v->x += (float)dir * 0.18f;
       bool body = a && (a->atk == A_KICK || a->atk == A_KNEE || a->atk == A_CHARGE || a->atk == A_SWING);
       int tp = v->player ? FACE_PLAIN : temper_of(v->def);
-      char_restart(v, tp == FACE_FEAR ? "react_fear" : tp == FACE_ANGER ? "react_rage" : tp == FACE_BLISS ? "react_bliss" : knock >= 1 ? "hit_hard" : body ? "hit_gut" : "hit", 0.02f);
+      if (extended) char_restart(v, knock >= 1 ? "hit_hard_kick" : body ? "hit_gut_kick" : "hit_kick", .04f);
+      else char_restart(v, tp == FACE_FEAR ? "react_fear" : tp == FACE_ANGER ? "react_rage" : tp == FACE_BLISS ? "react_bliss" : knock >= 1 ? "hit_hard" : body ? "hit_gut" : "hit", kicking ? .145f : .02f);
     }
   }
   if (v->st == S_FALL && v->hp > 0 && (launch || juggled)) { /* up it goes, close in front, open to more */

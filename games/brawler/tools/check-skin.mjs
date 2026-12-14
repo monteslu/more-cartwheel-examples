@@ -67,7 +67,7 @@ const streetSpeed = {
   thug:2, runner:2.6, thrower:2.3, punk:2.4, knifer:2.3, bruiser:1.9, guard:1.8,
   foreman:1.9, matron:2.5, ringmaster:2.6, colossus:2.2, arthur:2.7, heckler:2,
 };
-const sharedPlants = { grab: 1, knee: 1, throw: 1, idle: 1, idle2: 1, idle3: 1, idle_portrait: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
+const sharedPlants = { hit: 1, hit_gut: 1, hit_hard: 1, grab: 1, knee: 1, throw: 1, idle: 1, idle2: 1, idle3: 1, idle_portrait: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
   const { json, acc } = readGlb(join(DIR, name + '.glb'));

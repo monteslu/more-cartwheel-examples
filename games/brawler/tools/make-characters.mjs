@@ -2311,7 +2311,7 @@ const styles = {
 };
 // The three attacks have different active windows in sim.c. Measure the
 // arcs in ticks to keep a key on each contact even in the short dash.
-function kickPose(sp, p, name, f) {
+function kickPose(sp, p, name, f, recovery = false) {
   const dash = name === 'dashkick', stomp = name === 'stomp';
   const [drop, lead, trail] = styles[sp.name];
   const chamber = dash ? 3 : stomp ? 6 : 9;
@@ -2331,7 +2331,7 @@ function kickPose(sp, p, name, f) {
   const follow = standing ? ss(first-2,last+2,f) : 0;
   const sweep = standing ? (jet ? -.09 : mika ? .10 : .07)*(1-2*follow) : 0;
   const drive = standing
-    ? ss(chamber,first+(jet ? 1 : mika ? 1.5 : 2),f)*ss(retract,last-(mika ? 1.8 : 1),f)
+    ? ss(chamber,first+(jet ? 1 : mika ? 1.5 : 2),f)*ss(retract,recovery ? 18 : last-(mika ? 1.8 : 1),f)
     : ss(chamber,first,f)*ss(retract,last,f);
   const recoil = follow*(up-drive);
   const reach = (jet ? .04 : mika ? .06 : .09)*follow*drive;
@@ -2341,8 +2341,15 @@ function kickPose(sp, p, name, f) {
   const thrust = stomp ? .15 : dash ? .17 : .24;
   const tilt = stomp ? .26 : sp.name === 'jet' ? -.48 : -.35;
   const yaw = .31*pivot + 1.3*reach - .09*recoil + .16*carry;
+  const guard = recovery && p.Hips;
   p.Hips = {p:[.09*up, -drop + .048*up + .14*arc - .086*sink, thrust*pivot + .58*reach - .04*recoil + .076*carry],
     r:[0,yaw,-.048*up]};
+  if (recovery) {
+    // Blend the pelvis before solving the feet. Blending the solved
+    // joints sends the returning toe through the street.
+    for (const key of ['p','r'])
+      p.Hips[key] = p.Hips[key].map((x,i)=>lerp(x,guard[key][i],ss(21,end,f)));
+  }
   // The dash travels 75 mm per tick until tick 17. Push off the street,
   // fold the support leg in flight, then absorb the landing on that leg.
   const support = dash ? lead + (.375*ss(6,18,f) - .075*Math.min(f,5))/sp.scale : lead;
@@ -2354,6 +2361,7 @@ function kickPose(sp, p, name, f) {
   const lift = .49*up + ((stomp ? .18 : dash ? dashHeight : high + sweep) - .49)*drive + .075*recoil;
   const toe = lerp(.32,stomp ? .05 : -1.23,drive)*up - .18*carry;
   legTo(sp,p,'R',-1,z,lift,toe,.061,-.39*(1-up),true);
+  if (recovery) return;
   // Oppose the pelvis with the rib cage. Keep the eyes on the target.
   const lean = .16 - .24*up + tilt*drive + .23*sink + .84*reach + .09*recoil + .118*carry;
   p.Spine = {r:[.64*lean,-.51*yaw,.09*up]};
@@ -2607,12 +2615,51 @@ function dollyPose(sp,p,name,f) {
   p.LowerArmL = {r:[-2+.69*hit,0,0]};
 }
 
+const reactions = new Set(['hit','hit_gut','hit_hard']);
+
+// Start and finish in this fighter's own guard. The skull leads the shoulders
+// on a high hit. A body blow drives the pelvis back before the chest folds.
+function recoilPose(sp,p,name,f) {
+  const hard = name === 'hit_hard', gut = name === 'hit_gut';
+  const [weight,twist,delay] = {
+    rook:[.86,.76,0], mika:[1.04,-.91,0], jet:[.96,1.18,-.45], dolly:[.73,-.64,.65]
+  }[sp.name];
+  const [,lead,trail] = styles[sp.name];
+  const end = hard ? 22 : 15;
+  const beat = (peak,release) => ss(0,peak+delay,f)*ss(end,release+delay,f);
+  const hips = beat(gut ? 3 : hard ? 7 : 5,hard ? 10 : 6);
+  const ribs = beat(gut ? 5 : hard ? 4 : 3,hard ? 6 : 4);
+  const snap = beat(gut ? 6 : 2,gut ? 7 : 3);
+  const arms = beat(hard ? 7 : 5,hard ? 9 : 6);
+  const settle = ss(end*.43,end*.73,f)*ss(end,end*.73,f);
+  const arc = weight*((gut ? .68 : hard ? -.82 : -.43)*ribs + (gut ? -.08 : .19)*settle);
+  const turn = twist*((gut ? .16 : hard ? .74 : .39)*ribs - .1*settle);
+  const offset = (joint,v) => { p[joint].r = add(p[joint].r,v); };
+  p.Hips.p = add(p.Hips.p,[.031*twist*hips,-(gut ? .099 : hard ? .085 : .039)*hips,
+    -(gut ? .107 : hard ? .12 : .06)*weight*hips]);
+  offset('Hips',[0,.14*turn,0]);
+  legTo(sp,p,'L',1,lead,0,0,.061,.09);
+  legTo(sp,p,'R',-1,-trail,0,0,.061,-.39);
+  offset('Spine',[arc*.56,.37*turn,-.19*turn]);
+  offset('Chest',[arc*.44,.49*turn,-.11*turn]);
+  offset('Neck',[(gut ? .06 : -.16)*snap,-.19*turn,.04*turn]);
+  offset('Head',[(gut ? .12 : hard ? -.36 : -.26)*snap-.46*arc,
+    twist*(gut ? .05 : .33)*snap-.6*turn,.14*twist*snap]);
+  for (const [side,s] of [['L',1],['R',-1]]) {
+    const open = (.9+.27*s*twist)*arms*weight;
+    offset('UpperArm'+side,[(gut ? .38 : hard ? .51 : .23)*open,
+      s*(gut ? .21 : -.09)*open,s*(gut ? -.13 : hard ? .6 : .21)*open]);
+    offset('LowerArm'+side,[(gut ? .63 : hard ? 1.18 : .42)*open,0,s*(gut ? .21 : -.09)*open]);
+  }
+}
+
 function fighterPose(sp, clip, t, pose, T) {
-  const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
+  const name = clip.name, reaction = sp.hero && reactions.has(name);
+  const idle = reaction || name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
   const walk = shuffle || name === 'walk', run = name === 'run';
   if (!sp.hero && (!styles[sp.name] || !(idle || walk || run))) return pose;
   const [drop,lead,trail,reach,lean,turn] = styles[sp.name];
-  const u = t/clip.len, w = 2*PI*u;
+  const u = t/clip.len, w = reaction ? 0 : 2*PI*u;
   // On left heel strike the right arm is forward. The hands trail the
   // rib cage slightly while the chest turns against the pelvis.
   const rock = shuffle ? .32*C(w-.17) : walk || run ? C(w-.17) : S(w), spring = S(2*w-.4);
@@ -2696,6 +2743,10 @@ function fighterPose(sp, clip, t, pose, T) {
       const gaze = Math.max(-.32,Math.min(.32,Math.atan2(x,z)));
       p[eye] = {r:[pitch*look,gaze*look,0]};
     }
+  }
+  if (reaction) {
+    recoilPose(sp,p,name,t*60);
+    if (clip.interrupted && t*60 < 11) kickPose(sp,p,'kick',18+15*t*60/11,true);
   }
   if (name === 'headbutt' || name === 'lariat') dollyPose(sp,p,name,t*60);
   if (name === 'backfist') backfistPose(sp,p,t*60);
@@ -2785,7 +2836,9 @@ function emit(sp) {
   glb.nodes[jointNodes[0]].translation = [0, T.Hips[1] * s, 0];
   glb.nodes[jointNodes[0]].scale = [s, s, s];
   glb.sceneNodes.push(...meshNodes, jointNodes[0]);
-  for (const c of CLIPS) {
+  const clips = sp.hero && sp.name !== 'dolly'
+    ? CLIPS.flatMap(c=>reactions.has(c.name) ? [c,{...c,interrupted:true}] : [c]) : CLIPS;
+  for (const c of clips) {
     if (c.only && !c.only.includes(sp.name)) continue;
     if ((c.name === 'sidestep' || c.name === 'shuffle') && !travelSpeed[sp.name]) continue;
     // Half ticks on the pivot keep the toe planted even at fractional
@@ -2793,7 +2846,7 @@ function emit(sp) {
     const pivot = sp.hero && c.name === 'spin' && sp.name !== 'dolly';
     const stepping = sp.hero && ['punch1','punch2','launcher','backfist'].includes(c.name);
     const strike = ['headbutt','lariat','kick','dashkick','stomp','land','jumpkick','finisher','hammer','throw','knee'].includes(c.name);
-    const samples = pivot || stepping ? 120 : sp.hero && strike ? 60 : 30;
+    const samples = pivot || stepping ? 120 : sp.hero && (strike || reactions.has(c.name)) ? 60 : 30;
     // Fifty intervals put exact keys on both heel contacts and both toe-offs.
     const n = travelSpeed[sp.name] && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
     const times = Array.from({ length: n }, (_, i) => (i / (n - 1)) * c.len);
@@ -2863,7 +2916,7 @@ function emit(sp) {
         channel.values = channel.values.slice(0,2*width);
       }
     }
-    glb.anim(c.name, chans);
+    glb.anim(c.interrupted ? c.name+'_kick' : c.name, chans);
   }
   glb.write(join(OUT, sp.name + '.glb'));
   console.log(sp.name, 'tris', g.tris(), 'targets', names.join(','));

@@ -284,12 +284,12 @@ static void cmd_botdmg(int argc, const char **argv, cw_reply *r) {
   if (argc > 1) g_bot_dmg = (float)atof(argv[1]);
   cw_reply_printf(r, "{\"botdmg\":%g}", g_bot_dmg);
 }
-/* hurtat <tick> <enemy> [knock 0-2]: at that fixed tick of the run, enemy slot N takes a blow (10 damage) from the left
+/* hurtat <tick> <enemy|p0> [knock 0-2]: at that fixed tick of the run, enemy slot N or player one takes a blow (10 damage) from the left
    (screenshots of the faces a hit brings out) */
 static struct { int64_t tick; int idx, knock; } hurts[8]; static int nhurts;
 static void cmd_hurtat(int argc, const char **argv, cw_reply *r) {
-  if (argc < 3) { cw_reply_error(r, "usage: hurtat <tick> <enemy> [knock]"); return; }
-  if (nhurts < 8) hurts[nhurts].tick = atoll(argv[1]), hurts[nhurts].idx = atoi(argv[2]) % MAXE, hurts[nhurts].knock = argc > 3 ? atoi(argv[3]) : 1, nhurts++;
+  if (argc < 3) { cw_reply_error(r, "usage: hurtat <tick> <enemy|p0> [knock]"); return; }
+  if (nhurts < 8) hurts[nhurts].tick = atoll(argv[1]), hurts[nhurts].idx = !strcmp(argv[2], "p0") ? -1 : abs(atoi(argv[2]) % MAXE), hurts[nhurts].knock = argc > 3 ? atoi(argv[3]) : 1, nhurts++;
   cw_reply_printf(r, "{\"ok\":1}");
 }
 /* legacyshake <0|1>: the old camera shake back (the camera gate's control only) */
@@ -615,7 +615,7 @@ static void init(void *user) {
   cw_debug_command("legacylane", "legacylane <0|1>: no lane assist (gate control only)", cmd_legacylane);
   cw_debug_command("legacyair", "legacyair <0|1>: the old airborne stagger (gate control only)", cmd_legacyair);
   cw_debug_command("botdmg", "botdmg <k>: the bots' damage factor (3 default, 1 real)", cmd_botdmg);
-  cw_debug_command("hurtat", "hurtat <tick> <enemy> [knock]: a blow on an enemy at that tick", cmd_hurtat);
+  cw_debug_command("hurtat", "hurtat <tick> <enemy|p0> [knock]: a blow on an enemy or player one at that tick", cmd_hurtat);
   cw_debug_command("legacyshake", "legacyshake <0|1>: the old camera shake (gate control only)", cmd_legacyshake);
   cw_debug_command("blood", "blood <dx> <dz> <kind 0-2> [size]: a blood stain near the camera", cmd_blood);
   cw_debug_command("knockdown", "knockdown: knock every fighter and enemy down at once (ragdolls)", cmd_knockdown);
@@ -714,7 +714,12 @@ static void sim_step(void) {
 #ifdef BRAWLER_AUTOPILOT
   if (run_ticks == 600 && !strcmp(inject(), "leak")) W.tokens_out++;
   if (run_ticks == knock_tick) knock_all();
-  for (int h = 0; h < nhurts; h++) if (run_ticks == hurts[h].tick && W.e[hurts[h].idx].used) { ent *v = &W.e[hurts[h].idx]; v->invuln = 0; ent_hurt(v, NULL, 10, hurts[h].knock, 0); }
+  for (int h = 0; h < nhurts; h++) if (run_ticks == hurts[h].tick) {
+    ent *v = hurts[h].idx < 0 ? &W.p[0] : &W.e[hurts[h].idx];
+    if (!v->used) continue;
+    v->invuln = 0;
+    ent_hurt(v, NULL, 10, hurts[h].knock, 0);
+  }
 #endif
   inputs in[MAXP];
   memset(in, 0, sizeof in);
