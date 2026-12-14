@@ -664,6 +664,17 @@ static void field_wear(mesh_build *b, int k) {
   rgb[2] *= shade+.12f*grass*weight;
 }
 
+/* Share the same bands of straw and wet soil between the ground and
+ * its foliage. Runoff collects in hollows below the adjacent slopes. */
+static float field_dry(float x, float z) {
+  float hollow = 0;
+  if (fabsf(x)<=135 && fabsf(z)<=135)
+    hollow = .25f*(bg_height(x-5,z)+bg_height(x+5,z)+bg_height(x,z-5)+bg_height(x,z+5))-bg_height(x,z);
+  return cw_clampf(.48f+.22f*cw_sin(.25f*z+.18f*x+cw_sin(.34f*x))
+                  +.18f*cw_sin(.52f*x-.19f*z)+.12f*cw_sin(.88f*z+.55f*x)
+                  -.23f*cw_clampf(hollow,-.8f,.8f),0,1);
+}
+
 /* A continuous surface for the field. The original three collision
  * meshes stay separate. Share render vertices, texture coordinates and
  * lighting across lanes, matching the diagonal used by bg_height. */
@@ -682,10 +693,9 @@ static void field_ground(void) {
     float turf = field_surface[k]==FIELD_GRASS ? 1 : field_turf[k]/6.f;
     float gravel = field_shingle[k]/6.f;
     float dirt = 1-turf-gravel;
-    /* Broad swathes of straw on high ground, damp moss in the folds. */
-    float dry = .48f+.22f*cw_sin(.25f*z+.18f*x+cw_sin(.34f*x))
-              + .18f*cw_sin(.52f*x-.19f*z)+.12f*cw_sin(.88f*z+.55f*x);
+    float dry = field_dry(x,z);
     float shade = .86f+.17f*cw_sin(.43f*z-.17f*x)+.14f*cw_sin(x+1.74f*z);
+    shade *= 1-.22f*turf*cw_clampf((.53f-dry)*4,0,1);
     mb_color(b,a, shade*(turf*(.14f+.88f*dry)+.48f*dirt+.94f*gravel),
                   shade*(turf*(.53f+.32f*dry)+.26f*dirt+.82f*gravel),
                   shade*(turf*(.155f+.056f*dry)+.14f*dirt+.69f*gravel));
@@ -739,7 +749,7 @@ static void field_stone(float x, float z, float size, uint32_t *seed) {
 /* Share the opaque ivy batch so distant slopes need no alpha sorting. */
 static void field_tuft(float x, float z, float height, uint32_t *seed) {
   mesh_build *b = &MB[K_LEAF];
-  float dry = sk_rnd(seed), yaw = sk_rnd(seed)*6.2831853f;
+  float dry = .78f*field_dry(x,z)+.22f*sk_rnd(seed), yaw = sk_rnd(seed)*6.2831853f;
   float wind = .22f+.23f*cw_sin(.43f*x+.85f*z);
   /* Two narrow fans, roots following the slope. Give adjacent blades
    * different inclinations so they overlap in profile. */
@@ -748,8 +758,12 @@ static void field_tuft(float x, float z, float height, uint32_t *seed) {
     cw_sincos(yaw+1.82f*j,&sn,&cs);
     float u = x+.13f*sn, v = z+.13f*cs;
     int last = -1;
-    for (int i=0; i<4; i++) {
-      float t = (i-1.5f)*.039f;
+    float w = .023f+.066f*height;
+    /* Two splayed blades fill the rear fan. Spend the extra segments
+     * on the tall front blades that stand clear of their neighbours. */
+    int blades = j ? 2 : 3;
+    for (int i=0; i<=blades; i++) {
+      float t = (i-.5f*blades)*w;
       float px = u+t*cs, pz = v+t*sn;
       t3_vec3 root = v3(px,bg_height(px,pz)-.023f,pz);
       t3_vec3 n = v3(.32f*cs,.947f,.32f*sn);
@@ -758,12 +772,25 @@ static void field_tuft(float x, float z, float height, uint32_t *seed) {
       if (i) {
         float h = height*(.62f+sk_rnd(seed)*.82f);
         float bend = sk_rnd(seed)*.52f-.26f;
-        float spread = (i-2)*.37f;
+        float spread = j ? (i-1.5f)*.81f : (i-2)*.37f;
         t3_vec3 tip = v3add(root,v3((wind+cs*spread-sn*bend)*h,h,(sn*spread+cs*bend)*h));
         int d = mb_vert(b,tip,n,.42f,.48f);
         mb_color(b,d,.91f+dry*2.8f,1.97f+dry*.44f,.7f+dry*1.04f);
-        mb_tri(b,last,a,d);
-        mb_tri(b,a,last,d);
+        if (j==0 && i==3 && h>.43f) {
+          /* In tall clumps the wind catches a longer blade above the
+           * neighbours. Keep its lower half upright, then roll the tip. */
+          t3_vec3 mid = v3add(root,v3(.19f*(tip.x-px),.66f*h,.19f*(tip.z-pz)));
+          int l = mb_vert(b,v3add(mid,v3(-.64f*w*cs,0,-.64f*w*sn)),n,.42f,.475f);
+          int r = mb_vert(b,mid,n,.42f,.475f);
+          mb_color(b,l,.51f+dry,1.28f,.43f);
+          mb_color(b,r,.71f+dry,1.51f,.5f);
+          mb_tri(b,last,a,l); mb_tri(b,last,l,a);
+          mb_tri(b,l,a,r); mb_tri(b,l,r,a);
+          mb_tri(b,l,r,d); mb_tri(b,l,d,r);
+        } else {
+          mb_tri(b,last,a,d);
+          mb_tri(b,a,last,d);
+        }
       }
       last = a;
     }
@@ -778,20 +805,67 @@ static void field_tuft(float x, float z, float height, uint32_t *seed) {
     int heart = mb_vert(b,c,up,.42f,.48f);
     mb_color(b,heart,.48f,.13f,.04f);
     float y = bg_height(x,z)-.02f;
-    int left = mb_vert(b,v3(x-.009f,y,z-.006f),up,.42f,.48f);
-    int right = mb_vert(b,v3(x+.009f,y,z+.006f),up,.42f,.48f);
-    mb_tri(b,left,right,heart);
-    mb_tri(b,right,left,heart);
-    int rim = b->nv;
-    for (int j=0; j<6; j++) {
+    /* A narrow three-sided stem keeps its width in profile, including
+     * at the top where a triangle would taper away to nothing. */
+    int stem = b->nv;
+    for (int j=0; j<3; j++) {
       float sn, cs;
-      cw_sincos(1.047198f*j+yaw,&sn,&cs);
-      t3_vec3 p = v3add(c,v3(r*sn,r*(.35f+.48f*cs+.31f*(j%2)),r*cs));
-      int t = mb_vert(b,p,up,.42f,.48f);
-      if (bloom>0) mb_color(b,t,14,.47f,.26f);
-      else mb_color(b,t,14,8,9);
+      cw_sincos(2.094395f*j+yaw,&sn,&cs);
+      t3_vec3 n = v3(.6f*sn,.8f,.6f*cs);
+      int base = mb_vert(b,v3(x+.011f*sn,y,z+.011f*cs),n,.42f,.47f);
+      int top = mb_vert(b,v3add(c,v3(.007f*sn,0,.007f*cs)),n,.42f,.48f);
+      mb_color(b,base,.22f,.47f,.12f);
+      mb_color(b,top,1.09f,1.91f,.58f);
     }
-    for (int j=0; j<6; j++) mb_tri(b,heart,rim+j,rim+(j+1)%6);
+    for (int j=0; j<3; j++) {
+      int a = stem+2*j, d = stem+2*((j+1)%3);
+      mb_quad(b,a,d,d+1,a+1);
+    }
+    int rim = b->nv;
+    for (int j=0; j<10; j++) {
+      float sn, cs;
+      cw_sincos(.6283185f*j+yaw,&sn,&cs);
+      float reach = r*(j%2 ? 1.08f : .63f);
+      t3_vec3 p = v3add(c,v3(reach*sn,reach*(.31f+.43f*cs+.35f*(j%2)),reach*cs));
+      int t = mb_vert(b,p,up,.42f,.48f);
+      float tone = j%2 ? 1 : .61f;
+      if (bloom>0) mb_color(b,t,12*tone,.55f*tone,.23f*tone);
+      else mb_color(b,t,8*tone,5.1f*tone,6.6f*tone);
+    }
+    for (int j=0; j<10; j++) mb_tri(b,heart,rim+j,rim+(j+1)%10);
+  }
+}
+
+/* Low dock leaves spread over damp verges. Each blade has a dark base,
+ * an arched centre vein and a tip that clears the local terrain. */
+static void field_dock(float x, float z, float h, uint32_t *seed) {
+  mesh_build *b = &MB[K_LEAF];
+  float y = bg_height(x,z), yaw = sk_rnd(seed)*6.283185f;
+  for (int j=0; j<5; j++) {
+    float sn, cs;
+    cw_sincos(yaw+2.4f*j,&sn,&cs);
+    float span = h*(1.12f-.12f*j)*(.82f+.38f*sk_rnd(seed));
+    float tip = fmaxf(y+h*(.15f+.145f*j),bg_height(x+sn*span,z+cs*span)+.04f);
+    float arch = h*(.14f+.17f*sk_rnd(seed));
+    float w = h*(.073f+.06f*sk_rnd(seed));
+    float curl = (sk_rnd(seed)-.5f)*h*.35f;
+    float light = .52f+.083f*j;
+    int a = b->nv;
+    for (int i=0; i<6; i++) {
+      float u = i==0 ? 0 : i==5 ? 1 : i<=2 ? .38f : .77f;
+      float side = (i==0 || i==5 ? 0 : i%2 ? -1 : 1);
+      float across = side*w*(u>.6f ? .69f : 1)+curl*u*u;
+      float lift = 4*u*(1-u);
+      t3_vec3 n = v3norm(v3(-sn*(1-u)+cs*side*.24f,.68f+u,-cs*(1-u)-sn*side*.24f));
+      float py = y-.016f+u*(tip-y+.016f)+arch*lift+side*w*(u-.25f);
+      int k = mb_vert(b,v3(x+span*sn*u+cs*across,py,z+span*cs*u-sn*across),n,.42f,.47f+.01f*u);
+      float c = (.21f+u+.22f*lift)*light;
+      mb_color(b,k,c*(.51f+.46f*u),1.69f*c,.65f*c);
+    }
+    for (int i=0; i<4; i++) {
+      mb_tri(b,a+i,a+i+1,a+i+2);
+      mb_tri(b,a+i+1,a+i,a+i+2);
+    }
   }
 }
 
@@ -810,11 +884,23 @@ static void field_grass(void) {
       field_stone(x+1.35f*size,z+size*.7f,size*.47f,&seed);
     }
     if (sk_rnd(&seed) > (verge ? .92f : .36f+.17f*patch)) continue;
+    float dry = field_dry(x,z);
     float h = (verge ? .1f : .17f) + sk_rnd(&seed)*.13f;
+    h *= 1.33f+.19f*patch-.23f*dry;
     int count = verge || patch>1.2f ? 4 : 2;
+    bool dock = dry < .46f && sk_rnd(&blades) < (verge ? .52f : .24f);
+    if (dock) {
+      float px = x+sk_rnd(&blades)*.88f-.44f, pz = z+sk_rnd(&blades)*.88f-.44f;
+      field_dock(px,pz,h*1.14f,&blades);
+    }
     for (int k=0; k<count; k++) {
       float u = x+(sk_rnd(&seed)-.5f)*1.35f, v = z+(sk_rnd(&seed)-.5f)*1.05f;
-      field_tuft(u,v,h*(.75f+sk_rnd(&seed)*.62f),&blades);
+      /* Always consume the original scatter samples. Changes to foliage
+       * must not rearrange the stones or the next patch of grass. */
+      float height = h*(.75f+sk_rnd(&seed)*.62f);
+      if (dock && k<2) continue;
+      if (!verge && k && patch<-.3f) continue;
+      field_tuft(u,v,height,&blades);
     }
   }
 }

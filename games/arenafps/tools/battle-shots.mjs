@@ -32,6 +32,8 @@ const specs = [
   { name: 'farm-to-crossroads', env: { ARENA_VIEW: view(P[0].x + 9, P[0].z - 1, P[2].x, P[2].z) } },
   { name: 'crossroads-ring', env: { ARENA_VIEW: view(P[2].x - 10, P[2].z - 6, P[2].x, P[2].z, 1.6, -0.12) } },
   { name: 'lane-relay-crossroads', env: { ARENA_VIEW: view(...mid(1, 2, 0.35, 2), P[2].x, P[2].z) } },
+  { name: 'relay-verge', env: { ARENA_VIEW: view(...mid(1, 2, .385, -2.4), ...mid(1, 2, .44, -2.4), 1.1, -.29) } },
+  { name: 'relay-verge-reverse', env: { ARENA_VIEW: view(...mid(1, 2, .49, -2.4), ...mid(1, 2, .44, -2.4), 1.1, -.29) } },
   { name: 'lane-farm-relay', env: { ARENA_VIEW: view(...mid(0, 1, 0.45, -1.5), P[1].x, P[1].z) } },
   { name: 'depot-ruin', env: { ARENA_VIEW: view(P[3].x + 6, P[3].z - 4, P[3].x - 14, P[3].z + 18) } },
   { name: 'flank-relay-quarry', env: { ARENA_VIEW: view(...mid(1, 4, 0.5, 3), P[4].x, P[4].z) } },
