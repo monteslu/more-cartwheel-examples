@@ -96,11 +96,11 @@ export function workwear(sp, pants) {
     const high = Math.max(0,creases), low = Math.max(0,-creases);
     const light = .865 + .13*dirt + .16*fade + .085*grain + thread*(rib ? .063 : .032)
       + empty*(wear + high*.088 - low*.135 - .22*seam);
-    // Jet’s gold jersey binding occupies a strip below the plain knit.
-    const trim = !pants && sp.name === 'jet' && v>.94 && v<.975;
+    // The jersey and sleeve binding occupies a strip below the plain knit.
+    const trim = !pants && (sp.name === 'jet' || sp.name === 'rook') && v>.94 && v<.975;
     for(let j=0;j<3;j++) {
       const c = lerp(lerp(tone[j],binding[j],clamp(dye)*empty),piping[j],ink*empty);
-      t.a[j][i] = light*(trim ? piping[j] : c);
+      t.a[j][i] = light*(trim ? (sp.name === 'rook' ? binding : piping)[j] : c);
     }
     t.height[i] = .048*thread + .032*grain + .18*dirt + (.44*creases+.18*seam+.08*ink)*empty;
     t.ao[i] = clamp(.975-empty*(.28*low+.23*seam));

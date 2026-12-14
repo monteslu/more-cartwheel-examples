@@ -95,6 +95,23 @@ for (const name of names.length ? names : ALL) {
   // Find the end of each exported thumb in its local bind space.
   const thumbs = {};
   if (speed[name]) for (const sd of ['L','R']) {
+    // The last joint must bend all four fingertip pads. Check the
+    // exported mesh in units of the middle segment's length.
+    const end = jname.indexOf('Fing'+sd+'3');
+    if (end < 0 || parent.get(joints[end]) !== joints[jname.indexOf('Fing'+sd+'2')])
+      throw new Error(name+' missing fingertip hinge '+sd);
+    const length = -json.nodes[joints[end]].translation[1];
+    // Probe the centres of the pads, away from the adjacent digit.
+    // The little finger ends closer to the hinge than its neighbours.
+    const pads = [[1.40,.86],[.49,.98],[-.42,.92],[-1.25,.57]];
+    const digits = new Set();
+    for (const p of prims) for (let i=0; i<p.P.length/3; i++) {
+      if (p.J[4*i] !== end || p.W[4*i] !== 1) continue;
+      const y = p.P[i*3+1]+ibm[end*16+13], z = p.P[i*3+2]+ibm[end*16+14];
+      for (const [centre,reach] of pads)
+        if (y < -reach*length && Math.abs(z/length-centre) < .12) digits.add(centre);
+    }
+    if (digits.size !== pads.length) throw new Error(name+' unweighted fingertips '+sd);
     const id = jname.indexOf('Thumb'+sd), a = ibm.subarray(id*16,id*16+16);
     let far = 0;
     for (const p of prims) for (let i=0; i<p.P.length/3; i++) {
@@ -235,6 +252,10 @@ for (const name of names.length ? names : ALL) {
             (Math.hypot(x,y,z)*Math.hypot(...wrist.slice(k,k+3))));
           const outside = sd==='L' ? -across : across;
           const open = an.name.startsWith('idle') && (name==='dolly' || (name==='jet' && sd==='L'));
+          const end = loc[joints[jname.indexOf('Fing'+sd+'3')]].r;
+          const curl = (sd==='L' ? -1 : 1)*2*Math.atan2(end[2],end[3]);
+          if (!(open ? curl >= 0 && curl < .53 : curl > .65 && curl < 1.15))
+            throw new Error(name+' fingertip curl '+sd+' in '+an.name+' at '+t+'s: '+curl);
           if (open) {
             if (!(forward >= .45)) throw new Error(name+' lost the open hand in '+an.name+' at '+t+'s');
             continue;

@@ -99,6 +99,11 @@ node tests/brawler-heads.mjs
 node tests/fighter-sockets.mjs games/brawler/assets/models/{rook,mika,jet,dolly}.glb
 ```
 
+Each playable hand has a third hinge shared by the four fingertips. The skin check probes
+all four pads and checks the bend in the exported guards and punches, including Jet's
+open lead and Dolly's clinch. In the generator, trim constant tracks only after retiming
+the stride. Keep both endpoints so switching clips resets the previous pose.
+
 The generator bakes the panels, seams and folds from `tools/workwear.mjs` into the four models. The skin check
 reads the exported clips back and measures how far each planted foot moves after accounting for travel. During
 a sidestep, shuffle, walk or run it tracks the heel and toe as the shoe rolls. On standing guards, punches, kicks and
