@@ -328,8 +328,10 @@ static rig *rig_get(int def) {
 }
 
 /* idle variety: a neck roll now and then, light fighters bounce on their toes (clip names only, not simulation) */
+static const char reset_guard[] = "idle2";
 static const char *idle_clip(const ent *e) {
-  if ((W.tick + e->idx * 97 + e->def * 31) % 720 < 120) return "idle2";
+  if ((W.tick + e->idx * 97 + e->def * 31) % 720 < 120 ||
+      (e->player && e->clipname == reset_guard && W.tick - e->guard_start < 2 * TPS)) return reset_guard;
   if (e->def == D_ARTHUR) return "idle_boxer"; /* fists up, a bounce on his toes */
   return (e->def == D_JET || e->def == D_MIKA || e->def == D_PUNK || e->def == D_RUNNER) ? "idle3" : "idle";
 }
@@ -503,7 +505,7 @@ void chars_secondary(void) {
         u = L > 0 ? (float)(cw_anim_player_position(e->anim) / L) : 0;
         if (u > 1) u = 1;
       }
-      face_express(sr, e->clipname, u, g_pick.on && i < W.players ? g_heroes[i] : -1);
+      face_express(sr, e->clipname, u, i < W.players ? e->def : -1);
     }
     for (int k = 0; k < SB_MAX; k++) if (sr->b[k].bone) g_spring_motion += fabsf(sr->b[k].V.x) + fabsf(sr->b[k].V.y) + fabsf(sr->b[k].V.z);
     if (e->player && e->st == S_JUMP && e->atk == A_JKICK) air_sync(e);
@@ -555,6 +557,7 @@ void char_play(ent *e, const char *clip, float blend) {
   }
   cw_node_set(e->anim, "speed_scale", cw_val_float(1));
   e->clipname = clip;
+  if (clip == reset_guard) e->guard_start = W.tick;
   cw_anim_player_play(e->anim, clip, blend);
   cw_anim_player_seek(e->anim, 0, false);
 }

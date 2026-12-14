@@ -88,7 +88,8 @@ for (const name of names.length ? names : ALL) {
     for (const clip of json.animations) {
       if (clip.name === 'idle_portrait') continue;
       const c = clip.channels.find(c => c.target.node === joints[id] && c.target.path === 'rotation');
-      if (!c || acc(clip.samplers[c.sampler].output).some((v,i) => v !== (i%4 === 3 ? 1 : 0)))
+      const q = c && acc(clip.samplers[c.sampler].output);
+      if (!q || q.some((v,i) => (clip.name !== 'idle2' || i<4 || i>=q.length-4) && v !== (i%4 === 3 ? 1 : 0)))
         throw new Error(name+' keeps portrait gaze in '+clip.name);
     }
   }
@@ -288,18 +289,19 @@ for (const name of names.length ? names : ALL) {
             badStrides.add(an.name + '/' + plantSide);
           }
         }
-        if (an.name === 'idle_portrait' && t >= .64 && t <= 3.17) {
+        const guarded = speed[name] && an.name === 'idle2' && t >= .2 && t <= 1.53;
+        if (guarded || (an.name === 'idle_portrait' && t >= .64 && t <= 3.17)) {
           // Aim along the exported eyeball's local +Z. Convert the camera
           // from pick_update into the unrotated rig's coordinate system.
           const scale = {rook:1.08, mika:.98, jet:1, dolly:1.15}[name];
           const s = Math.sin(.78), c = Math.cos(.78);
-          const lens = [.57*c-2.12*s, 1.45, .57*s+2.12*c];
+          const lens = guarded ? [0,1.54,1.85] : [.57*c-2.12*s, 1.45, .57*s+2.12*c];
           for (const side of ['EyeL','EyeR']) {
             const eye = joint(side);
             const to = lens.map((x,i) => scale*x-eye[12+i]);
             const forward = eye.slice(8,11);
             const cos = forward.reduce((p,x,i) => p+x*to[i],0)/(Math.hypot(...to)*Math.hypot(...forward));
-            if (!(cos > Math.cos(.01))) throw new Error(name+' '+side+' missed the lens at '+t+'s by '+Math.acos(cos));
+            if (!(cos > Math.cos(.01))) throw new Error(name+' '+side+' missed the '+an.name+' gaze target at '+t+'s by '+Math.acos(cos));
           }
         }
         // Opposite trajectories through the same 20–28 tick contact window.

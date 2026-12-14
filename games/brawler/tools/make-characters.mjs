@@ -2793,6 +2793,17 @@ function resetGuard(name,p,t) {
   }
 }
 
+function aimEyes(p,T,point,look) {
+  const head = fkOf(T,p,'Head');
+  const target = qrot3(qconj(head.q),sub(point,head.p));
+  for (const eye of EYES) {
+    const [x,y,z] = sub(target,T[eye]);
+    const pitch = Math.atan2(-y,Math.hypot(x,z));
+    const gaze = Math.max(-.32,Math.min(.32,Math.atan2(x,z)));
+    p[eye] = {r:[pitch*look,gaze*look,0]};
+  }
+}
+
 function fighterPose(sp, clip, t, pose, T) {
   const name = clip.name, reaction = sp.hero && reactions.has(name);
   const idle = reaction || name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
@@ -2859,7 +2870,13 @@ function fighterPose(sp, clip, t, pose, T) {
       }
     }
   }
-  if (sp.hero && name === 'idle2') resetGuard(sp.name,p,t);
+  if (sp.hero && name === 'idle2') {
+    resetGuard(sp.name,p,t);
+    // Track a standing opponent as the shoulders roll and the head slips.
+    // Ease out to neutral before this two-second loop returns to guard.
+    const scale = {rook:1.08, mika:.98, jet:1, dolly:1.15}[sp.name] / sp.scale;
+    aimEyes(p,T,mul([0,1.54,1.85],scale),ss(0,.17,t)*ss(1.94,1.55,t));
+  }
   if (name === 'idle_portrait') {
     // The camera is offset to the right of a three-quarter guard.
     // Split the turn over the neck and skull. Keep the eyes on the lens
@@ -2876,14 +2893,7 @@ function fighterPose(sp, clip, t, pose, T) {
     // the guard's weight shift. Both eyes converge on the same point.
     const scale = {rook:1.08, mika:.98, jet:1, dolly:1.15}[sp.name] / sp.scale;
     const lens = qrot3(quat([0,-.78,0]), mul([.57,1.45,2.12],scale));
-    const head = fkOf(T,p,'Head');
-    const target = qrot3(qconj(head.q),sub(lens,head.p));
-    for (const eye of EYES) {
-      const [x,y,z] = sub(target,T[eye]);
-      const pitch = Math.atan2(-y,Math.hypot(x,z));
-      const gaze = Math.max(-.32,Math.min(.32,Math.atan2(x,z)));
-      p[eye] = {r:[pitch*look,gaze*look,0]};
-    }
+    aimEyes(p,T,lens,look);
   }
   if (reaction) {
     recoilPose(sp,p,name,t*60);
@@ -3052,7 +3062,7 @@ function emit(sp) {
     }
     // Pooled rigs can leave select at any point. Restore neutral eyes
     // on every other clip, using the final duration after stride retiming.
-    if (sp.hero && c.name !== 'idle_portrait') for (const eye of EYES) {
+    if (sp.hero && c.name !== 'idle_portrait' && c.name !== 'idle2') for (const eye of EYES) {
       chans.push({node:jointNodes[JI[eye]], path:'rotation', times:[0,times[n-1]],
         values:[0,0,0,1,0,0,0,1]});
     }

@@ -86,6 +86,7 @@ typedef struct ent {
   int buff; /* Arthur: ticks left on his theme (quicker to attack) */
   cw_node root, model, anim, wnode;
   const char *clipname;
+  int guard_start;
   t3_vec3 push_pos[2]; /* world-space ankle transforms on a change of gait */
   t3_quat push_rot[2];
   int transfer, support;
@@ -272,7 +273,7 @@ bool rig_sole(const spring_rig *s, const char *bone, t3_vec3 *pos, t3_quat *rot,
 t3_vec3 rig_bone_point(const spring_rig *s, const char *bone, t3_vec3 local);
 void sb_jolt(spring_rig *s, float x, float y, float z);
 void sb_step(spring_rig *s, t3_vec3 pos, float yaw, float dt);
-void face_express(spring_rig *s, const char *clip, float u, int portrait);
+void face_express(spring_rig *s, const char *clip, float u, int hero);
 enum { FACE_PLAIN, FACE_FEAR, FACE_ANGER, FACE_BLISS };
 void face_temper(spring_rig *s, int temper);
 int temper_of(int def); /* sim.c: FACE_FEAR, FACE_ANGER, FACE_BLISS or FACE_PLAIN by character */ /* how a face takes a hit (secondary.c clip_face) */

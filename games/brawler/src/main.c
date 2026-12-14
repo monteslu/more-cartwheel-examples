@@ -21,6 +21,7 @@
 #include "cartwheel/prompt.h"
 #include "cartwheel/core.h"
 #include "cartwheel/debug.h"
+#include "cartwheel/morph.h"
 #include "cartwheel/input.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/project.h"
@@ -353,6 +354,17 @@ static void cmd_spring(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, "{\"off\":[%.4f,%.4f,%.4f],\"swing\":%.3f,\"def\":%d,\"clip\":\"%s\"}", v[0], v[1], v[2], v[3], d, c);
 }
 static void cmd_legacygrab(int argc, const char **argv, cw_reply *r) { extern bool g_legacy_grab; g_legacy_grab = argc > 1 && atoi(argv[1]); cw_reply_printf(r, "{\"legacygrab\":%d}", g_legacy_grab); }
+/* Read back the weights on the displayed model after the blink mixer. */
+static void cmd_expression(int argc, const char **argv, cw_reply *r) {
+  int i = argc > 1 ? atoi(argv[1]) : 0;
+  if (i < 0 || i >= W.players || !W.p[i].model.id) { cw_reply_error(r, "no such player"); return; }
+  const ent *e = &W.p[i];
+  t3_object *model = cw_node3d_object(e->model);
+  if (!model) { cw_reply_error(r, "missing model"); return; }
+  cw_reply_printf(r, "{\"def\":%d,\"tick\":%d,\"clip\":\"%s\",\"effort\":%.4f,\"grin\":%.4f,\"snarl\":%.4f,\"anger\":%.4f}",
+    e->def,W.tick,e->clipname ? e->clipname : "",cw_morph_get(model,"effort"),cw_morph_get(model,"grin"),
+    cw_morph_get(model,"snarl"),cw_morph_get(model,"anger"));
+}
 static void cmd_pose(int argc, const char **argv, cw_reply *r) { /* pose <ent 0-3 fighters, 4+ enemies> <clip> [seconds into it]: holds a clip for close-ups */
   extern ent *g_pose_e; extern const char *g_pose_clip; static char clipn[32];
   if (argc < 3) { g_pose_e = NULL; g_pose_clip = NULL; cw_reply_printf(r, "{\"pose\":0}"); return; }
@@ -599,6 +611,7 @@ static void init(void *user) {
   cw_debug_command("legacygrab", "legacygrab <0|1>: the grab as it was (gate control only)", cmd_legacygrab);
   cw_debug_command("flash", "flash <ent>|all: a creep starts his flash now", cmd_flash);
   cw_debug_command("spring", "spring <ent> Belly: the belly spring's own offset, none of the clip in it (hair and coats: ik <model path>)", cmd_spring);
+  cw_debug_command("expression", "expression [seat]: current clip and guard expression weights", cmd_expression);
   cw_debug_command("pose", "pose <ent> <clip> [t]: hold a clip (no args: release)", cmd_pose);
   cw_debug_command("legacyhold", "legacyhold <0|1>: props upright by the hand as they were (gate control only)", cmd_legacyhold);
   cw_debug_command("legacyfill", "legacyfill <0|1>: the front fill light low in front of the near lane (gate control only)", cmd_legacyfill);

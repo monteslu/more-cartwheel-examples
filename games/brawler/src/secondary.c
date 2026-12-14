@@ -168,7 +168,7 @@ static void clip_face(const char *c, float u, float *o, int temper) {
 #undef IS
 }
 void face_temper(spring_rig *s, int temper) { face_rig *f = face_of(s); if (f) f->temper = temper; }
-void face_express(spring_rig *s, const char *clip, float u, int portrait) {
+void face_express(spring_rig *s, const char *clip, float u, int hero) {
   face_rig *f = face_of(s);
   if (!f || !f->root) return;
   if (--f->next <= 0) { f->t = 0; f->next = 120 + (int)(fr_rand(f) % 210); }
@@ -176,13 +176,36 @@ void face_express(spring_rig *s, const char *clip, float u, int portrait) {
   clip_face(clip, u, want, f->temper);
   /* Let the guard settle into a different expression for each portrait.
    * The normal lid mixer below still has the full blink available. */
-  if (portrait >= 0) {
+  if (g_pick.on && hero >= 0) {
     float beat = sinf(g_pick.t * .042f);
-    switch (portrait) {
+    switch (hero) {
       case D_ROOK: want[T_EFFORT] = .29f + .075f*beat; break;
       case D_DOLLY: want[T_EFFORT] = .21f; want[T_GRIN] = .12f + .06f*beat; break;
       case D_JET: want[T_GRIN] = .26f + .11f*beat; break;
       case D_MIKA: want[T_EFFORT] = .13f; want[T_GRIN] = .11f + .07f*beat; break;
+    }
+  } else if (hero >= 0 && clip && !strcmp(clip, "idle2")) {
+    /* Follow the two-second resetGuard keys in make-characters.mjs.
+     * Use clip time so interrupting a weave also releases its expression. */
+    float t = 2*u;
+    switch (hero) {
+      case D_ROOK:
+        want[T_EFFORT] = .59f*sst(.05f,.43f,t)*sst(1.23f,.66f,t);
+        want[T_SNARL] = .24f*sst(.35f,.76f,t)*sst(1.42f,.76f,t);
+        break;
+      case D_MIKA:
+        want[T_EFFORT] = .64f*sst(.03f,.39f,t)*sst(1.45f,.86f,t);
+        want[T_ANGER] = .29f*sst(.28f,.66f,t)*sst(1.12f,.66f,t);
+        want[T_GRIN] = .32f*sst(.94f,1.32f,t)*sst(1.88f,1.41f,t);
+        break;
+      case D_JET:
+        want[T_GRIN] = .45f*sst(.09f,.46f,t)*sst(.82f,.46f,t)
+                      +.72f*sst(.78f,1.05f,t)*sst(1.79f,1.22f,t);
+        break;
+      case D_DOLLY:
+        want[T_SNARL] = .45f*sst(.07f,.48f,t)*sst(1.04f,.58f,t);
+        want[T_EFFORT] = .58f*sst(.4f,.94f,t)*sst(1.71f,1.08f,t);
+        break;
     }
   }
   if (f->temper != FACE_PLAIN && f->react > 0) { /* the temper's face on every blow: in at once, held half a second, eased back */
