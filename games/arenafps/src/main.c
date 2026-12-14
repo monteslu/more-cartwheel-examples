@@ -2384,6 +2384,8 @@ static void build_world(int arena_id) {
 static void build_world_end(int arena_id) {
   CW_PROFILE_SCOPE("world.end");
   arena_mood(arena_id, G.env, G.sun, G.sky, G.fog, G.post);
+  /* Farmlands includes a 386 m outer ridge seen from the opposite corner. */
+  for (int h=0;h<MAXH;h++) cw_node_set(G.cam[h], "far", cw_val_float(arena_id==ARENA_BATTLE ? 570 : 220));
   fx_init(G.world);
   for (int i = 0; i < MAXP; i++) {
     proj *p = &G.pr[i];

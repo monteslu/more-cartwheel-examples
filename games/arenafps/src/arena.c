@@ -2350,6 +2350,7 @@ static void ab_mesh(int k) {
     field_sails(m);
   if (k == K_GIRDER && A.id == 2) terrace_rotors(m);
   ab_sectors(b, m);
+  if (k==K_LEAF && id==ARENA_BATTLE && bg_have && tune("skyline",1)>.5f) field_upland(m);
   t3_release(m);
 }
 
@@ -2399,16 +2400,19 @@ static void ab_extras(void) {
   /* clouds: a sky plane high over the arena, added over the procedural sky and faded out well before the far plane */
   if (tune("clouds", 1) > 0.01f) {
     static const float CL[ARENAS][5] = { /* coverage, tint r g b (linear), height */
-      { 0.49f, 1.9f, 1.7f, 1.45f, 54 }, { 0.51f, 1.63f, 1.67f, 1.75f, 54 }, { 0.55f, 1.5f, 0.7f, 0.55f, 60 }, { 0.56f, 1.68f, 1.77f, 1.92f, 42 }, { .47f, 1.91f, 1.68f, 1.55f, 48 } };
+      { 0.49f, 1.9f, 1.7f, 1.45f, 54 }, { 0.51f, 1.63f, 1.67f, 1.75f, 54 }, { 0.55f, 1.5f, 0.7f, 0.55f, 60 }, { 0.57f, 1.57f, 1.68f, 1.81f, 42 }, { .47f, 1.91f, 1.68f, 1.55f, 48 } };
     const float *cl = CL[id];
     mesh_build g = { 0 };
     const int cells = 24;
-    const float R = 230;
+    /* The Farmlands overview and ridgelines rise through the old
+     * cloud sheet. Scale its footprint, UVs and fade with altitude. */
+    float scale = id == ARENA_BATTLE ? 2.45f : 1;
+    const float R = id == ARENA_BATTLE ? 432 : 230;
     for (int j = 0; j <= cells; j++)
       for (int i = 0; i <= cells; i++) {
         float x = -R + 2 * R * (float)i / cells, z = -R + 2 * R * (float)j / cells, r = sqrtf(x * x + z * z);
-        int vi = mb_vert(&g, v3(x, cl[4], z), v3(0, -1, 0), x / 140.0f, z / 140.0f);
-        float f = 1 - fminf(1, fmaxf(0, (r - 80) / 110));
+        int vi = mb_vert(&g, v3(x, cl[4]*scale, z), v3(0, -1, 0), x / (140*scale), z / (140*scale));
+        float f = 1 - cw_clampf((r/scale - 80) / (id==ARENA_BATTLE ? 79 : 110),0,1);
         f *= f;
         mb_color(&g, vi, f, f, f);
       }
@@ -2676,7 +2680,7 @@ static const mood MOODS[ARENAS] = {
   /* TERRACES: dusk, a low red sun, violet haze, the lamps coming on over wet slate */
   { 17.5f, 10, 250, 3.6f, 1.0f, 1.2f, 1.1f, 0.34f, 0.0055f, 0.1f, 0.6f, { 0.2f, 0.16f, 0.24f, 1 }, 0.04f, 0.29f, 1.6f, 1, "luts/terraces.cube", 0.15f, 1 },
   /* FARMLANDS: late morning over open country, a light haze that pales the far hills */
-  { 8.4f, 18, 60, 4.3f, 1.12f, 0.7f, 1.0f, 0.32f, 0.0031f, 0.05f, 0.4f, { 0.55f, 0.6f, 0.66f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
+  { 8.4f, 18, 60, 4.3f, 1.12f, 0.7f, 1.0f, 0.32f, 0.00285f, 0.023f, 0.4f, { 0.43f, 0.55f, 0.69f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
   { 16.4f, 18, 24, 4.3f, 1.12f, .7f, 1, .34f, .004f, .05f, .4f, { .55f, .6f, .66f, 1 }, -.15f, .25f, 1.8f, 0, "luts/courtyard.cube", .3f, 0 },
 };
 

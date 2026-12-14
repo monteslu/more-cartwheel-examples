@@ -166,3 +166,117 @@ static void field_orchard(wall_frame f, int id) {
     field_crown(x+1.08f,y+h*.38f,z-.61f,h*.36f,h*.48f,false,tint,&seed);
   }
 }
+
+static float grove_cover(float angle) {
+  return cw_clampf(.5f+.58f*cw_sin(11*angle)+.35f*cw_sin(28*angle+.4f),0,1);
+}
+
+/* Continue the perimeter of the 1.25 m grid into a folded upland.
+ * The first ring reuses every boundary sample. Further out the square
+ * eases into a circle, with a lower wooded ridge in front of the rock.
+ * This is scenery only, outside the playable field and crowd bands. */
+static void field_upland(t3_material *material) {
+  enum { SIDE=(BG_N-1)/2, N=4*SIDE, ROWS=14 };
+  mesh_build b={0};
+  t3_vec3 (*grid)[ROWS]=malloc(N*sizeof *grid);
+  if (!grid) return;
+  uint32_t seed=93261;
+  for (int i=0;i<N;i++) {
+    float along=BG_ORG+(i%SIDE)*2*BG_SP;
+    int side=i/SIDE;
+    float x=side==0 ? along : side==1 ? -BG_ORG : side==2 ? -along : BG_ORG;
+    float z=side==0 ? BG_ORG : side==1 ? along : side==2 ? -BG_ORG : -along;
+    float edge=sqrtf(x*x+z*z), a=cw_atan2(x,z);
+    float start=bg_height(x,z), crag=sk_rnd(&seed)-.5f;
+    for (int j=0;j<ROWS;j++) {
+      float t=(float)j/(ROWS-1), d=t*(.52f+.48f*t);
+      float r=edge+(386-edge)*d;
+      float u=a+.116f*t+.023f*cw_sin(9*a+4*t);
+      float wave=.5f+.27f*cw_sin(5*u+.3f)+.16f*cw_sin(11*u-1.3f)+.07f*cw_sin(23*u);
+      float shoulder=.5f+.29f*cw_sin(6*a-.4f)+.21f*cw_sin(13*a+1);
+      float foothill=cw_clampf(1-4*fabsf(t-.37f-.06f*cw_sin(7*a)),0,1);
+      float rise=cw_clampf((t-.51f)*2.25f,0,1);
+      float fold=5*fabsf(cw_sin(28*u))+2*fabsf(cw_sin(67*u+.7f))+1.4f*fabsf(cw_sin(113*u));
+      float h=start+(12-start)*cw_clampf(3*t,0,1);
+      h+=foothill*(13+32*shoulder+1.8f*crag);
+      h+=rise*(25+68*wave+fold+2*crag);
+      grid[i][j]=j ? v3(x*r/edge,h,z*r/edge) : v3(x,start,z);
+    }
+  }
+  for (int i=0;i<N;i++) for (int j=0;j<ROWS;j++) {
+    t3_vec3 p=grid[i][j];
+    t3_vec3 across=v3sub(grid[(i+1)%N][j],grid[(i+N-1)%N][j]);
+    t3_vec3 slope=v3sub(grid[i][CW_MIN(j+1,ROWS-1)],grid[i][CW_MAX(j-1,0)]);
+    t3_vec3 n=v3norm(v3cross(across,slope));
+    int v=mb_vert(&b,p,n,(p.x+.4f*p.y)/16,(p.z+.3f*p.y)/16);
+    float distance=cw_clampf((j-6)*.17f,0,1);
+    float rock=cw_clampf((p.y-58)*.033f+.7f*(1-n.y),0,1)*distance;
+    float tint=.65f+.24f*sk_rnd(&seed)+.12f*cw_sin(p.x*.118f+p.z*.027f);
+    if (j>=2 && j<=6) tint*=1-.61f*grove_cover(6.2831853f*i/N);
+    mb_color(&b,v,tint*(.27f-.12f*distance+.18f*rock),tint*(.41f-.18f*distance+.12f*rock),
+             tint*(.39f+.38f*distance+.12f*rock));
+  }
+  for (int i=0;i<N;i++) {
+    int a=i*ROWS, c=((i+1)%N)*ROWS;
+    /* Split only the inner edge back to 1.25 m. The other rows need
+     * half as many samples and meet the corners on the same indices. */
+    t3_vec3 q=v3scale(v3add(grid[i][0],grid[(i+1)%N][0]),.5f);
+    q.y=bg_height(q.x,q.z);
+    int v=mb_vert(&b,q,v3(0,1,0),q.x/16,q.z/16);
+    mb_color(&b,v,.24f,.35f,.32f);
+    mb_tri(&b,a,v,a+1);
+    mb_tri(&b,v,c+1,a+1);
+    mb_tri(&b,v,c,c+1);
+    for (int j=1;j<ROWS-1;j++) mb_quad(&b,a+j,c+j,c+j+1,a+j+1);
+
+    /* Stagger stands down the near slope. Each fir is a broken
+     * silhouette facing inwards, rooted along an edge of the mesh. */
+    float grove=grove_cover(6.2831853f*i/N);
+    if (grove<.48f) continue;
+    for (int j=3;j<=6;j++) {
+      if (sk_rnd(&seed)>(j==3 ? .28f : .69f)) continue;
+      for (int tree=0;tree<2;tree++) {
+        float offset=sk_rnd(&seed);
+        t3_vec3 start=grid[i][j], end=tree ? grid[i][j-1] : grid[(i+1)%N][j];
+        t3_vec3 root=v3add(start,v3scale(v3sub(end,start),offset));
+        float h=2.3f+3.9f*sk_rnd(&seed)+1.27f*grove;
+        float w=h*(.20f+.16f*sk_rnd(&seed));
+        t3_vec3 n=v3norm(v3(-root.x,0,-root.z)), right=v3(n.z,0,-n.x);
+        float value=.65f+.52f*sk_rnd(&seed);
+        int last[2]={0};
+        /* Join alternating boughs and notches as one strip. Bend
+         * the normals towards the sides so the sun picks out a rim. */
+        for (int k=0;k<10;k++) {
+          float t=k/9.f;
+          int row[2];
+          for (int side=0;side<2;side++) {
+            float sign=side ? 1 : -1;
+            float r=w*(1-t*.97f)*(k%2 ? .69f : 1.08f)*(.63f+.68f*sk_rnd(&seed));
+            float y=h*(t*1.17f-.17f+(sk_rnd(&seed)-.5f)*.104f);
+            t3_vec3 p=v3add(root,v3scale(right,r*sign));
+            p.y+=y;
+            t3_vec3 normal=v3add(n,v3scale(right,sign*1.25f));
+            normal.y=.35f+.73f*t;
+            int idx=mb_vert(&b,p,v3norm(normal),side,t);
+            float f=value*(.32f+.66f*t+.16f*sk_rnd(&seed));
+            mb_color(&b,idx,.29f*f,.51f*f,.42f*f);
+            row[side]=idx;
+          }
+          if (k) mb_quad(&b,last[0],last[1],row[1],row[0]);
+          last[0]=row[0];
+          last[1]=row[1];
+        }
+      }
+    }
+  }
+  free(grid);
+  t3_geometry *g=mb_finish(&b);
+  t3_mesh *mesh=t3_mesh_new(g,material);
+  mesh->base.cast_shadow=false;
+  mesh->base.receive_shadow=true;
+  cw_node node=cw_node_new("MeshInstance3D","Upland");
+  cw_node_add_child(A.root,node);
+  cw_mesh3d_set_procedural(node,mesh);
+  t3_release(g);
+  arena_release_mesh(mesh);
+}

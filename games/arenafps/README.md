@@ -123,10 +123,12 @@ node deps/cartwheel-engine/tools/with-gpu-suite.mjs cabins node tests/arenafps-c
 The Farmlands windmill shares the timber material with the farm buildings.
 Its four sails turn as one mesh every ten seconds. Check a complete turn and
 a map reload on GL and WebGPU, then review the ridge from ground level.
+From the overview, check that the opposite hillside fills the gap between
+the two tree lines and the clouds clear the hilltops.
 
 ```sh
 node deps/cartwheel-engine/tools/with-gpu-suite.mjs mill node tests/arenafps-mill.mjs
-node deps/cartwheel-engine/tools/with-gpu-suite.mjs ridge node games/arenafps/tools/battle-shots.mjs gl --only quarry-mill,relay-barn,depot-shed,orchard
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs ridge node games/arenafps/tools/battle-shots.mjs gl --only quarry-mill,relay-barn,depot-shed,orchard,crossroads-ridge,overview
 ```
 
 For the CSG arenas, tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
@@ -202,8 +204,9 @@ is built for Farmlands.
   pavement with shuttered houses, flowering window boxes and cypresses on the hills beyond the rooftops.
   Courtyard and Skyvault trace sunlight across their distant ridges once when the map loads.
   The Terraces have glazed galleries and amber markers around the island. Farmlands scatters grass directly
-  on its field triangles and places windbreaks beyond the field wall. This scenery shares the level's material
-  batches and leaves the movement surfaces and navigation mesh intact.
+  on its field triangles and places windbreaks beyond the field wall. A separate mesh extends all 896 boundary
+  samples to a wooded ridge and distant hills. It reuses the grass material and leaves collision and navigation
+  unchanged. Farmlands sets the camera far plane to 570 m. Loading any other map restores 220 m.
 - The four weapons are first person models with gloved hands that sway, bob, kick and drop in when drawn; arena props
   (crates, barrels, barriers, columns, planters, pipes, vents, floodlights) are merged into the level meshes per material.
   They and the soldiers' kit are modelled by the Blender scripts in `tools/blender/` (`soldier.py`, `weapons.py`,
