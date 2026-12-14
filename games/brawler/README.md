@@ -44,15 +44,72 @@ gait changes, the new clip starts at the same point in the step cycle. A light b
 shuffle without turning the fighter around. Crossing the street uses a guarded sidestep. At the curb,
 only the part of a step that fits inside the street drives the animation. Attack timing stays the same.
 
+Thirteen enemy types choose between a shuffle, walk, run and sidestep using the distance
+the crowd actually moved them each tick. Slowing down near another body shortens the step.
+A retreat runs the cycle backwards. Small corrections at rest leave the character in guard.
+The Creep retains his dragging gait. Reactions and special moves keep their own timing.
+
 Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs lanes node tests/brawler-lanes.mjs` from
 the repository root after building the cart. The replay checks all four heroes on GL and WebGPU.
-It measures heel and toe travel during steady strides and checks that both soles settle at the curb.
+It measures heel and toe travel during starts, steady strides, lane changes and stops, and checks
+that the shoes stay above the pavement. A change of gait takes the ankle transforms from the last
+displayed pose. The support leg catches the weight for three ticks while the other leg swings.
+Both return to the incoming stride within ten ticks. Reversing direction uses the turning step.
 The 5 mm per tick limit excludes changes of direction while clips blend.
 
 The generator solves the knees and ankles against the ground as the pelvis turns. The shoe rolls onto the
 heel and off the toe, with the ankle moving around each contact point. The shoulder
 pivot advances ahead of a punch, while the trailing heel lifts and the toes stay on the street. Two small contact
 shadows follow each player’s soles.
+
+Tap Attack in mid-stride with either foot forward, then repeat while reversing.
+The punch starts from the last displayed ankle positions. The supporting leg
+takes the weight while the other shoe steps into the lunge. The shoulders
+return to the authored attack before the first active frame. Run
+`node deps/cartwheel-engine/tools/with-gpu-suite.mjs strikes node tests/brawler-strikes.mjs`
+to replay both leads and a turning strike with each hero on GL and WebGPU.
+
+Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs dash node tests/brawler-dash.mjs`
+to double tap and attack with each hero on GL and WebGPU. Repeat seven ticks later
+in the stride to catch the other leg position. The test measures heel and toe travel
+through first contact in world space. During the running kick, Jet's
+heel climbs, Mika and Dolly drive down, and Rook rises and settles. The stride solver
+keeps the shoes above the pavement during the three-tick blend. The kick holds its
+final pose through the return to guard. Check both transitions with live input, as
+sampling the exported clip alone misses the blend and any unintended replay.
+
+Tap Attack or Kick in the air. With at least twelve ticks of airtime left,
+the fighter extends the rear leg and gathers it before landing. Later inputs
+use the lead foot for a shorter kick. The same damage, range and input
+window apply to both. Try it just above the street on the way down.
+
+Run `node deps/cartwheel-engine/tools/with-gpu-suite.mjs air node tests/brawler-air.mjs`
+to check the transition, the last accepted input, a hit on a live opponent
+and the return to guard. The test measures both ends of each shoe through
+the landing fade on both renderers.
+
+### Checking strikes under load
+
+Replay a kick and both punches at normal speed and one frame at a time. Look for the shoe and glove
+to stay sharp as the fighter’s weight shifts. The short amber trail follows the animated joint through
+extension and fades during hit-stop. Check that it clears between hands and when a player respawns.
+
+Run `node tests/brawler-perf.mjs --stages 1 --frames 1440 --bound 5` for the longer Foggy Docks
+stress test. The full `node tests/brawler-perf.mjs` checks all four stages on GL and WebGPU with
+the earlier effects settings as the control. On the docks, confirm the height fog pass still runs
+and that the normal gameplay pass list omits velocity and motion blur.
+
+The benchmark discards the first 240 frames. Each subsequent 120-frame window includes
+every CPU 3D render and reports its mean and peak. For a trace of individual frames use
+`BRAWLER_BENCH=2` on the native `brawler_auto` executable. CPU render time includes any
+first-use shader compilation. The 5 ms gate measures GPU time.
+
+### Checking breakable props
+
+After rebuilding scenery with `node games/brawler/tools/make-world.mjs`, run `node tests/brawler-props.mjs`
+from the repository root. It checks the crate straps, bin wheels, front skid and upright barrel against
+the placement heights in `src/level.c`. The same barrel rolls across Factory Roof, so the test also checks
+both ends through a full turn.
 
 ### Rebuilding and checking the playable cast
 
@@ -63,7 +120,13 @@ node games/brawler/tools/make-characters.mjs rook mika jet dolly
 node games/brawler/tools/check-skin.mjs
 node games/fighter/tools/body-ratios.mjs --check games/brawler/tools/body-roles.json games/brawler/assets/models
 node tests/brawler-heads.mjs
+node tests/fighter-sockets.mjs games/brawler/assets/models/{rook,mika,jet,dolly}.glb
 ```
+
+Each playable hand has a third hinge shared by the four fingertips. The skin check probes
+all four pads and checks the bend in the exported guards and punches, including Jet's
+open lead and Dolly's clinch. In the generator, trim constant tracks only after retiming
+the stride. Keep both endpoints so switching clips resets the previous pose.
 
 The generator bakes the panels, seams and folds from `tools/workwear.mjs` into the four models. The skin check
 reads the exported clips back and measures how far each planted foot moves after accounting for travel. During
@@ -71,6 +134,14 @@ a sidestep, shuffle, walk or run it tracks the heel and toe as the shoe rolls. O
 landings it checks the support ankle and sole clearance. Each measurement must stay within 6 mm in
 the rig’s coordinate system. When a ground probe is within 1 mm of the street, the lowest exported tread
 vertex on that shoe must also be within 2 mm of the street. The head and garment tests check the full cast and deliberately malformed controls.
+
+The playable rigs use separate shoulder, elbow and knee joints that rotate halfway through the bend.
+The shoulder joint also follows the upper arm’s translation as the fighter reaches forward. The skin check
+samples both elbows from the exported mesh and requires at least 90% of the rest radius at the point of
+the elbow. The shoulder pivots must stay within 0.1 mm of one another through the clips. During each
+punch, the front of the striking shoulder must retain at least 85% of its depth in upper-arm coordinates.
+The check samples Rook’s sleeve and the exposed skin on Mika, Jet and Dolly. After physics
+or inverse kinematics changes the pose, `src/rag.c` updates the same joints before drawing.
 
 ## Who you fight
 

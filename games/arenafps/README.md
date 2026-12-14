@@ -52,13 +52,29 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 - Foundry: an open core hall with a raised deck, open courts east and west, side halls north and south, spawn rooms on
   the diagonals and a corridor all round the outside; the roofs over all of it are the upper level.
 - Courtyard: four houses of four rooms each round a plaza, streets between them and round the outside, bridges from roof
-  to roof over the streets.
+  to roof over the streets. Each roof has a louvered vent for cover. The stone cap is a flat landing surface.
+  Look above a door to find a street exit. A red sun marks the northwest house, a blue crescent
+  the northeast, a green quatrefoil the southwest and purple twin peaks the southeast.
+  The wall tiles and ceiling lamps carry the same colours. Interior doorways have plain lintels.
+  The striped awnings mark balconies outside the playable streets. Run the native
+  `arenafps_navcheck` with `NAVCHECK_ARENA=1` for the ten routes between the plaza,
+  north and south streets and both roof pickups.
 - Terraces: a flooded pit with an island, ledges 1.2 m up its walls, tunnels under the terrace to a gallery and spawn
-  rooms whose stairs come up through the terrace floor.
+  rooms whose stairs come up through the terrace floor. From the island, the four galleries are
+  numbered clockwise from 01 in the north. The louvred intakes have flat tops. The orange gauge
+  marks are half a metre apart. Run the native `arenafps_navcheck` with `NAVCHECK_ARENA=2`
+  to check the 21 routes between the island, all four galleries and the two roof pickups.
+  For Courtyard and Terraces this tool also compares the background ground heights
+  with the visible triangles beyond the walls. Use `NAVCHECK_GROUND_LIFT=0.12`
+  to verify that a 12 cm gap fails the check.
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
   The windmill rises above Quarry. Look for the twin grain bins above Relay and
-  the drying shed with a chimney south of Depot.
+  the drying shed with a chimney south of Depot. Twelve rock outcrops break up
+  the bank behind the wall. The background actors use the same footprints as
+  the scenery generator to avoid the rocks and farms. Run `tests/arenafps-map-switch.mjs`
+  through the GPU suite on both renderers to check that all four groups can
+  still find ground on both visits to Farmlands.
 
 ### Driving
 
@@ -106,26 +122,81 @@ Regular match bots stay on foot and the skiffs on Terraces remain scenery.
 Run the controller test after building `arenafps_auto` with
 `node deps/cartwheel-engine/tools/with-gpu-suite.mjs driving node tests/arenafps-driving.mjs`.
 
+### Bridge crane
+
+The Foundry crane marks the north side of the central deck. Its trolley
+crosses the span in nine seconds and pauses for one second at each end.
+The hook and winding drum move with the carriage above the play area.
+The crane is scenery and does not change navigation or collision.
+
+Check the pulley and carriage against the fixed span on both renderers.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs hoist node tests/arenafps-hoist.mjs
+```
+
+### Roof cooling units and bay numbers
+
+Foundry’s four piers carry clockwise bay numbers from 01 in the northwest to 04 in the southwest. Read the same number from the raised deck or the side court. The eight rooftop cooling units keep the original 2.4 × 1.6 × 2.4 m cover boxes. Their fans share one animated mesh and use the match clock, as do the sixteen extractors on Terraces.
+
+Check both orientations after switching from Terraces to Foundry. The fixed surfaces beside the rotors should stay still.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs extractors node tests/arenafps-extractors.mjs
+```
+
 ### Cable cars
 
 Skyvault’s two cable cars run in opposite directions outside the playable area.
 Each cabin uses one mesh pivoted at the cables. The cars cross in 20 seconds
 and stop for two seconds at either end. The match clock drives both cars.
 
-Use `ONLY='^v-'` with `tools/sky-shots.sh` to review all five locations. After
-building the autopilot cart, run the motion and reload test from the repository root.
+Use `ONLY='^v-'` with `tools/sky-shots.sh` to review the outdoor views.
+To check the tower braces against the sky and the exposed rock beneath the
+tree line, run this from the repository root after building native `arenafps_auto`.
+
+```sh
+ONLY='^v-(terminal|gorge)$' FRAMES=12 node deps/cartwheel-engine/tools/with-gpu-suite.mjs skyvault bash games/arenafps/tools/sky-shots.sh out/skyvault
+```
+
+After building the autopilot cart, run the motion and reload test from the repository root.
 
 ```sh
 node deps/cartwheel-engine/tools/with-gpu-suite.mjs cabins node tests/arenafps-cabins.mjs
 ```
 
+Farmlands uses the same local frames for the cast concrete walls and their
+markings. After editing the layout in `tools/battle-map.mjs`, regenerate
+the levels and check both the raised lifting eyes and the foot of the wall.
+At Depot, check the flag above the bolted socket as it changes hands.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs posts node games/arenafps/tools/battle-shots.mjs gl webgpu --only crossroads-cast,crossroads-ring,depot-post --env ARENA_MODE=3
+```
+
 The Farmlands windmill shares the timber material with the farm buildings.
 Its four sails turn as one mesh every ten seconds. Check a complete turn and
 a map reload on GL and WebGPU, then review the ridge from ground level.
+From the overview, check that the opposite hillside fills the gap between
+the two tree lines and the clouds clear the hilltops.
 
 ```sh
 node deps/cartwheel-engine/tools/with-gpu-suite.mjs mill node tests/arenafps-mill.mjs
-node deps/cartwheel-engine/tools/with-gpu-suite.mjs ridge node games/arenafps/tools/battle-shots.mjs gl --only quarry-mill,relay-barn,depot-shed,orchard
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs ridge node games/arenafps/tools/battle-shots.mjs gl --only quarry-mill,relay-barn,depot-shed,orchard,crossroads-ridge,overview
+```
+
+The Terraces deck uses staggered slate. A single dampness field darkens the
+stone, smooths the grain in puddles and brings out the wall lamps in patches.
+It occupies the existing floor draw. The roof accents in other arenas still
+use dry slate. Check both renderers from the south walkway at 1080p and inspect
+the frames in `out/arena-slate`. The foreground should retain the grain without
+a bright grid, and the lamps should catch the wet areas below the stairs.
+The same replay looks down the return corridor. Check that the north windows
+have uninterrupted panes and both arrows at Bay 03 point into the tunnel.
+The signs match the numbers at the basin, clockwise from 01 in the north.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs slate node tests/arenafps-slate.mjs
 ```
 
 For the CSG arenas, tools/make-levels.mjs writes levels/*.cwscene (CSG shapes), bakes them with the engine's cwcsg
@@ -199,9 +270,25 @@ is built for Farmlands.
   soles so the toe can flex at push-off. `tests/arenafps-motion.mjs` measures movement from the bones.
 - The Foundry has vented panels and steel frames under the covered walkways. Courtyard pairs a warmer limestone
   pavement with shuttered houses, flowering window boxes and cypresses on the hills beyond the rooftops.
+  At load time, Courtyard projects the village and orchards along the morning sun and bakes
+  their shadows into the hillside colours. The houses, iron balconies and tree crowns share
+  the skyline draw. Courtyard and Skyvault trace sunlight across their distant ridges and
+  sample rock strata in world space. In Courtyard the rock normals fade out below the cliffs
+  to keep the plaster and foliage smooth. Check the ridge and village at 1920 × 1080 with
+  `node deps/cartwheel-engine/tools/with-gpu-suite.mjs village node tests/arenafps-courtyard.mjs`.
+  Skyvault samples each mountain texel on the same triangle split used by the renderer.
+  The snow mask blends the slope of that face with its smoothed normal so the snow
+  settles on ledges and leaves the cliffs exposed. The texture builder caches both
+  face slopes for one ring of cells at a time. The causeway ends use a lower central
+  shelf to keep the cable cars in view. The rock and sedge meshes are decorative.
+  Mist collects on the gorge floor and between ridges, leaving the inner shelves clearer.
+  Firs take root on triangles whose face normals have an up component of at least 0.65.
+  The apparent height of a tree from the causeway determines whether it gets three, four
+  or six tiers of branches. The largest silhouettes also get a raised centre.
   The Terraces have glazed galleries and amber markers around the island. Farmlands scatters grass directly
-  on its field triangles and places windbreaks beyond the field wall. This scenery shares the level's material
-  batches and leaves the movement surfaces and navigation mesh intact.
+  on its field triangles and places windbreaks beyond the field wall. A separate mesh extends all 896 boundary
+  samples to a wooded ridge and distant hills. It reuses the grass material and leaves collision and navigation
+  unchanged. Farmlands sets the camera far plane to 570 m. Loading any other map restores 220 m.
 - The four weapons are first person models with gloved hands that sway, bob, kick and drop in when drawn; arena props
   (crates, barrels, barriers, columns, planters, pipes, vents, floodlights) are merged into the level meshes per material.
   They and the soldiers' kit are modelled by the Blender scripts in `tools/blender/` (`soldier.py`, `weapons.py`,

@@ -1,7 +1,7 @@
 /* arenafps_navcheck: can a bot walk from every command post to every other? Builds a map with the game's own arena code
  * (src/arena.c: the same level pieces, props, collision and navmesh the game builds), then asks the navmesh for a path
  * between every pair of posts from levels/<map>.lvl, and checks the ground the background battle stands on past the field
- * wall (arena_outside_ground) against the collision ground under it. Prints two JSON lines; the posts':
+ * wall (arena_outside_ground) against the visible terrain or the physical field. Prints two JSON lines; the posts':
  *   {"arena":3,"posts":5,"pairs":10,"whole":10,"polys":...,"worst_m":...,"pairs_detail":[...]}
  * A pair counts when the path is whole (not partial) and ends within 1.5 m of the far post. The control,
  * NAVCHECK_SEAL=<post>, stands a closed wall round that post (inside its ring, 2 m high) and builds the navmesh again
@@ -32,7 +32,7 @@ static void read_posts(int id) {
     int i, home;
     char nm[16];
     float x, y, z, r;
-    /* Lookouts are navigation probes only. They do not create capture rings. */
+    /* Navigation probes do not create capture rings. */
     const char *args = !strncmp(l, "post ", 5) ? l + 5 : !strncmp(l, "probe ", 6) ? l + 6 : NULL;
     if (args && np < MAXP && sscanf(args, "%d %15s %f %f %f %f %d", &i, nm, &x, &y, &z, &r, &home) == 7) {
       snprintf(P[np].name, sizeof P[np].name, "%s", nm);
@@ -49,6 +49,29 @@ static void wall_box(cw_world3d w, t3_vec3 c, t3_vec3 size) {
   cw_body3d b = cw_body3d_create(w, &bd);
   cw_shape3d_def sd = cw_shape3d_default_def();
   cw_shape3d_box(b, &sd, v3(size.x / 2, size.y / 2, size.z / 2), cw_xform3_identity());
+}
+
+/* Courtyard and Terraces use visual terrain outside the perimeter.
+ * Scan the submitted triangles independently of the game's polar lookup.
+ * Farmlands has physical terrain, so keep its collision ray check. */
+static float outside_error(float x, float y, float z) {
+  if (!A.sky_ground) {
+    t3_vec3 hit;
+    return arena_ray(v3(x, y+30, z), v3(x, y-30, z), &hit, NULL) ? fabsf(hit.y-y) : 99;
+  }
+  const float *p = A.sky_ground->attributes[T3_ATTR_POSITION]->array;
+  const uint32_t *idx = A.sky_ground->index->array;
+  for (int i=0; i<A.ground_indices; i+=3) {
+    const float *a=p+3*idx[i], *b=p+3*idx[i+1], *c=p+3*idx[i+2];
+    if ((x<a[0] && x<b[0] && x<c[0]) || (x>a[0] && x>b[0] && x>c[0])) continue;
+    double dx=x-a[0], dz=z-a[2], bx=b[0]-a[0], bz=b[2]-a[2], cx=c[0]-a[0], cz=c[2]-a[2];
+    double det=bx*cz-bz*cx;
+    if (fabs(det)<1e-10) continue;
+    double u=(dx*cz-dz*cx)/det, v=(bx*dz-bz*dx)/det;
+    if (u>=-1e-6 && v>=-1e-6 && u+v<=1.000001)
+      return (float)fabs(a[1]+u*(b[1]-a[1])+v*(c[1]-a[1])-y);
+  }
+  return 99;
 }
 
 static void run(void *user) {
@@ -102,9 +125,8 @@ static void run(void *user) {
                              P[a].name, P[b].name, good ? "true" : "false", (double)len, n);
       if (dl >= sizeof detail) dl = sizeof detail - 1;
     }
-  /* the ground past the field wall that the background battle stands on (arena_outside_ground): at every sample there it
-   * must be the collision ground under it, so no figure floats or sinks. NAVCHECK_GROUND_LIFT=<m> (the control) adds that
-   * much to the answer and must be caught */
+  /* A lifted sample must disagree with the field collision surface or
+   * with the ground triangles of the scenery outside the walls. */
   int out_n = 0;
   float out_err = 0, lift = (e = getenv("NAVCHECK_GROUND_LIFT")) ? (float)atof(e) : 0;
   cw_world3d_step(A.world, 1.0f / 60);
@@ -113,16 +135,16 @@ static void run(void *user) {
       float y;
       if (!arena_outside_ground(x, z, -1, &y)) continue;
       y += lift;
-      t3_vec3 hit;
       out_n++;
-      float err = arena_ray(v3(x, y + 30, z), v3(x, y - 30, z), &hit, NULL) ? fabsf(hit.y - y) : 99;
+      float err = outside_error(x,y,z);
       if (err > out_err) out_err = err;
     }
   printf("{\"outside_samples\":%d,\"outside_err_m\":%.4f}\n", out_n, (double)out_err);
   printf("{\"arena\":%d,\"posts\":%d,\"pairs\":%d,\"whole\":%d,\"polys\":%d,\"nav_ms\":%.1f,\"seal\":%d,\"longest_walk_m\":%.1f,\"pairs_detail\":[%s]}\n",
          id, np, pairs, whole, A.nav_polys, (double)A.nav_build_ms, seal, (double)worst, detail);
   fflush(stdout);
-  exit(whole == pairs && pairs > 0 ? 0 : 1);
+  bool skyline_ok = (id != 1 && id != 2) || (A.sky_ground && out_n > 0 && out_err < .001f);
+  exit(whole == pairs && pairs > 0 && skyline_ok ? 0 : 1);
 }
 
 cw_app_desc cw_main(int argc, char **argv) {

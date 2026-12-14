@@ -3,7 +3,7 @@
 // The fight happens on the plane z = 0 between x = -4.4 and 4.4; the camera looks down -z from 5 to 15 m away, so the
 // floor runs toward the camera and everything else is layered behind (near dressing, mid buildings, far silhouettes)
 // for depth. Animated pieces are separate named nodes the game moves: Fan* (spin about y), Blink* (aircraft lights),
-// Lamp* (swaying lanterns, pivot at the top), Sign* (neon that flickers). Every model here is made by our own code.
+// Lamp* (swaying lanterns, pivot at the top), Sign* (neon that flickers). HarbourLine (train crossing the suspension bridge).
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Glb } from './gltf-writer.mjs';
@@ -15,6 +15,8 @@ const hf = (i, salt) => { let h = (Math.imul(i + 1, 2654435761) ^ Math.imul(salt
 const PI = Math.PI;
 
 const DEFS = {
+  carriage: { set:null, tint:[.055,.043,.036], emissive:[.56,.27,.11] },
+  drum_skin: { set:null, tint:[.84,.65,.41], rough:.89 },
   brass: { set: 'lacquer', tint: [.9,.53,.17], rough: .36, metal: .64 },
   petal: { set:null, tint:[.95,.29,.31], rough:.86 },
   petal_light: { set:null, tint:[1,.75,.65], rough:.87 },
@@ -32,7 +34,7 @@ const DEFS = {
   plaster_white: { set: 'plaster_white' }, roof_tiles: { set: 'roof_tiles' }, shoji: { set: 'shoji', emissive: [0.76, 0.42, 0.2] },
   lacquer_red: { set: 'lacquer', tint: [0.42, 0.05, 0.03], rough: 0.35, metal: 0 }, lacquer_black: { set: 'lacquer', tint: [0.04, 0.035, 0.03], rough: 0.3, metal: 0 },
   bark: { set: 'bark' }, leaves_pink: { set: 'leaves', tint: [0.95, 0.62, 0.72] }, leaves_green: { set: 'leaves', tint: [0.2, 0.32, 0.14] }, leaves_dark: { set: 'leaves', tint: [0.12, 0.2, 0.1] },
-  rock: { set: 'rock' }, mountain: { set: 'rock', tint: [0.42, 0.48, 0.58] }, mountain_far: { set: 'rock', tint: [0.5, 0.58, 0.72] },
+  rock: { set: 'rock' }, mountain: { set: 'rock', tint: [.11,.19,.31], emissive: [.015,.048,.105] }, mountain_far: { set: 'rock', tint: [.25,.32,.48], emissive: [.088,.082,.14] },
   bag: { set: 'paint_metal', tint: [0.02, 0.02, 0.025], rough: 0.25, metal: 0 },
   bulb: { set: null, emissive: [9, 6.5, 3.6] }, bulb_warm: { set: null, emissive: [6, 3.6, 1.6] }, red_light: { set: null, emissive: [12, 0.6, 0.4] },
   neon_pink: { set: null, emissive: [5, 0.7, 2.6] }, neon_cyan: { set: null, emissive: [0.5, 3.6, 4.8] }, neon_amber: { set: null, emissive: [5, 2.8, 0.5] }, neon_violet: { set: null, emissive: [2.2, 0.7, 5] },
@@ -106,6 +108,40 @@ function acUnit(st, m, x, y, z, i) {
   st.part('Fan' + i, [x, y + 1.2, z], (f) => { for (let k = 0; k < 4; k++) { const a = (k / 4) * PI * 2; f.box('steel', [Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2], [0.34, 0.015, 0.09], { uv: 1 }); } f.cyl('steel_dark', [0, 0, 0], 0.07, 0.04, { n: 10, uv: 1 }); });
 }
 
+// Seen across the harbour from a narrow range of angles. Give the cars
+// depth with a roof and underframe, then batch the near-side details.
+function harbourLine(st, deck, z) {
+  st.part('HarbourLine', [-48,deck,z], b => {
+    const panel = (mat,x,y,w,h,d) => b.quad(mat,
+      [x-w/2,y-h/2,d],[x+w/2,y-h/2,d],[x+w/2,y+h/2,d],[x-w/2,y+h/2,d],
+      [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+    b.box('steel_dark',[0,.54,0],[41.3,.52,2.2],{uv:2});
+    for (let car=0; car<3; car++) {
+      const x = (car-1)*14;
+      b.box('steel',[x,1.86,0],[13.6,2.38,2.6],{uv:2});
+      b.box('steel_dark',[x,3.14,0],[9.4,.23,2.05],{uv:2});
+      panel('steel_red',x,1.09,13.52,.46,1.32);
+      panel('steel_dark',x,2.18,13.52,1.22,1.32);
+      for (let i=0; i<10; i++) {
+        const u = x+(i-4.5)*1.32, door = i===1 || i===8;
+        const blind = door ? 0 : .28*hf(i+car*10,32);
+        panel('carriage',u,2.16-blind/2,door ? .96 : 1.11,door ? .98 : .84-blind,1.35);
+        if (door) panel('steel_dark',u,1.76,.12,2.05,1.39);
+        else if (hf(car,i)>.42) {
+          const seat = u+.53*hf(i,car)-.26, y = 1.89+.2*hf(i,car+18);
+          b.quad('steel_dark',[seat-.25,1.7,1.38],[seat+.25,1.7,1.38],
+            [seat+.13,y-.07,1.38],[seat-.13,y-.07,1.38],
+            [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+          b.cyl('steel_dark',[seat+.023,y,1.4],.126,.05,{axis:'z',n:8});
+        }
+      }
+      for (const side of [-1,1]) panel('steel_dark',x+side*4.7,.26,2.1,.5,1.15);
+    }
+    panel('bulb_warm',20.52,1.23,.44,.28,1.4);
+    panel('red_light',-20.52,1.23,.44,.28,1.4);
+  });
+}
+
 // ── stage 1: a rooftop at dusk over the city ─────────────────────────────
 function stage1() {
   const st = new Stage(), m = st.m;
@@ -174,10 +210,13 @@ function stage1() {
   // share the rail material. The lamps follow the sag of the main cable.
   const deck = -1.6, z = -57, crown = 8.45;
   m.box('steel_dark', [0, deck-.36, z], [104,.72,4], {uv:3});
+  harbourLine(st,deck,z);
   for (const x of [-13, 27]) {
     for (const side of [-1,1]) {
       const px = x+side*.92;
-      m.box('concrete_dark', [px, (crown+Y0)/2, z], [.78,crown-Y0,4.8], {uv:2});
+      // Leave a clear opening for the train between the tower legs.
+      for (const dz of [-2,2])
+        m.box('concrete_dark', [px, (crown+Y0)/2, z+dz], [.78,crown-Y0,.8], {uv:2});
       m.box('steel', [px,crown,z], [.98,.55,5], {uv:1});
       m.box('red_light', [px,crown+.44,z], [.22,.36,.22]);
     }
@@ -213,9 +252,24 @@ function stage1() {
     m.box('steel_dark', [x, 2.4, -23.09], [0.86, 0.32, 0.32], { uv: 1 });
   }
   m.box('steel', [12.8, 2.18, -23.7], [11.9, 0.13, 1.02], { uv: 1 });
+  // Insulated pipe runs, split collars and brackets behind the ring.
+  for (const x of [-2.2,-.42,1.5,3.42,5.2]) {
+    m.box('steel_dark',[x,.48,-9.7],[.13,.97,.18],{uv:1});
+    for (const [y,z,r] of [[.35,-9.4,.2],[.75,-9.5,.14]]) {
+      m.cyl('steel_dark',[x,y,z],r,.11,{axis:'x',n:12});
+      m.box('steel',[x,y-r-.024,z],[.22,.05,.48],{uv:1});
+    }
+  }
+  for (const x of [-1.62,3.92]) {
+    for (const dx of [-.07,.07])
+      m.cyl('steel_red',[x+dx,.35,-9.4],.237,.085,{axis:'x',n:14});
+  }
   // Edge detail on the parapet and louvres on the ducts behind the spectators.
   m.box('steel', [0, 1, -10.2], [32, 0.065, 0.52], { uv: 1 });
   for (const [x, z] of [[-4.5, -8.6], [-2.9, -8.6], [5.5, -8.8]]) {
+    for (const side of [-1,1])
+      m.box('steel',[x+side*.565,.55,z+.585],[.052,.97,.084],{uv:1});
+    m.box('steel_red',[x+.37,1.022,z+.56],[.25,.069,.026],{uv:1});
     m.box('steel_dark', [x, 0.55, z + 0.559], [1.08, 0.78, 0.02], { uv: 1 });
     for (let i = 0; i < 7; i++)
       m.box('steel', [x, 0.245 + i * 0.102, z + 0.593], [1, 0.041, 0.06], { uv: 1 });
@@ -237,6 +291,65 @@ function sign(st, name, x, y, z, w, h, mat) {
   st.m.box('steel_dark', [x, y, z - 0.08], [w + 0.2, h + 0.2, 0.14], { uv: 1 });
   st.part(name, [x, y, z], (p) => { p.box(mat, [0, 0, 0], [w, h * 0.16, 0.04], { uv: 1 }); p.box(mat, [0, h * 0.34, 0], [w * 0.8, h * 0.12, 0.04], { uv: 1 }); p.box(mat, [0, -h * 0.34, 0], [w * 0.6, h * 0.12, 0.04], { uv: 1 }); for (const s of [-1, 1]) p.box(mat, [s * w * 0.5, 0, 0], [0.05, h, 0.04], { uv: 1 }); });
 }
+// Flat neon tubing sits on the front of each metal cabinet. Join the
+// strokes with a half-width overlap and batch them with the alley lights.
+function tubing(m,x,y,z,scale) {
+  return (mat,width,...path) => {
+    for(let i=1;i<path.length;i++) {
+      const [a,b]=path[i-1], [c,d]=path[i];
+      const r=width*.5/Math.hypot(c-a,d-b), u=(c-a)*r, v=(d-b)*r;
+      const p=(h,k)=>[x+h*scale,y+k*scale,z];
+      m.quad(mat,p(a-u+v,b-v-u),p(c+u+v,d+v-u),p(c+u-v,d+v+u),p(a-u-v,b-v+u),
+        [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+    }
+  };
+}
+
+function shopBadge(m,x,food) {
+  const accent=food?'neon_pink':'neon_cyan';
+  m.cyl('steel_dark',[x,1.87,-5.65],.639,.125,{axis:'z',n:36});
+  const tube=tubing(m,x,1.87,-5.57,.54);
+  const arc=(x,y,r,a,b,n)=>Array.from({length:n+1},(_,i)=>{
+    const t=(a+(b-a)*i/n)*PI;
+    return [x+r*Math.cos(t),y+r*Math.sin(t)];
+  });
+  tube(accent,.039,...arc(0,0,1,.08,1.92,36));
+  if(food) {
+    tube('neon_amber',.057,[-.68,.04],[.68,.04],...arc(0,.12,.67,-.08,-.92,14),[-.68,.04]);
+    tube('neon_amber',.057,[-.26,-.63],[.26,-.63]);
+    for(const a of [-.28,0,.28])
+      tube(accent,.049,[a,.23],[a+.04,.34],[a-.04,.49],[a,.62]);
+  } else {
+    tube(accent,.053,[-.61,-.48],[.61,-.48],[.47,-.14],[-.47,-.14],[-.61,-.48]);
+    tube(accent,.067,[-.12,-.15],[-.25,.23]);
+    tube('neon_pink',.068,...arc(-.3,.42,.194,0,2,16));
+    for(const a of [.15,.39]) tube('neon_pink',.075,[a-.047,-.02],[a+.047,-.02]);
+  }
+}
+
+// Vertical katakana. The long vowel mark runs down the sign.
+function alleyLetters(m,x,y,z,food) {
+  const mat=food?'neon_pink':'neon_cyan';
+  const glyph=(h,...pts)=>tubing(m,x,y+h,z,.18)(mat,.185,...pts);
+  if(food) { // ラーメン
+    glyph(.69,[-.68,.88],[.7,.88]);
+    glyph(.69,[-.92,.29],[.91,.29],[.64,-.4],[.22,-.8],[-.31,-1]);
+    glyph(.23,[0,.84],[0,-.84]);
+    glyph(-.23,[.65,.94],[.32,.14],[-.24,-.54],[-.92,-.97]);
+    glyph(-.23,[-.61,.46],[.8,-.58]);
+    glyph(-.69,[-.89,.78],[-.29,.43]);
+    glyph(-.69,[-.81,-.83],[-.06,-.62],[.56,-.07],[.88,.54]);
+  } else { // ゲーム
+    glyph(.6,[-.5,.76],[-.71,.12],[-1,-.19]);
+    glyph(.6,[-.65,.29],[.81,.29]);
+    glyph(.6,[.29,.27],[.16,-.44],[-.25,-.96]);
+    for(const dx of [.34,.8]) glyph(.6,[dx,1.07],[dx+.13,.76]);
+    glyph(0,[0,.9],[0,-.9]);
+    glyph(-.61,[-.1,.92],[-.87,-.68],[.74,-.49]);
+    glyph(-.61,[.38,.14],[.96,-.83]);
+  }
+}
+
 // An illuminated drinks kiosk and a shuttered late-night arcade. Keep the
 // hot signs outside the centre of the action when both fighters close in.
 function nightMarket(m) {
@@ -259,8 +372,9 @@ function nightMarket(m) {
   light('neon_amber',2,.41,-5.55,.58,.016);
   for (const s of [-1,1]) {
     const x=4.63*s;
-    m.box('metal',[x,1.34,-5.89],[3.12,2.68,.2]);
-    for(let i=0;i<21;i++) light('steel_dark',x,.13*i+.05,-5.77,3.12,.022);
+    m.box('steel_dark',[x,1.34,-5.89],[3.12,2.68,.2]);
+    shopBadge(m,x-s*.56,s<0);
+    for(let i=0;i<21;i++) light('steel',x,.13*i+.05,-5.77,3.12,.016);
     m.box('steel_dark',[x,2.89,-5.51],[3.54,.38,1.06]);
     light(s<0?'neon_pink':'neon_cyan',x,2.735,-4.97,3.42,.034);
     for(const dx of [-1.5,1.5]) {
@@ -275,13 +389,14 @@ function nightMarket(m) {
       m.box('steel_dark',[u,y,z],[.68,2,.24]);
       for(const dy of [-.73,.73]) m.box('steel',[s*2.83,y+dy,z],[.48,.068,.07]);
       light(glow,u+.29*s,y,z+.13,.018,1.95);
-      for(let j=-1;j<=1;j++) {
-        const y0=y+j*.52;
-        for(const sign of [-1,1]) {
-          light(glow,u,y0+sign*.17,z+.13,.34,.027);
-          light(glow,u+sign*.16,y0,z+.13,.027,.32);
+      if(!i) alleyLetters(m,u,y,z+.142,s<0);
+      else {
+        const tube=tubing(m,u,y,z+.142,1);
+        for(let j=0;j<3;j++) {
+          const h=.52-j*.46;
+          if(i%2) tube(glow,.033,[-.18,h+.12],[0,h-.07],[.18,h+.12]);
+          else tube(glow,.038,[-.16,h],[0,h+.18],[.16,h],[0,h-.18],[-.16,h]);
         }
-        light(glow,u,y0,z+.13,j===0?.045:.21,j===0?.22:.037);
       }
     }
   }
@@ -391,11 +506,22 @@ function garden(m) {
       m.box('lacquer_red',[x+i*w/6,y+1,z+w*.5],[.15,2.1,.16]);
       if (i<3) m.box('paper_lamp',[x+(i+.5)*w/6,y+1.29,z+w*.5],[w/12,.76,.08]);
     }
+    for (const h of [1.16,1.53])
+      m.box('wood_dark',[x,y+h,z+w*.5+.061],[w,.055,.046]);
     const rows = [0,.1,.45,1].map(t => Array.from({length:25},(_,i)=>{
       const u=(i-12)/12;
       return [x+w*(1-.6*t)*u,y+1.84+.61*u**4*(1-t)+1.12*t*t,z+w*(1-.6*t)];
     }));
     m.sheet('roof_tiles',rows,{uv:1.8,twoSided:true});
+    // The sun catches the outer corners, the railing sits in shade.
+    for (const h of [.26,.57]) m.box('lacquer_red',[x,y+h,z+.68*w],[1.44*w,.08,.11]);
+    m.box('wood_dark',[x,y+.15,z+.58*w],[1.49*w,.2,.27*w]);
+    for (let i=-5;i<=5;i++) m.box('lacquer_black',[x+i*w*.14,y+.38,z+.68*w],[.063,.55,.09]);
+    for (const side of [-1,1]) {
+      const [ex,ey,ez]=rows[0][side<0?1:23];
+      m.cyl('brass',[ex,ey-.24,ez],.033,.48,{n:5});
+      m.sphere('lantern_red',[ex,ey-.6,ez],.13,.2,.13,{n:7,rings:4});
+    }
     for(let i=0;i<24;i++) beam('lacquer_black',rows[0][i],rows[0][i+1],.095);
   }
   m.cyl('brass',[2.8,10,-46],.18,2.4,{r1:.025});
@@ -424,6 +550,100 @@ function garden(m) {
         }
       }
       start=end;
+    }
+  }
+}
+
+// The camera travels horizontally. Give each saddle its own depth so the
+// ridges separate as the fight moves, with the bell tower in the low pass.
+function valley(m) {
+  function ridge(depth,mat,seed,heights,trees) {
+    const n=240;
+    const crest=Array.from({length:n+1},(_,i)=>{
+      const q=i/n*(heights.length-1), j=Math.min(heights.length-2,Math.floor(q));
+      const rise=heights[j]+(heights[j+1]-heights[j])*(q-j);
+      const crags=.006*Math.sin(i*.47+seed)+.003*Math.sin(i*1.17)+.006*(hf(i,seed)-.5);
+      return [(i/n-.5)*1.36*depth,1.4+depth*(rise+crags),-depth*(1+.046*Math.cos(i*.14+seed))];
+    });
+    // Spurs fan out from the crest. Keep their rock folds broad at this scale.
+    const rows=[1,.54,.22,0].map(t=>crest.map(([x,y,z],i)=>[
+      x+depth*.025*t*Math.sin(i*.16),y-(y+depth*.09)*t,
+      z+depth*t*(.18+.044*Math.sin(i*.27+seed)+.025*Math.cos(i*.53))
+    ]));
+    m.sheet(mat,rows,{up:[0,0,1],uv:.16*depth});
+    if (!trees) return;
+    // Staggered whorls of cedar foliage. Set each trunk into the slope
+    // between two exact crest samples, including steep sections.
+    for(let i=0;i<n;i++) {
+      const a=crest[i], b=crest[i+1];
+      for(let k=0;k<2;k++) {
+        const id=2*i+k, f=(k+hf(id,seed+4))*.5;
+        const [x,y,z]=a.map((v,j)=>v+(b[j]-v)*f);
+        const h=(.009+.028*hf(id,seed+5))*(.78+.24*Math.cos(i*.19))*depth;
+        const lean=h*(hf(id,seed+6)-.5)*.18;
+        for(let l=0;l<3;l++) {
+          const w=h*(.22-.041*l)*(.68+.67*hf(id,seed+10+l));
+          const base=y+h*(.24*l-.16), cx=x+lean*l/3;
+          m.tri(mat,[cx-w,base,z],[cx+w,base+(.24*hf(id,seed+14+l)-.12)*h,z],[cx+lean*.5,base+h*(.52+.15*hf(id,seed+19+l)),z],
+            [0,.28,.96],[0,1],[1,1],[.5,0]);
+        }
+      }
+    }
+  }
+  ridge(111,'mountain_far',31,[.18,.27,.14,.10,.16,.132,.075,.109,.062,.043,.092,.16,.128,.23,.15,.12,.18],false);
+  ridge(62,'mountain',53,[.16,.12,.11,.18,.10,.075,.048,.042,.008,-.016,.027,.093,.12,.084,.16,.11,.14],true);
+  ridge(29,'leaves_dark',67,[.09,.13,.06,.11,.052,.021,.004,-.019,-.025,-.022,-.002,.042,.058,.13,.08,.15,.12],true);
+}
+
+// A barrel drum cradled between two lacquered rails on the veranda.
+function verandaDrum(m) {
+  const x = 5, y = 1.24, z = -7;
+  for (const side of [-1, 1]) {
+    const foot = x + .338 * side;
+    m.box('lacquer_black', [foot,.548,z], [.155,.096,.96]);
+    m.box('wood_dark', [foot,.72,z], [.105,.27,.72]);
+    m.box('lacquer_red', [foot,.834,z], [.124,.079,.87]);
+    m.box('brass', [foot,.834,z+.437], [.12,.073,.012]);
+  }
+  m.box('wood_dark', [x,.666,z], [.64,.065,.12]);
+  const shell = (mat, depth, r, h, r1 = r, caps = false) =>
+    m.cyl(mat, [x,y,z+depth], r, h, {axis:'z', n:40, r1, caps, uv:1.8});
+  const rings = [[-.42,.48],[-.32,.516],[-.17,.548],[0,.557],[.17,.548],[.32,.516],[.42,.48]];
+  for (let i=1; i<rings.length; i++) {
+    const [a,r] = rings[i-1], [b,s] = rings[i];
+    shell('lacquer_red',(a+b)/2,r,b-a,s);
+  }
+  for (const side of [-1,1]) {
+    shell('lacquer_black',side*.377,.51,.094,.51,true);
+    shell('brass',side*.335,.514,.014);
+    shell('brass',side*.425,.492,.009,.492,true);
+    shell('drum_skin',side*.436,.48,.018,.48,true);
+  }
+  for (let i=0; i<40; i++) {
+    const a = i*PI/20;
+    m.cyl('lacquer_black',[x+.445*Math.cos(a),y+.445*Math.sin(a),z+.45],.014,.013,{axis:'z', n:6});
+  }
+  // A concentric ink border and three swept commas on the hide.
+  const ink = (...points) => {
+    const uv = points.map(([px,py]) => [px-x,py-y]);
+    m[points.length === 3 ? 'tri' : 'quad']('lacquer_black',...points,[0,0,1],...uv);
+  };
+  const polar = (a,r) => [x+r*Math.cos(a), y+r*Math.sin(a), z+.446];
+  for (let i=0; i<56; i++) {
+    const a = i*PI/28, b = (i+1)*PI/28;
+    ink(polar(a,.345),polar(a,.363),polar(b,.363),polar(b,.345));
+  }
+  for (let i=0; i<3; i++) {
+    const a = i*2*PI/3;
+    const stroke = t => {
+      const mid = .16 + .136*t*t, width = .132*Math.sqrt(Math.max(0,1-(1-2*t)**2))*(1.35-t);
+      return [polar(a+2*t,mid-width),polar(a+2*t,mid+width)];
+    };
+    for (let j=0; j<20; j++) {
+      const [p,q] = stroke(j/20), [r,s] = stroke((j+1)/20);
+      if (!j) ink(p,s,r);
+      else if (j===19) ink(p,q,r);
+      else ink(p,q,s,r);
     }
   }
 }
@@ -462,19 +682,18 @@ function stage3() {
   tree(m, -14.5, -1.0, 3.8, 1.5, 'leaves_pink', 2);
   tree(m, 12, -3.8, 5.2, 1.6, 'leaves_green', 3, true);
   tree(m, 14.8, -1.2, 4.2, 1.3, 'leaves_dark', 4, true);
-  for (let i = 0; i < 9; i++) if(i!==4 && i!==5) tree(m, -24 + i * 6 + hf(i, 41) * 3, -16 - hf(i, 42) * 6, 6 + hf(i, 43) * 4, 2.2, i % 2 ? 'leaves_dark' : 'leaves_green', 10 + i, true);
+  // Leave the central pass clear of the low polygon garden canopies.
+  for (let i = 0; i < 9; i++) if(i<3 || i>5) tree(m, -24 + i * 6 + hf(i, 41) * 3, -16 - hf(i, 42) * 6, 6 + hf(i, 43) * 4, 2.2, i % 2 ? 'leaves_dark' : 'leaves_green', 10 + i, true);
   stoneLantern(st, m, -7.6, -4.4, 0); stoneLantern(st, m, 7.6, -4.4, 1);
   // a weapon rack and a drum on the veranda
   m.box('wood_dark', [-4.2, 1.3, -7.2], [2.2, 0.08, 0.2], { uv: 1 }); m.box('wood_dark', [-4.2, 1.9, -7.2], [2.2, 0.08, 0.2], { uv: 1 });
   for (let i = 0; i < 6; i++) m.cyl('wood', [-5.1 + i * 0.36, 1.6, -7.15], 0.022, 2.0, { n: 6, uv: 1 });
-  m.cyl('lacquer_red', [5.0, 1.15, -7.0], 0.55, 0.75, { axis: 'z', n: 20, uv: 1 }); m.cyl('plaster_white', [5.0, 1.15, -6.6], 0.5, 0.02, { axis: 'z', n: 20, uv: 1 });
+  verandaDrum(m);
   // hanging paper lanterns under the eaves (they sway)
   for (let i = 0; i < 6; i++) { const x = (i < 3 ? -1 : 1) * [1.98, 3.47, 6.4][i%3]; st.part('Lamp' + i, [x, 4.8 - .23*(i%3), -5.3], (p) => { p.box('steel_dark', [0, .1, 0], [.02, 1.34, .02], { uv: 1 });
     for (const y of [-.43,-1.17]) p.cyl('lacquer_black',[0,y,0],.17,.07,{n:16});
     p.sphere(i%3 ? 'lantern_red':'paper_lamp', [0,-.8,0], .26,.43,.26, { n: 12, rings: 8, bump: (a, b, c) => 1 + 0.04 * Math.cos(Math.atan2(c, a) * 12) }); }); }
-  // mountains: layers of rock ridges fading into the haze
-  for (let i = 0; i < 7; i++) { const x = -160 + i * 55 + hf(i, 51) * 20, h = 60 + hf(i, 52) * 70; m.sphere('mountain', [x, -10, -170 - hf(i, 53) * 40], 45 + hf(i, 54) * 25, h, 40, { n: 18, rings: 10, uv: 12, bump: (a, b, c) => 1 + 0.12 * Math.sin(a * 5 + i) * Math.cos(c * 4) + 0.06 * Math.sin(b * 13 + i) }); }
-  for (let i = 0; i < 6; i++) { const x = -260 + i * 100 + hf(i, 61) * 30, h = 120 + hf(i, 62) * 80; m.sphere('mountain_far', [x, -20, -380 - hf(i, 63) * 60], 90 + hf(i, 64) * 40, h, 60, { n: 18, rings: 10, uv: 20, bump: (a, b, c) => 1 + 0.1 * Math.sin(a * 4 + i * 2) * Math.cos(c * 3) }); }
+  valley(m);
   // the courtyard ends in a low wall with a gate looking out over the valley
   m.box('plaster_white', [0, 0.6, -14.5], [40, 1.2, 0.5], { uv: 2 }); m.box('roof_tiles', [0, 1.3, -14.5], [40.6, 0.2, 1.0], { uv: 2.2 });
   st.write('stage3.glb');

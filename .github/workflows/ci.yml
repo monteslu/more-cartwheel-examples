@@ -41,8 +41,13 @@ jobs:
         run: python3 tests/pirates-assets.py
       - name: System packages
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build mesa-vulkan-drivers libvulkan1 libgles2 libegl1
+          # These are all Ubuntu packages. Avoid unrelated runner feeds
+          # (a Microsoft repository returned 403 during apt-get update).
+          list=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$list" ]]; then list=/etc/apt/sources.list; fi
+          sources=(-o Dir::Etc::sourcelist="$list" -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${sources[@]}" update
+          sudo apt-get "${sources[@]}" install -y --no-install-recommends cmake ninja-build mesa-vulkan-drivers libvulkan1 libgles2 libegl1
       - name: Cache dependencies
         uses: actions/cache@v6
         with:

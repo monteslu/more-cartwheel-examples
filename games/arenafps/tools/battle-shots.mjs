@@ -21,7 +21,10 @@ const G = battle(join(GAME, 'levels'), false).ground, P = BATTLE.posts;
 const view = (x, z, tx, tz, up = 1.6, pitch = -0.04) => `${x},${G(x, z) + up},${z},${Math.atan2(-(tx - x), -(tz - z))},${pitch}`;
 const mid = (a, b, t, off = 0) => { const dx = P[b].x - P[a].x, dz = P[b].z - P[a].z, l = Math.hypot(dx, dz); return [P[a].x + dx * t - (dz / l) * off, P[a].z + dz * t + (dx / l) * off]; };
 const specs = [
+  { name: "crossroads-cast", env: { ARENA_VIEW: view(-4,-6,-8,-8,1.55,-.2) } },
+  { name: "depot-post", env: { ARENA_VIEW: view(33,51,30,54,1.55,-.07) } },
   { name: 'quarry-mill', env: { ARENA_VIEW: view(82,-16,128,-44,1.65,.25) } },
+  { name: 'crossroads-ridge', env: { ARENA_VIEW: view(6,5,128,-44,1.65,.25) } },
   { name: 'relay-barn', env: { ARENA_VIEW: view(24,-83,54,-129,1.65,.25) } },
   { name: 'depot-shed', env: { ARENA_VIEW: view(82,86,73,131,1.65,.25) } },
   { name: 'orchard', env: { ARENA_VIEW: view(85,-81,119,-122,1.65,.22) } },
@@ -31,6 +34,8 @@ const specs = [
   { name: 'farm-to-crossroads', env: { ARENA_VIEW: view(P[0].x + 9, P[0].z - 1, P[2].x, P[2].z) } },
   { name: 'crossroads-ring', env: { ARENA_VIEW: view(P[2].x - 10, P[2].z - 6, P[2].x, P[2].z, 1.6, -0.12) } },
   { name: 'lane-relay-crossroads', env: { ARENA_VIEW: view(...mid(1, 2, 0.35, 2), P[2].x, P[2].z) } },
+  { name: 'relay-verge', env: { ARENA_VIEW: view(...mid(1, 2, .385, -2.4), ...mid(1, 2, .44, -2.4), 1.1, -.29) } },
+  { name: 'relay-verge-reverse', env: { ARENA_VIEW: view(...mid(1, 2, .49, -2.4), ...mid(1, 2, .44, -2.4), 1.1, -.29) } },
   { name: 'lane-farm-relay', env: { ARENA_VIEW: view(...mid(0, 1, 0.45, -1.5), P[1].x, P[1].z) } },
   { name: 'depot-ruin', env: { ARENA_VIEW: view(P[3].x + 6, P[3].z - 4, P[3].x - 14, P[3].z + 18) } },
   { name: 'flank-relay-quarry', env: { ARENA_VIEW: view(...mid(1, 4, 0.5, 3), P[4].x, P[4].z) } },

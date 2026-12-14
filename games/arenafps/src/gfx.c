@@ -443,6 +443,38 @@ static void tiles(float u, float v, texel *t, float cr, float cg, float cb, floa
 static void g_tiles_sand(float u, float v, texel *t) { tiles(u, v, t, .66f, .55f, .45f, .30f, 600); }
 static void g_tiles_slate(float u, float v, texel *t) { tiles(u, v, t, 0.34f, 0.38f, 0.4f, 0.3f, 610); }
 
+/* Terraces after rain. Stagger the head joints and cut each slab
+ * across a slightly different part of the slate bed. All noise periods
+ * close on the 5.6 m repeat, including the shear along the grain. */
+static void g_wet_slate(float u, float v, texel *t) {
+  int row = (int)(v*8);
+  float x = u*5 + (row&1)*.5f, y = v*8;
+  int col = (int)x % 5;
+  float id = h01(col,row,912), hue = h01(col,row,913);
+  float grit = h01((int)(u*N),(int)(v*N),914);
+  float rough = fbm(u,v,42,3,915);
+  float face = fbm(u,v,7,4,916);
+  float bed = fbm(u+id,v*4+u+hue+.041f*face,9,3,917);
+  float seam = 1-clamp01(18*fabsf(bed-.57f));
+  float edge = fminf(1.6f*fabsf(fractf(x+.5f)-.5f),fabsf(fractf(y+.5f)-.5f));
+  edge += .026f*(rough-.5f)+.019f*(grit-.5f);
+  float joint = 1-smooth(clamp01((edge-.003f)*65));
+  float lip = 1-smooth(clamp01(edge*28));
+  /* Low spots fill first. Broader damp margins darken the stone before
+   * standing water levels the grain and sharpens the specular lobe. */
+  float low = fbm(u,v,3,4,918)+.22f*(face-.5f)+.11f*(rough-.5f)+.07f*(id-.5f);
+  float damp = smooth(clamp01((low-.36f)*4.2f));
+  float pool = smooth(clamp01((low-.56f)*16));
+  float tone = .42f+.105f*(id-.5f)+.08f*(face-.5f)+.075f*(bed-.5f)
+             +.08f*(rough-.5f)+.046f*(grit-.5f)+.027f*seam;
+  tone = mixf(tone,.23f,joint)*(1-.2f*damp);
+  rgb(t,tone*(.91f+.09f*(hue-.5f)),tone,tone*(1.07f-.08f*(hue-.5f)));
+  float relief = .031f*(rough-.5f)+.01f*(grit-.5f)+.023f*(bed-.5f)-.004f*seam;
+  t->h = .51f + relief*(1-.92f*pool) - (.071f*lip+.068f*joint)*(1-.68f*pool);
+  t->rough = mixf(.74f-.24f*damp+.13f*(bed-.5f)+.12f*joint,.19f,pool);
+  t->ao = 1-.29f*joint-.09f*lip;
+}
+
 /* ashlar stone: courses a quarter tile... an eighth high (0.5 m), random lengths, recessed mortar, weathering */
 static void g_blocks(float u, float v, texel *t) {
   float rowf = v * 8;
@@ -589,10 +621,22 @@ static void g_field(float u, float v, texel *t) {
   float rock = clamp01((.35f-d)*8)*clamp01((e-d)*9)*((id&7)<3);
   float thatch = fbm(u+v,v,67,2,521);
   float fibre = clamp01((thatch-.60f)*6)*clamp01((clump-.39f)*6);
-  float c = .415f+.16f*(clump-.5f)+.27f*(grain-.5f)+.34f*(grit-.5f)+.11f*rock+.11f*fibre;
+  /* Flattened straw and narrow breaks in the turf. Shear each layer
+   * by a whole tile to keep the crossed fibres continuous at the seam. */
+  float straw=0;
+  for (int i=0; i<3; i++) {
+    float x=96*(i==0 ? u+v : i==1 ? v-u : u)+.95f*clump;
+    float y=41*(i==0 ? u : v)+.48f*grain;
+    uint32_t key=hash2(wrapi((int)floorf(x),96),wrapi((int)y,41),523+i);
+    float t=fractf(y), side=fractf(x)-.5f+((key&255)/255.f-.5f)*1.56f*(t-.5f);
+    float blade=clamp01((.24f-.14f*t-fabsf(side))*9)*4*t*(1-t);
+    straw+=blade*(((key>>8)&255)/255.f-.42f);
+  }
+  straw*=clamp01(.72f+2.3f*(clump-.5f));
+  float c = .415f+.16f*(clump-.5f)+.27f*(grain-.5f)+.29f*(grit-.5f)+.086f*rock+.11f*fibre+.34f*straw;
   rgb(t,c,c,c);
   t->rough = .91f-.17f*rock-.10f*clump;
-  t->h = .17f*clump+.25f*grain+.11f*grit+.12f*rock+.074f*fibre;
+  t->h = .17f*clump+.25f*grain+.11f*grit+.12f*rock+.074f*fibre+.13f*straw;
   t->ao = .68f+.29f*grain+.11f*rock;
 }
 
@@ -698,9 +742,9 @@ static void g_truck(float u,float v,texel *t) {
 }
 
 static const gen_fn GEN[TEX_KINDS] = { g_dirt, g_concrete, g_rubber, g_paint, g_rust, g_steel, g_wood, g_gravel, g_grass, g_chain, g_glass, g_primer,
-                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field, g_fieldstone, g_truck };
+                                       g_slab, g_panel_steel, g_panel_teal, g_panel_red, g_hazard, g_grate, g_tiles_sand, g_tiles_slate, g_blocks, g_plaster, g_tread, g_formed, g_windows, g_stream, g_gneiss, g_field, g_fieldstone, g_truck, g_wet_slate };
 static const float NORMAL_STRENGTH[TEX_KINDS] = { 3, 2.5f, 4, 1, 5, 1.5f, 3, 3, 2, 2, 0.5f, 1.5f,
-                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f, 3.35f, 3.2f };
+                                                  6, 8, 8, 8, 3, 10, 8, 8, 8, 5, 10, 6, 3, 2.1f, 3.2f, 2.3f, 3.35f, 3.2f, 3.6f };
 
 static tex_set SETS[TEX_KINDS];
 static float ANISO = 8; /* the sets' anisotropic filtering (tex_anisotropy) */
@@ -1306,7 +1350,7 @@ t3_texture *tex_flash(void) {
 
 /* Fine fractures repeat independently of the snow and haze maps.
  * Curl the tilted beds, then differentiate across the wrap seam. */
-t3_texture *tex_schist(void) {
+t3_texture *tex_schist(bool valley) {
   enum { S = 256 };
   float *height = malloc(S*S*sizeof *height);
   uint8_t *px = malloc(S*S*4);
@@ -1324,11 +1368,28 @@ t3_texture *tex_schist(void) {
     uint8_t *q = px+4*(y*S+x);
     q[0] = b8(.5f+a*k); q[1] = b8(.5f+b*k); q[2] = b8(.5f+k); q[3] = 255;
   }
-  t3_texture *t = t3_texture_new(S,S,px);
-  free(px);
   free(height);
-  t->wrap_s = t->wrap_t = T3_REPEAT;
-  t->repeat = (t3_vec2){32,14};
+  /* Courtyard shares the atlas with the village. Repeat only across
+   * its width and fade the relief out below the rocky rim. */
+  int rows = valley ? 8*S : S;
+  if (valley) {
+    uint8_t *strip = malloc(S*rows*4);
+    for (int y=0;y<rows;y++) {
+      float strength=smooth(clamp01(((float)y/rows-.69f)*8));
+      for (int x=0;x<S;x++) {
+        uint8_t *q=strip+4*(y*S+x), *normal=px+4*((y%S)*S+x);
+        for (int k=0;k<3;k++) q[k]=(uint8_t)mixf(k==2 ? 255 : 128,normal[k],strength);
+        q[3]=255;
+      }
+    }
+    free(px);
+    px=strip;
+  }
+  t3_texture *t = t3_texture_new(S,rows,px);
+  free(px);
+  t->wrap_s = T3_REPEAT;
+  t->wrap_t = valley ? T3_CLAMP_TO_EDGE : T3_REPEAT;
+  t->repeat = (t3_vec2){32,valley ? 1 : 14};
   t->flip_y = false;
   t->generate_mipmaps = true;
   t->min_filter = T3_LINEAR_MIPMAP_LINEAR;
@@ -1337,70 +1398,121 @@ t3_texture *tex_schist(void) {
 
 /* Sample the same triangle split as sk_ground. Each vertex falls on
  * a texel centre in the low resolution polar haze table. */
-static float crag_sample(const float *v, int cols, float x, float y) {
+static float crag_sample(const float *v, int axis, int cols, float x, float y) {
   int i = (int)x, j = (int)y;
   float a = x-i, b = y-j;
-  v += 3*(j*cols+i)+1;
+  v += 3*(j*cols+i)+axis;
   return (1-fmaxf(a,b))*v[0] + fminf(a,b)*v[3*cols+3]
        + fabsf(a-b)*(a>b ? v[3] : v[3*cols]);
+}
+
+/* Both faces in a polar cell share the diagonal from its first to
+ * last corner. Cache one ring of grades for all texels crossing it. */
+static void crag_grades(const mesh_build *grid, int cols, int row, float grades[][2]) {
+  for (int i=0; i<cols-1; i++) {
+    const float *corner = grid->pos + 3*(row*cols+i);
+    const float *across = corner + 3*(cols+1);
+    t3_vec3 diag = v3(across[0]-corner[0],across[1]-corner[1],across[2]-corner[2]);
+    for (int k=0; k<2; k++) {
+      const float *edge = corner + 3*(k ? 1 : cols);
+      t3_vec3 leg = v3(edge[0]-corner[0],edge[1]-corner[1],edge[2]-corner[2]);
+      grades[i][k] = fabsf(v3norm(v3cross(diag,leg)).y);
+    }
+  }
 }
 
 /* Polar strip for the mountain ranges. Warp two intersecting sets of fractures
  * and break the tilted layers into smaller, darker fissures. */
 t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows) {
-  const int w = 2048, h = 256;
+  const int w = 2048, h = village == 0 ? 512 : 256;
   uint8_t *px = malloc((size_t)w*h*4);
-  for (int y = 0; y < h; y++)
+  float grades[cols][2];
+  int last_row = -1;
+  for (int y = 0; y < h; y++) {
+    float v = ((y+.5f)/h-village)/(1-village);
+    float gy = CW_CLAMP(v*rows-.5f,0,rows-1.001f);
+    if (!village && last_row != (int)gy) {
+      last_row = (int)gy;
+      crag_grades(grid,cols,last_row,grades);
+    }
     for (int x = 0; x < w; x++) {
-      float u = (x+.5f)/h, v = (y+.5f)/h;
-      if (village == 0) {
-        /* Ledges cross the slope in metres. Snow sticks to shelves
-         * and fills the gullies, leaving ribs of bare rock exposed. */
-        float gx = CW_CLAMP((x+.5f)*cols/w-.5f,0,cols-1.001f);
-        float gy = CW_CLAMP(v*rows-.5f,0,rows-1.001f);
-        float height = crag_sample(grid->pos,cols,gx,gy);
-        float up = crag_sample(grid->nor,cols,gx,gy);
-        float warp = fbm(u,v,5,3,493);
-        float seam = fbm(u+.065f*warp+.27f*v,v,28,3,101);
-        float grit = fbm(u,v,105,2,483);
-        float bed = fbm(u,height*.021f+.11f*warp+.014f*grit,16,2,921);
-        float cut = clamp01((.14f-fabsf(seam-.47f))*8);
-        float rock = .41f+.21f*(warp-.5f)+.71f*(bed-.5f)+.61f*(grit-.5f)-.26f*cut;
-        float snow = smooth(clamp01((height-19)*.037f+(up-.58f)*1.96f
-                                    +(bed-.5f)*1.45f+(grit-.5f)*.87f+.36f*cut));
-        /* A cooler belt of vegetation across low shelves separates the
-         * two near spurs from the snow above. Keep sheer rock exposed. */
-        float shelf=smooth(clamp01((up-.37f)*3.9f))*
-                    smooth(clamp01((21-height)*.078f+1.3f*(warp-.5f)));
-        float ice = .66f+.41f*grit+.16f*seam;
-        uint8_t *q = px+4*(w*y+x);
-        q[0] = b8(mixf(rock*(1-.41f*shelf),ice,snow));
-        q[1] = b8(mixf(rock*(1.06f-.28f*shelf),ice,snow));
-        q[2] = b8(mixf(rock*(1.14f-.39f*shelf),ice,snow));
-        q[3] = 255;
-        continue;
-      }
-      /* Reserve white for the village and fade the fractures in
-       * across the foothills, keeping the low fields unbroken. */
-      float rock = clamp01((v-village-.27f)*4.5f);
-      if (rock == 0) {
+      /* The strip above the valley belongs to the buildings' haze
+       * lookup. A white guard band keeps rock out of their mip levels. */
+      if (village && v<.04f) {
         memset(px+4*(w*y+x),255,4);
         continue;
       }
-      /* The village ridge occupies a shallow band of the polar grid.
-       * Compress the vertical scale of its strata to match the cliffs. */
-      v *= 2.4f;
-      float fold = fbm(u,v,6,4,301);
-      float a = u + .09f*fold + .32f*v;
-      float b = v + .08f*fold - .25f*u;
-      float vein = fbm(a,b*.5f,39,3,97);
-      float shelf = fbm(a,b*2,29,3,77);
-      float edge = clamp01((fabsf(vein-.45f)-.014f)*13);
-      float shade = -.35f + .46f*edge + .94f*shelf + .49f*fold;
+      float gx = CW_CLAMP((x+.5f)*cols/w-.5f,0,cols-1.001f);
+      float wx = crag_sample(grid->pos,0,cols,gx,gy);
+      float wz = crag_sample(grid->pos,2,cols,gx,gy);
+      if (village && wx*wx+wz*wz<130*130) {
+        float turf=fbm(wx*.006f,wz*.006f,23,3,337);
+        float grass=fbm(wx*.006f,wz*.006f,87,2,943);
+        float shade=.38f+.53f*turf+.29f*grass;
+        uint8_t *q = px+4*(w*y+x);
+        q[0]=b8(shade*(.82f+.31f*turf));
+        q[1]=b8(shade);
+        q[2]=b8(shade*.89f);
+        q[3]=255;
+        continue;
+      }
+      float height = crag_sample(grid->pos,1,cols,gx,gy);
+      float up = crag_sample(grid->nor,1,cols,gx,gy);
+      /* Intersect the cliff with tilted strata in world space.
+       * Radial UVs alone smear the rock across steep faces. */
+      float s = (wx-.31f*wz+.19f*height)*.009f;
+      float t = (wz+.23f*wx-.47f*height)*.009f;
+      float warp = fbm(s,t,5,3,493);
+      float seam = fbm(s+.065f*warp+.27f*t,t,22,3,101);
+      float grit = fbm(s,t,79,2,483);
+      float layer = .012f*height+.003f*wx-.0016f*wz+.066f*warp+.009f*grit;
+      float bed = fbm(s,layer,23,3,921);
+      float cut = clamp01((.11f-fabsf(seam-.47f))*10);
+      float rock = .37f+.26f*(warp-.5f)+.75f*(bed-.5f)+.51f*(grit-.5f)-.21f*cut;
+      if (village) {
+        /* Courtyard's snow line and slope are in the mesh colours.
+         * Keep lit limestone bright while exposing the darker beds. */
+        float rim=smooth(clamp01((sqrtf(wx*wx+wz*wz)-130)/14));
+        float shade=mixf(.81f,.26f+1.36f*rock,rim);
+        uint8_t *q = px+4*(w*y+x);
+        q[0]=b8(shade);
+        q[1]=b8(shade+.02f);
+        q[2]=b8(shade+.04f);
+        q[3]=255;
+        continue;
+      }
+      /* Snow collects on ledges, leaving the steep ends of folded beds
+       * exposed. Use the actual triangle grade as well as the smoothed
+       * normal so a flat summit never paints the whole cliff white. */
+      float face = grades[(int)gx][gx-(int)gx > gy-(int)gy];
+      float slope = mixf(up,face,.46f);
+      float joint = fabsf(seam-.47f) + .07f*(bed-.5f);
+      float fissure = smooth(clamp01((.084f-joint)*17));
+      float lip = smooth(clamp01((.045f-fabsf(joint-.104f))*25));
+      float snow = smooth(clamp01((height-18)*.045f+(slope-.58f)*3.15f
+                                  +(bed-.5f)*1.62f+(grit-.5f)*1.12f-.7f*fissure));
+      snow *= smooth(clamp01((slope-.33f)*4.7f+.75f*(grit-.5f)));
+      /* A cooler belt of vegetation across low shelves separates the
+       * two near spurs from the snow above. Keep sheer rock exposed. */
+      float shelf=smooth(clamp01((slope-.37f)*3.9f))*
+                  smooth(clamp01((21-height)*.078f+1.3f*(warp-.5f)));
+      /* Moss and spruce litter follow the same shelves as the trees.
+       * Broken patches of ochre grass pick up the warm morning light. */
+      float grass = smooth(clamp01(4*(warp-.53f)+1.45f*(seam-.5f)+.31f));
+      float cover = shelf*smooth(clamp01((grit+.5f*warp-.46f)*3));
+      float ice = .66f+.41f*grit+.16f*seam;
+      float relief = 1+(.29f*lip-.52f*fissure)*(1-.66f*snow)*(1-.57f*shelf);
+      /* The shaded lip below a slab stays visible through the haze. */
+      float scarp = smooth(clamp01((.65f-face)*2.8f));
+      ice *= relief*(1-.23f*scarp);
+      rock *= relief*(1-.38f*scarp);
       uint8_t *q = px+4*(w*y+x);
-      q[0] = q[1] = q[2] = b8(1+.78f*rock*(shade-1));
+      q[0] = b8(mixf(rock*(1-.41f*shelf+cover*(.43f*grass-.08f)),ice,snow));
+      q[1] = b8(mixf(rock*(1.06f-.28f*shelf+cover*(.12f*grass-.02f)),ice,snow));
+      q[2] = b8(mixf(rock*(1.14f-.39f*shelf-.20f*cover),ice,snow));
       q[3] = 255;
     }
+  }
   t3_texture *t = t3_texture_new(w,h,px);
   free(px);
   t->flip_y = false;

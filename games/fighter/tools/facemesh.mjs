@@ -97,7 +97,9 @@ function features(x, y, phi, L) {
   dz -= 0.0035 * G(y - 0.004, 0.008) * G(x, 0.009);
   // eye sockets: a deep almond where the eyeball sits (lids cover its edges), the hollow under the brow, the tear trough
   {
-    const dx = ax - ex, ry = y > 0.001 ? 0.0125 : 0.0098, r = Math.hypot(dx / (0.0205 * L.eyeSize), (y - 0.001) / (ry * L.eyeSize));
+    // The outside corner must turn forward before the globe ends.
+    // A symmetric hollow exposes the back of the eye in profile.
+    const dx = ax - ex, ry = y > 0.001 ? 0.0125 : 0.0098, r = Math.hypot(dx / ((dx > 0 ? L.outerSocket : .0205) * L.eyeSize), (y - 0.001) / (ry * L.eyeSize));
     dz -= 0.017 * ss(1.18, 0.62, r);
     dz -= 0.0028 * G(y - 0.0125, 0.005) * G(dx + 0.002, 0.017);
     dz -= 0.0013 * G(y + 0.0175, 0.0045) * G(dx + 0.006, 0.013);
@@ -164,7 +166,7 @@ export function faceLayout(headBone, sp) {
     HS, Fw, Fl, yE, zoff: 0.006 * HS,
     eyeX: 0.0318 * (F.eyeSpread ?? 1), eyeSize: F.eyeSize ?? 1, eyeR: 0.0119 * (F.eyeSize ?? 1),
     mouthY: -0.0705, mouthW: 0.0245 * (F.mouthW ?? 1), noseK: sp.nose ?? 1,
-    jawW: sp.jaw ?? 1, brow: F.brow ?? 1, cheek: F.cheek ?? 1, hollow: F.hollow ?? 0.6, lips: F.lips ?? 1, chin: F.chin ?? 1, age: F.age ?? 0,
+    outerSocket: sp.lod ? .0205 : .0135, jawW: sp.jaw ?? 1, brow: F.brow ?? 1, cheek: F.cheek ?? 1, hollow: F.hollow ?? 0.6, lips: F.lips ?? 1, chin: F.chin ?? 1, age: F.age ?? 0,
   };
   // world from unit coordinates, and back
   L.toWorld = (p) => [p[0] * HS * Fw, yE + p[1] * HS * Fl, L.zoff + p[2] * HS];
@@ -299,7 +301,12 @@ export function buildHead(ctx) {
     const rings = [];
     for (let k = 0; k <= 14; k++) { const th = (k / 14) * PI, r = er * (1 + 0.075 * Math.pow(Math.max(0, Math.cos(th)), 6)); rings.push({ c: add(ec, [0, 0, -Math.cos(th) * r]), U: [1, 0, 0], V: [0, 1, 0], ru: Math.max(0.0004, r * Math.sin(th)), rv: Math.max(0.0004, r * Math.sin(th)) }); }
     rings.reverse();
-    m.loft('eye_' + sp.name, rings, { n: hi ? 24 : 10, bone: eyeB, tag: 'eye', uvFn: (p) => [0.5 + (p[0] - ec[0]) / ((hi ? 2.52 : 2.2) * er), 0.5 - (p[1] - ec[1]) / ((hi ? 2.52 : 2.2) * er)] });
+    const eyeMat = 'eye_' + sp.name, segments = hi ? 24 : 10;
+    const eye = m.group(eyeMat), pole = eye.pos.length/3;
+    m.loft(eyeMat, rings, { n: segments, bone: eyeB, tag: 'eye', uvFn: (p) => [0.5 + (p[0] - ec[0]) / ((hi ? 2.52 : 2.2) * er), 0.5 - (p[1] - ec[1]) / ((hi ? 2.52 : 2.2) * er)] });
+    // The loft leaves a 0.8 mm opening in the middle of the pupil.
+    // Close the front ring with the same vertices, UVs and eye weights.
+    if (hi) for (let j=1;j<segments-1;j++) eye.idx.push(pole,pole+j,pole+j+1);
     // upper lid: a shell over the eyeball with a rounded margin just over the iris; blink turns it down (morph)
     // Set the lash line on the rounded margin. The pupil needs to stay
     // visible under brow pinch and squint, including in three-quarter view.
@@ -339,7 +346,10 @@ export function buildHead(ctx) {
         const band = (0.0058 - 0.0034 * u) * thick, yb = yc + (rnd() - 0.5) * band;
         const ang = lerp(.86, 0.05, Math.min(1, u * 1.6)) - 0.35 * ss(0.6, 1, u) + (rnd() - 0.5) * 0.25; // from the horizontal, toward the tail
         const len = (0.0062 + 0.003 * rnd()) * (u < 0.15 ? 0.8 : 1);
-        const lift = 0.0005 + 0.0012 * rnd(), s0 = surfAt(sx * xb, yb, L, lift * 0.5), s1 = surfAt(sx * (xb + Math.cos(ang) * len), yb + Math.sin(ang) * len, L, lift + 0.0006);
+        // Seat the inner brow in the ridge, especially when it pinches.
+        const lift = 0.0005 + 0.0012 * rnd(), seat = .00085*ss(.62,0,u);
+        const s0 = surfAt(sx * xb, yb, L, lift * 0.5-seat);
+        const s1 = surfAt(sx * (xb + Math.cos(ang) * len), yb + Math.sin(ang) * len, L, lift + 0.0006-seat);
         const a = W(s0.p), b = W(s1.p), up = norm(cross(norm(sub(b, a)), s0.n));
         m.cone('brow', a, b, (0.00065 + 0.00029 * rnd()) * L.HS, { ratio: 0.55, U: up, V: s0.n, bone: headB, n: 3, rings: 1, tag: 'brow' + sd, pow: 1 });
       }
@@ -395,7 +405,12 @@ export function buildHead(ctx) {
     return { c: [0, y, L.zoff + S.cz * L.HS], U: [1, 0, 0], V: [0, 0, 1], ru: Math.max(0.002, S.w * L.HS * L.Fw * k + addR), rv: Math.max(0.002, S.d * L.HS * k + addR), e: S.e, mod: () => 1 };
   };
   const surf = (x, y, out = 0) => W(surfAt(x / (L.HS * L.Fw), (y - L.yE) / (L.HS * L.Fl), L, out / L.HS).p);
-  return { ring, surf, layout: L };
+  // Facial hair samples the same cheek profile and jaw blend as the skin.
+  const jawSurface = (y,phi) => {
+    const p = headPoint(y,phi,L);
+    return { point: W(p), jaw: jawW(p[0],y,phi) };
+  };
+  return { ring, surf, layout: L, jawSurface };
 }
 
 /** area weighted smooth normals; shared: pairs of vertex ids that are one point (a seam) */
@@ -430,10 +445,10 @@ export function faceTarget(name, p, tag, L) {
   const lowRaise = (a) => { if (low) addv(sub(rotX(p, ec, -a), p)); };
   // forehead and brow region motion (the skin over the brow carries the strands with it)
   const browField = (dy, dz, pinch) => {
-    const k = (brow ? 1 : near(L.eyeX, 0.02, 0.034, 0.016) * (y > 0.004 ? 1 : 0.35)) * (lid || lash || low ? 0.35 : 1);
+    const k = near(L.eyeX, 0.02, 0.034, 0.016) * (y > 0.004 ? 1 : 0.35) * (lid || lash || low ? 0.35 : 1);
     const inner = ss(0.05, 0.012, ax);
     addv([-sgn * 0.0028 * pinch * inner, dy + (-0.0032 * pinch * inner), dz], k);
-    if (!brow && dy > 0) addv([0, dy * 0.6 * ss(0.02, 0.05, y) * ss(0.11, 0.06, y) * G(x, 0.06), 0]); // the forehead lifts too
+    if (dy > 0) addv([0, dy * 0.6 * ss(0.02, 0.05, y) * ss(0.11, 0.06, y) * G(x, 0.06), 0]); // the forehead lifts too
   };
   switch (name) {
     case 'blink': lidTurn(1.0); lowRaise(0.12); addv([0, -0.0012 * near(L.eyeX, 0.011, 0.02, 0.006), 0]); break;

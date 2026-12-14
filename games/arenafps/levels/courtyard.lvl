@@ -117,23 +117,28 @@ rail -6 -16.2 6 -13.8 4.1
 rail -6 13.8 6 16.2 4.1
 rail -16.2 -6 -13.8 6 4.1
 rail 13.8 -6 16.2 6 4.1
+probe 0 PLAZA 0 0.8 0 1 -1
+probe 1 NORTH 0 0 -18 1 -1
+probe 2 SOUTH 0 0 18 1 -1
+probe 3 WEST -15 4.1 0 1 -1
+probe 4 EAST 15 4.1 0 1 -1
 crates -27.4 2 1.6 0
 barrels -26.6 12 0
 prop planter -28.6 0 -6 1.5708 1 1.0 1.6 2.2
 prop jersey -3.5 0 -12 0 1 2.0 0.8 0.6
-block metal -19 4.1 -19 2.4 1.6 2.4
+block roofvent -19 4.1 -19 2.4 1.6 2.4
 crates 27.4 2 1.6 0
 barrels 26.6 12 0
 prop planter 28.6 0 -6 1.5708 1 1.0 1.6 2.2
 prop jersey 3.5 0 -12 0 1 2.0 0.8 0.6
-block metal 19 4.1 -19 2.4 1.6 2.4
+block roofvent 19 4.1 -19 2.4 1.6 2.4
 crates -27.4 -2 1.6 0
 barrels -26.6 -12 0
 prop planter -28.6 0 6 1.5708 1 1.0 1.6 2.2
 prop jersey -3.5 0 12 0 1 2.0 0.8 0.6
-block metal -19 4.1 19 2.4 1.6 2.4
+block roofvent -19 4.1 19 2.4 1.6 2.4
 crates 27.4 -2 1.6 0
 barrels 26.6 -12 0
 prop planter 28.6 0 6 1.5708 1 1.0 1.6 2.2
 prop jersey 3.5 0 12 0 1 2.0 0.8 0.6
-block metal 19 4.1 19 2.4 1.6 2.4
+block roofvent 19 4.1 19 2.4 1.6 2.4

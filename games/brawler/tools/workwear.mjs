@@ -40,7 +40,26 @@ export function workwear(sp, pants) {
         - .19*bell(y-1,.07) - .20*bell(calf+.01,.034);
       seam = bell(f,.052);
       ink = .58*line(Math.abs(f)-.062,.014)*(.75+.25*Math.cos(y*572));
-      if (sp.name === 'mika') {
+      if (denim && side>0) {
+        // Curved front scoop with a second line of topstitching and
+        // the corners of the rear patch pockets, mirrored on each leg.
+        const lip = y-(.877+.11*front**2-.02*front);
+        const open = smooth(-.04,.04,f)*smooth(.91,.79,f);
+        const back = Math.max(Math.abs(f+.57)*.22-.063, Math.abs(y-.865)-.068+.024*Math.abs(f+.57));
+        const stitch = .72+.28*Math.cos(96*a+490*y);
+        seam += 1.7*bell(lip,.006)*open + .94*bell(back,.006);
+        ink = Math.max(ink,stitch*(open*(.76*line(lip+.009,.0025)+.47*line(lip+.018,.002))
+                    + .63*line(back+.009,.0025)));
+        wear -= .12*smooth(.006,-.006,back);
+      } else if ((sp.name === 'jet' || sp.name === 'dolly') && v>.872 && v<.95) {
+        // The two unfolded cargo panels occupy the strip above the waist.
+        const flap = u>.5, edge = Math.abs(u-(flap ? .74 : .24));
+        const hem = (v-(flap ? .903 : .888))*1.2;
+        seam = .68*bell(hem+.006,.004)+.73*bell(edge-.15,.012);
+        ink = .65*Math.max(line(hem,.0025),line((edge-.137)*.44,.002))*(.75+.25*Math.cos(280*u+370*v));
+        dye = flap ? .18 : .08;
+        wear = flap ? .09 : -.14+.20*bell(edge,.049);
+      } else if (sp.name === 'mika') {
         dye = .64*line(f,.28);
         ink = Math.max(ink,line(Math.abs(f)-.265,.03));
       }
@@ -57,7 +76,9 @@ export function workwear(sp, pants) {
         dye = smooth(.045,-.045,d);
         ink = line(d,.025);
       } else if (sp.name === 'jet') {
-        const sash = y-1.285-.178*side;
+        // Run both tapes below the shoulder fold. Above it the rings
+        // narrow into the collar and pull the diagonal up the neck.
+        const sash = y-1.231-.153*side;
         dye = Math.max(line(sash,.056),smooth(.055,-.06,d)*.83);
         ink = Math.max(line(sash-.052,.01),line(sash-.082,.006));
       } else if (sp.name === 'rook') {
@@ -75,9 +96,11 @@ export function workwear(sp, pants) {
     const high = Math.max(0,creases), low = Math.max(0,-creases);
     const light = .865 + .13*dirt + .16*fade + .085*grain + thread*(rib ? .063 : .032)
       + empty*(wear + high*.088 - low*.135 - .22*seam);
+    // The jersey and sleeve binding occupies a strip below the plain knit.
+    const trim = !pants && (sp.name === 'jet' || sp.name === 'rook') && v>.94 && v<.975;
     for(let j=0;j<3;j++) {
       const c = lerp(lerp(tone[j],binding[j],clamp(dye)*empty),piping[j],ink*empty);
-      t.a[j][i] = light*c;
+      t.a[j][i] = light*(trim ? (sp.name === 'rook' ? binding : piping)[j] : c);
     }
     t.height[i] = .048*thread + .032*grain + .18*dirt + (.44*creases+.18*seam+.08*ink)*empty;
     t.ao[i] = clamp(.975-empty*(.28*low+.23*seam));

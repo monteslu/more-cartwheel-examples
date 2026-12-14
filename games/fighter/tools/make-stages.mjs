@@ -103,7 +103,7 @@ const rims = (s, c, e) => {
     shadow_cascades: '3', shadow_distance: '40' });
   s.node('Env', 'WorldEnvironment', { background: col(lin([0.35, 0.55, 0.9])), ambient_color: col(lin([0.7, 0.8, 1])), ambient_energy: '0.1', sky_color: col(lin([0.55, 0.7, 1])),
     ground_color: col(lin([0.45, 0.38, 0.3])), hemi_energy: '0.86' });
-  s.node('Fog', 'HeightFog', { density: '0.014', height_falloff: '0.012', base_height: '-20', use_sky_color: 'true', sun_scatter: '0.35', sun_g: '0.7', max_opacity: '0.8', start_distance: '10', sky_distance: '500' });
+  s.node('Fog', 'HeightFog', { density: '0.010', height_falloff: '0.012', base_height: '-20', color: col([1.03,.65,.53]), use_sky_color: 'false', sun_scatter: '0.24', sun_g: '0.62', max_opacity: '0.94', start_distance: '10', sky_distance: '520' });
   s.node('Post', 'PostProcess', { tonemap: 'AGX', exposure: '0.95', bloom: 'true', bloom_intensity: '0.08', bloom_threshold: '1.1', bloom_knee: '0.6', ssao: 'true', ssao_radius: '0.7',
     ssao_intensity: '1.0', aa: 'SMAA', motion_blur: 'true', motion_blur_shutter: '0.3', vignette: 'true', vignette_intensity: '0.22', vignette_smoothness: '0.6', grade: 'true', lut: '"grades/day.cube"', grade_intensity: '0.75' });
   s.node('Camera', 'Camera3D', { position: v3([0, 1.6, 9]), fov: '34', near: '0.3', far: '900', interpolate: 'false' });

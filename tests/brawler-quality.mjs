@@ -1,15 +1,19 @@
 // Street Toughs has a program for everything it draws at every preset on both backends (tests/lib/quality-sweep.mjs): the waves and the boss of every stage, bodies down, every item, the creep's flash on every stage, and from the title by real input.
 //   node tests/brawler-quality.mjs
 import { sweep, mash } from './lib/quality-sweep.mjs';
+// Native warm-up spans the first few frames. Issue setup after the
+// autopilot registers its commands, preserving timed events in the wave.
+const setup = (s, wave, extra) => ['players 4', `stage ${s}`, `wave ${wave}`, ...extra]
+  .map((cmd, i) => cmd.startsWith('@') ? cmd : `@${60+i} ${cmd}`);
 const stage = (s, wave, extra = []) => ({
-  name: `stage ${s} ${wave === 4 ? 'boss' : `wave ${wave}`}`, app: 'brawler_auto', frames: 700, cmds: ['players 4', `stage ${s}`, `wave ${wave}`, ...extra],
-  reach: { 'game.stage': s, 'game.wave': (v) => v >= wave, 'game.ticks': (v) => v > 100, ...(extra.some((c) => /knockdown/.test(c)) ? { 'rag.made': (v) => v > 0 } : {}) }, show: ['game.ticks', 'game.wave', 'game.boss_hp', 'game.enemies', 'rag.made'],
+  name: `stage ${s} ${wave === 4 ? 'boss' : `wave ${wave}`}`, app: 'brawler_auto', frames: 700, cmds: setup(s, wave, extra),
+  reach: { 'game.stage': s, 'game.players': 4, 'game.wave': (v) => v >= wave, 'game.ticks': (v) => v > 100, ...(extra.some((c) => /knockdown/.test(c)) ? { 'rag.made': (v) => v > 0 } : {}) }, show: ['game.ticks', 'game.wave', 'game.boss_hp', 'game.enemies', 'rag.made'],
 });
 const props = ['item 0 0.8 0.5', 'item 1 -0.8 0.5', 'item 2 1.4 0.2', 'item 3 -1.4 0.2', 'item 4 0 -0.6'];
 // the creep on every stage, his coat thrown open on its new bones and again as he is knocked down
 const creep = (s) => ({
-  name: `stage ${s} creep`, app: 'brawler_auto', frames: 700, cmds: ['players 4', `stage ${s}`, 'wave 1', 'spawn 16 0.6 0.3', 'spawn 16 -0.6 -0.3', '@200 flash all', '@320 flash all', '@450 knockdown'],
-  reach: { 'game.stage': s, 'game.ticks': (v) => v > 100, 'game.creep': (v, st) => st['game.creep'][0] >= 2 && st['game.creep'][1] >= 2 }, show: ['game.ticks', 'game.creep', 'game.enemies', 'rag.made'],
+  name: `stage ${s} creep`, app: 'brawler_auto', frames: 700, cmds: setup(s, 1, ['spawn 16 0.6 0.3', 'spawn 16 -0.6 -0.3', '@200 flash all', '@320 flash all', '@450 knockdown']),
+  reach: { 'game.stage': s, 'game.players': 4, 'game.ticks': (v) => v > 100, 'game.creep': (v, st) => st['game.creep'][0] >= 2 && st['game.creep'][1] >= 2 }, show: ['game.ticks', 'game.creep', 'game.enemies', 'rag.made'],
 });
 sweep({
   game: 'brawler', tables: ['brawler'],

@@ -366,12 +366,12 @@ static void vault_walks(int side, mesh_build *lit, const float enamel[3]) {
 
 /* Windblown sedges in the damp joints between the stones. Root each
  * fan just below the soil. A few taller stems catch the low sun. */
-static void vault_sedge(float x, float z, float size, float seed) {
+static void vault_sedge_at(float x, float y, float z, float size, float seed) {
   mesh_build *b = &MB[K_FLOOR];
   for (int j=0; j<9; j++) {
     float a = seed + j*2.4f, u = cosf(a), v = sinf(a);
     float h = size*(.76f+.33f*sinf(2.78f*a));
-    t3_vec3 p = v3(x+u*.094f,-.024f,z+v*.094f), n = v3(.28f*u,.96f,.28f*v);
+    t3_vec3 p = v3(x+u*.094f,y-.024f,z+v*.094f), n = v3(.28f*u,.96f,.28f*v);
     t3_vec3 span = v3(.027f*v,0,-.027f*u);
     int k = mb_vert(b,v3sub(p,span),n,0,0);
     mb_vert(b,v3add(p,span),n,.03f,0);
@@ -380,6 +380,53 @@ static void vault_sedge(float x, float z, float size, float seed) {
     mb_color(b,k+1,.18f,.30f,.09f);
     mb_color(b,k+2,1.68f+.8f*u,2.27f,.63f);
     mb_tri(b,k,k+1,k+2);
+  }
+}
+
+static void vault_sedge(float x, float z, float size, float seed) {
+  vault_sedge_at(x,0,z,size,seed);
+}
+
+static float vault_deck(float x, float z) {
+  (void)x;
+  (void)z;
+  return 4.2f;
+}
+
+/* The exposed beds at the ends of the causeway erode into shelves.
+ * Terminate the deep columns below deck level. Separate, shallow caps
+ * keep the rock grain at walking scale and leave a view down the gorge. */
+static void vault_overlook(int side) {
+  uint32_t seed = side < 0 ? 793 : 1907, gravel = seed+304;
+  for (int i=0; i<11; i++) {
+    float x = -5.03f + 1.006f*i;
+    float z = side*(13.26f+.19f*sk_rnd(&seed));
+    float phase = 6.28f*sk_rnd(&seed);
+    float r = .96f+.24f*sk_rnd(&seed);
+    vault_crag(x,-18,z,r*1.19f,22.06f+.08f*sinf(phase),phase);
+    /* Bedrock overlaps the column shoulders even where the cap dips. */
+    vault_crag(x,.12f,z,r*.88f,4.06f+.08f*sinf(phase),phase+.67f);
+  }
+  for (int i=0; i<24; i++) {
+    float x = (i-11.5f)*.441f;
+    float roll = .5f+.5f*cosf(2.48f*x+side);
+    float shoulder = fmaxf(0,(fabsf(x)-2.1f)*.28f);
+    float h = .08f+roll*.18f+shoulder*(.27f+.65f*roll);
+    float phase = sk_rnd(&seed)*6.28f;
+    float r = .46f+.23f*sk_rnd(&seed)+.21f*shoulder;
+    float z = side*(13.35f+.23f*sinf(phase));
+    vault_crag(x,3.69f,z,r,.51f+h,phase);
+    if (h > .29f)
+      vault_crag(x+.19f,3.98f,z+side*.22f,r*.83f,.29f+h,phase+1.13f);
+    /* Loose chips and fans of grass occupy the last paving joint. */
+    for (int j=0; j<3; j++) {
+      float t = phase+j*2.4f;
+      float u = x+.19f*cosf(t), v = side*(12.66f+.22f*sinf(t));
+      float chip = .09f+.24f*sk_rnd(&seed);
+      ground_stone(u,v,chip,&gravel,vault_deck);
+      if (roll>.35f || shoulder>.42f)
+        vault_sedge_at(u-.16f,4.2f,v-.12f*side,.17f+.21f*roll+.14f*cosf(t),t);
+    }
   }
 }
 
@@ -460,6 +507,7 @@ static void dress_skyvault(void) {
     vault_walks(side,&lit,enamel);
     vault_banks(side,&lit,enamel);
     vault_shore(side);
+    vault_overlook(side);
     /* Suspended outer walks. Two arches carry each edge from the
      * abutments onto the piers. Keep supports below the walking plane. */
     for (int k = -1; k <= 1; k += 2) {
@@ -507,7 +555,6 @@ static void dress_skyvault(void) {
     for (int i = 0; i < 16; i++) {
       float t = i * 2.55f;
       vault_crag(i*.76f-5.7f, -1, -8.9f+side*3.02f, .56f+.17f*cosf(t), 4.8f+.3f*sinf(t), t);
-      vault_crag(i*.76f-5.7f, -18, side*13.2f, .92f+.24f*cosf(t), 22.3f+1.8f*sinf(t), t);
     }
   }
   /* Low fractured slabs hide the underside of the tiled walkway and

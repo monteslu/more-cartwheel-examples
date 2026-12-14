@@ -52,7 +52,7 @@ function gut(name) {
 
 /** along the shoulder line, seen from above: the run of shirt on top, from the neck out to where anything else is on top; metres on the scaled body */
 function panel(name) {
-  const M = load(name), ySh = M.wy('UpperArmL')[1], hits = new Map();
+  const M = load(name), ySh = M.wy('UpperArmL')[1], yHead = M.wy('Head')[1], hits = new Map();
   for (const p of M.prims) for (let t = 0; t < p.I.length; t += 3) {
     const [A, B, C] = [p.P[p.I[t]], p.P[p.I[t + 1]], p.P[p.I[t + 2]]];
     if (Math.max(A[1], B[1], C[1]) < ySh - 0.08 || Math.min(A[2], B[2], C[2]) > 0.012 || Math.max(A[2], B[2], C[2]) < -0.012) continue;
@@ -64,7 +64,9 @@ function panel(name) {
       const u = ((B[2] - C[2]) * (x - C[0]) + (C[0] - B[0]) * (z - C[2])) / d, v = ((C[2] - A[2]) * (x - C[0]) + (A[0] - C[0]) * (z - C[2])) / d, w = 1 - u - v;
       if (u < -1e-4 || v < -1e-4 || w < -1e-4) continue;
       const y = u * A[1] + v * B[1] + w * C[1], h = hits.get(xi);
-      if (!h || y > h.y) hits.set(xi, { y, mat: p.mat });
+      // Start the downward ray at the head joint. Glasses can cross
+      // the shoulder in plan view while sitting well above the collar.
+      if (y <= yHead && (!h || y > h.y)) hits.set(xi, { y, mat: p.mat });
     }
   }
   const xs = [...hits.keys()].sort((a, b) => a - b); let run = 0, best = 0;

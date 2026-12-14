@@ -69,7 +69,7 @@ static inline t3_vec3 look_dir(float yaw, float pitch) {
 
 /* ── gfx.c: procedural PBR textures and a mesh builder ── */
 enum { TEX_DIRT, TEX_CONCRETE, TEX_RUBBER, TEX_PAINT, TEX_RUST, TEX_STEEL, TEX_WOOD, TEX_GRAVEL, TEX_GRASS, TEX_CHAIN, TEX_GLASS, TEX_PRIMER,
-       TEX_SLAB, TEX_PANEL_STEEL, TEX_PANEL_TEAL, TEX_PANEL_RED, TEX_HAZARD, TEX_GRATE, TEX_TILES_SAND, TEX_TILES_SLATE, TEX_BLOCKS, TEX_PLASTER, TEX_TREAD, TEX_FORMED, TEX_WINDOWS, TEX_STREAM, TEX_GNEISS, TEX_FIELD, TEX_FIELDSTONE, TEX_TRUCK, TEX_KINDS };
+       TEX_SLAB, TEX_PANEL_STEEL, TEX_PANEL_TEAL, TEX_PANEL_RED, TEX_HAZARD, TEX_GRATE, TEX_TILES_SAND, TEX_TILES_SLATE, TEX_BLOCKS, TEX_PLASTER, TEX_TREAD, TEX_FORMED, TEX_WINDOWS, TEX_STREAM, TEX_GNEISS, TEX_FIELD, TEX_FIELDSTONE, TEX_TRUCK, TEX_WET_SLATE, TEX_KINDS };
 typedef struct tex_set { t3_texture *map, *normal, *rough, *ao; } tex_set;
 const tex_set *tex_get(int kind);
 void tex_anisotropy(float a); /* every set's anisotropic filtering (the graphics preset) */
@@ -102,7 +102,7 @@ void mb_csg(mesh_build *b, const struct cw_csg_mesh *m, float uv_m, const float 
 void mb_box(mesh_build *b, t3_vec3 centre, t3_quat q, t3_vec3 size, float uv_m, const float rgb[3]);
 /* the tint variation mb_box lays over big faces (0 = none): breaks up the tiling over tens of metres */
 extern float mb_macro;
-t3_texture *tex_schist(void);
+t3_texture *tex_schist(bool valley);
 t3_texture *tex_crags(float village, const mesh_build *grid, int cols, int rows);
 t3_texture *tex_clouds(float coverage, uint32_t seed);
 t3_texture *tex_flash(void); /* a muzzle flash star, white hot in the middle and orange out along its rays */
@@ -157,6 +157,7 @@ typedef struct road_vehicle {
   float aim_yaw, aim_pitch;
   bool rolling, brake;
   float steering, throttle, orbit, tilt, rpm, camera_yaw, arm;
+  float spray[2], powder[2]; /* rear tyre travel since the last burst */
   cw_voice motor;
 } road_vehicle;
 
@@ -228,6 +229,11 @@ typedef struct arena {
   t3_vec3 bounds_min, bounds_max;
   float kill_y;
   cw_node sails;
+  cw_node hoist;
+  int32_t rotor_count;
+  t3_geometry *sky_ground; /* borrowed from the skyline mesh, terrain comes first */
+  int ground_indices;
+  t3_attribute *rotor_positions; /* owned by the ventilation mesh */
   t3_vec3 mill_hub;
   t3_quat mill_yaw;
   cw_node cabins[2];      /* cable pivots on the two Skyvault lines */
@@ -263,8 +269,11 @@ bool tex_warm(int kind); /* a band of rows of a texture set a call; true when it
 void arena_free(void);
 void arena_cable_motion(int ticks);
 void arena_mill_motion(int ticks);
+void arena_hoist_motion(int ticks);
+void arena_vent_motion(int ticks);
 void arena_gi_quality(void); /* the effects preset's level look: the bounce light grid (Medium and up), the ceiling lamps' reach */
 void arena_ground_check(void);
+float arena_loose_soil(t3_vec3 at);
 void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_node post);
 
 /* a ray through the level (not fighters): true on a hit */

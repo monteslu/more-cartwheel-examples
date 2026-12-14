@@ -490,6 +490,19 @@
     "note": "The crowd answers a blow as a ripple out from it, each spectator late by their distance and in their own way: crowd.same is the most spectators that threw their arms up on one frame over two rounds of the self-playing match (a knockout and a super in them): 2, two standing at the same distance. Control: FIGHTER_CROWD_SYNC=1, the crowd as it was (every spectator hears an event at once and answers alike), which puts more on one frame."
   },
   {
+    "name": "fighter-dojo-crowd",
+    "app": "fighter_auto",
+    "frames": 2300,
+    "hosts": ["native"],
+    "env": { "FIGHTER_STAGE": "2" },
+    "maxGt16": 0.06,
+    "fields": ["game.stage", "game.round", "sim.hash", "crowd.drift_mm", "crowd.same", "fx.hits"],
+    "expect": { "game.stage": 2, "game.round": 2, "crowd.drift_mm": 0, "crowd.same": 2 },
+    "controlEnv": { "FIGHTER_CROWD_SYNC": "1" },
+    "webgpu": { "hosts": ["native"], "maxGt16": 0.06 },
+    "note": "Mirrored rows of students used to give four simultaneous cheers. Check the dojo through a second round, including ankle drift during recoil. The control synchronizes the whole audience."
+  },
+  {
     "name": "fighter-slowmo",
     "app": "fighter_auto",
     "frames": 3800,

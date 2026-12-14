@@ -29,7 +29,7 @@ GPL-2.0-or-later. Each game's `CREDITS` file says what is what.
 
 ### arenafps
 
-![arenafps: a cable car above the causeway at Skyvault](docs/screenshots/arenafps.jpg)
+![Arena FPS squad advancing on Crossroads below the Farmlands windmill](docs/screenshots/arenafps.jpg)
 
 This first-person shooter supports solo play with bots and split screen for
 up to four players. Bots use jump pads and drop from rooftops. Skyvault opens
@@ -42,7 +42,7 @@ for the full controls and mode rules.
 
 ### Street Toughs (brawler)
 
-![Street Toughs: four players fight outside the noodle shop in Back Alley](docs/screenshots/brawler.jpg)
+![Street Toughs players Rook, Mika and Jet fighting outside Neon Arcade](docs/screenshots/brawler.jpg)
 
 Street Toughs, a side-scrolling street brawler for one to four players on one shared
 screen. Four stages (an alley, the docks, an arcade and a roof), a crowd that
@@ -81,7 +81,7 @@ floors are made).
 
 ### fighter
 
-![fighter: Mara catches Grit in midair on the harbour rooftop](docs/screenshots/fighter.jpg)
+![Fighter match on the harbour rooftop as Mara lands a flying kick on Grit](docs/screenshots/fighter.jpg)
 
 A one-on-one fighting game: 2D rules, 3D look. Two players, or one against
 the computer. Five fighters, three stages, special moves on stick motions,

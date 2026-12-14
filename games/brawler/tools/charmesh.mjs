@@ -86,6 +86,10 @@ export class SkinMesh {
       }
       flip = s < 0;
     }
+    // Fill a closed loft's last ring after finding the outward winding.
+    // Use its UVs, weights and normals without a second seam.
+    if (closed && o.capEnd) for (let j=1;j<n-1;j++)
+      tris.push([idx(K-1,0),idx(K-1,j),idx(K-1,j+1)]);
     const N = P.map(() => [0, 0, 0]);
     for (const [a, b, c] of tris) {
       const fn = cross(sub(P[b], P[a]), sub(P[c], P[a]));
@@ -123,10 +127,11 @@ export class SkinMesh {
   capsule(mat, a, b, rA, rB, o = {}) {
     const d = sub(b, a), dir = norm(d);
     const [U, V] = o.U ? [o.U, o.V] : frame(dir);
+    const endRadius = o.endRadius ?? .0015;
     const hs = o.caps ?? 4, m = o.rings ?? 4, ratio = o.ratio ?? 1, rings = [], ts = [];
     for (let i = 0; i <= hs; i++) { const an = (Math.PI / 2) * (i / hs); rings.push({ c: sub(a, mul(dir, rA * Math.cos(an))), U, V, ru: Math.max(0.0015, rA * Math.sin(an)), rv: Math.max(0.0015, rA * Math.sin(an) * ratio), e: o.e, mod: o.mod }); ts.push(0); }
     for (let i = 1; i < m; i++) { const t = i / m; rings.push({ c: add(a, mul(d, t)), U, V, ru: lerp(rA, rB, t), rv: lerp(rA, rB, t) * ratio, e: o.e, mod: o.mod }); ts.push(t); }
-    for (let i = 0; i <= hs; i++) { const an = (Math.PI / 2) * (i / hs); rings.push({ c: add(b, mul(dir, rB * Math.sin(an))), U, V, ru: Math.max(0.0015, rB * Math.cos(an)), rv: Math.max(0.0015, rB * Math.cos(an) * ratio), e: o.e, mod: o.mod }); ts.push(1); }
+    for (let i = 0; i <= hs; i++) { const an = (Math.PI / 2) * (i / hs); rings.push({ c: add(b, mul(dir, rB * Math.sin(an))), U, V, ru: Math.max(endRadius, rB * Math.cos(an)), rv: Math.max(endRadius, rB * Math.cos(an) * ratio), e: o.e, mod: o.mod }); ts.push(1); }
     const w = o.weights ? (k, P, an) => o.weights(ts[k], P, an) : undefined;
     this.loft(mat, rings, { n: o.n ?? 14, ...o, weights: w });
   }

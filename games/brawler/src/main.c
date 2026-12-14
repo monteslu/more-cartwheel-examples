@@ -21,6 +21,7 @@
 #include "cartwheel/prompt.h"
 #include "cartwheel/core.h"
 #include "cartwheel/debug.h"
+#include "cartwheel/morph.h"
 #include "cartwheel/input.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/project.h"
@@ -284,12 +285,12 @@ static void cmd_botdmg(int argc, const char **argv, cw_reply *r) {
   if (argc > 1) g_bot_dmg = (float)atof(argv[1]);
   cw_reply_printf(r, "{\"botdmg\":%g}", g_bot_dmg);
 }
-/* hurtat <tick> <enemy> [knock 0-2]: at that fixed tick of the run, enemy slot N takes a blow (10 damage) from the left
+/* hurtat <tick> <enemy|p0> [knock 0-2]: at that fixed tick of the run, enemy slot N or player one takes a blow (10 damage) from the left
    (screenshots of the faces a hit brings out) */
 static struct { int64_t tick; int idx, knock; } hurts[8]; static int nhurts;
 static void cmd_hurtat(int argc, const char **argv, cw_reply *r) {
-  if (argc < 3) { cw_reply_error(r, "usage: hurtat <tick> <enemy> [knock]"); return; }
-  if (nhurts < 8) hurts[nhurts].tick = atoll(argv[1]), hurts[nhurts].idx = atoi(argv[2]) % MAXE, hurts[nhurts].knock = argc > 3 ? atoi(argv[3]) : 1, nhurts++;
+  if (argc < 3) { cw_reply_error(r, "usage: hurtat <tick> <enemy|p0> [knock]"); return; }
+  if (nhurts < 8) hurts[nhurts].tick = atoll(argv[1]), hurts[nhurts].idx = !strcmp(argv[2], "p0") ? -1 : abs(atoi(argv[2]) % MAXE), hurts[nhurts].knock = argc > 3 ? atoi(argv[3]) : 1, nhurts++;
   cw_reply_printf(r, "{\"ok\":1}");
 }
 /* legacyshake <0|1>: the old camera shake back (the camera gate's control only) */
@@ -353,6 +354,17 @@ static void cmd_spring(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, "{\"off\":[%.4f,%.4f,%.4f],\"swing\":%.3f,\"def\":%d,\"clip\":\"%s\"}", v[0], v[1], v[2], v[3], d, c);
 }
 static void cmd_legacygrab(int argc, const char **argv, cw_reply *r) { extern bool g_legacy_grab; g_legacy_grab = argc > 1 && atoi(argv[1]); cw_reply_printf(r, "{\"legacygrab\":%d}", g_legacy_grab); }
+/* Read back the weights on the displayed model after the blink mixer. */
+static void cmd_expression(int argc, const char **argv, cw_reply *r) {
+  int i = argc > 1 ? atoi(argv[1]) : 0;
+  if (i < 0 || i >= W.players || !W.p[i].model.id) { cw_reply_error(r, "no such player"); return; }
+  const ent *e = &W.p[i];
+  t3_object *model = cw_node3d_object(e->model);
+  if (!model) { cw_reply_error(r, "missing model"); return; }
+  cw_reply_printf(r, "{\"def\":%d,\"tick\":%d,\"clip\":\"%s\",\"effort\":%.4f,\"grin\":%.4f,\"snarl\":%.4f,\"anger\":%.4f}",
+    e->def,W.tick,e->clipname ? e->clipname : "",cw_morph_get(model,"effort"),cw_morph_get(model,"grin"),
+    cw_morph_get(model,"snarl"),cw_morph_get(model,"anger"));
+}
 static void cmd_pose(int argc, const char **argv, cw_reply *r) { /* pose <ent 0-3 fighters, 4+ enemies> <clip> [seconds into it]: holds a clip for close-ups */
   extern ent *g_pose_e; extern const char *g_pose_clip; static char clipn[32];
   if (argc < 3) { g_pose_e = NULL; g_pose_clip = NULL; cw_reply_printf(r, "{\"pose\":0}"); return; }
@@ -599,6 +611,7 @@ static void init(void *user) {
   cw_debug_command("legacygrab", "legacygrab <0|1>: the grab as it was (gate control only)", cmd_legacygrab);
   cw_debug_command("flash", "flash <ent>|all: a creep starts his flash now", cmd_flash);
   cw_debug_command("spring", "spring <ent> Belly: the belly spring's own offset, none of the clip in it (hair and coats: ik <model path>)", cmd_spring);
+  cw_debug_command("expression", "expression [seat]: current clip and guard expression weights", cmd_expression);
   cw_debug_command("pose", "pose <ent> <clip> [t]: hold a clip (no args: release)", cmd_pose);
   cw_debug_command("legacyhold", "legacyhold <0|1>: props upright by the hand as they were (gate control only)", cmd_legacyhold);
   cw_debug_command("legacyfill", "legacyfill <0|1>: the front fill light low in front of the near lane (gate control only)", cmd_legacyfill);
@@ -615,7 +628,7 @@ static void init(void *user) {
   cw_debug_command("legacylane", "legacylane <0|1>: no lane assist (gate control only)", cmd_legacylane);
   cw_debug_command("legacyair", "legacyair <0|1>: the old airborne stagger (gate control only)", cmd_legacyair);
   cw_debug_command("botdmg", "botdmg <k>: the bots' damage factor (3 default, 1 real)", cmd_botdmg);
-  cw_debug_command("hurtat", "hurtat <tick> <enemy> [knock]: a blow on an enemy at that tick", cmd_hurtat);
+  cw_debug_command("hurtat", "hurtat <tick> <enemy|p0> [knock]: a blow on an enemy or player one at that tick", cmd_hurtat);
   cw_debug_command("legacyshake", "legacyshake <0|1>: the old camera shake (gate control only)", cmd_legacyshake);
   cw_debug_command("blood", "blood <dx> <dz> <kind 0-2> [size]: a blood stain near the camera", cmd_blood);
   cw_debug_command("knockdown", "knockdown: knock every fighter and enemy down at once (ragdolls)", cmd_knockdown);
@@ -691,21 +704,30 @@ static void fixed_update(void *user, double dt) {
   publish();
 }
 #ifdef BRAWLER_AUTOPILOT
-/* BRAWLER_BENCH=1: every 120 frames one line of what the frame cost (tests/brawler-perf.mjs reads it): the draws and triangles,
+/* BRAWLER_BENCH=1: every 120 frames (2: every frame) report CPU mean
+   and peak over the window, current draws and triangles, and
    the pipeline's passes (GPU ms / CPU ms; GPU timers need CW_GPU_TIMERS=1) */
 static void bench_line(void) {
   static int on = -1, n;
-  if (on < 0) { const char *v = getenv("BRAWLER_BENCH"); on = v && atoi(v); }
-  if (!on || ++n % 120) return;
+  if (on < 0) { const char *v = getenv("BRAWLER_BENCH"); on = v ? atoi(v) : 0; }
+  if (!on) return;
+  static double total;
+  static float peak;
   cw_render3d_stats rs;
   cw_render3d_get_stats(cw_scene_app_tree(), &rs);
+  total += rs.cpu_ms;
+  if (rs.cpu_ms > peak) peak = rs.cpu_ms;
+  if (++n < (on == 2 ? 1 : 120)) return;
   int alive = 0;
   for (int i = 0; i < MAXE; i++) if (W.e[i].used && W.e[i].st != S_DEAD) alive++;
   const cw_pass_stat *ps;
   int np = cw_pipeline_pass_stats(cw_pipeline_of(cw_scene_app_tree()), &ps);
-  fprintf(stderr, "bench draws=%d tris=%d cpu3d_ms=%.2f enemies=%d stage=%d gpu_total=%.2f", rs.draw_calls, rs.triangles, rs.cpu_ms, alive, W.stage, cw_pipeline_gpu_ms(cw_pipeline_of(cw_scene_app_tree())));
+  fprintf(stderr, "bench draws=%d tris=%d cpu3d_ms=%.2f cpu3d_peak=%.2f enemies=%d stage=%d gpu_total=%.2f", rs.draw_calls, rs.triangles, total / n, peak, alive, W.stage, cw_pipeline_gpu_ms(cw_pipeline_of(cw_scene_app_tree())));
   for (int k = 0; k < np; k++)
     if (ps[k].ran && (ps[k].gpu_ms_avg > 0.02f || ps[k].cpu_ms_avg > 0.1f)) fprintf(stderr, " %s=%.2f/%.2f", ps[k].name, ps[k].gpu_ms_avg, ps[k].cpu_ms_avg);
+  total = 0;
+  peak = 0;
+  n = 0;
   fprintf(stderr, "\n");
 }
 #endif
@@ -714,7 +736,12 @@ static void sim_step(void) {
 #ifdef BRAWLER_AUTOPILOT
   if (run_ticks == 600 && !strcmp(inject(), "leak")) W.tokens_out++;
   if (run_ticks == knock_tick) knock_all();
-  for (int h = 0; h < nhurts; h++) if (run_ticks == hurts[h].tick && W.e[hurts[h].idx].used) { ent *v = &W.e[hurts[h].idx]; v->invuln = 0; ent_hurt(v, NULL, 10, hurts[h].knock, 0); }
+  for (int h = 0; h < nhurts; h++) if (run_ticks == hurts[h].tick) {
+    ent *v = hurts[h].idx < 0 ? &W.p[0] : &W.e[hurts[h].idx];
+    if (!v->used) continue;
+    v->invuln = 0;
+    ent_hurt(v, NULL, 10, hurts[h].knock, 0);
+  }
 #endif
   inputs in[MAXP];
   memset(in, 0, sizeof in);

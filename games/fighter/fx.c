@@ -87,15 +87,15 @@ static cw_node pnode(const char *name, const char *const *kv, int seed) {
 
 static const char *const SPARKS[] = { "amount", "48", "lifetime", "0.45", "lifetime_random", "0.4", "explosiveness", "1", "one_shot", "true", "emission_shape", "SPHERE",
   "emission_radius", "0.08", "spread", "180", "direction", "vec3(1, 0.3, 0)", "speed_min", "3", "speed_max", "10", "gravity", "vec3(0, -9, 0)", "damping", "0.8",
-  "draw_mode", "STRETCHED", "stretch", "0.08", "size", "0.028", "size_random", "0.4", "size_curve", "\"0 1, 0.6 0.8, 1 0.25\"", "color_ramp", "\"0 1 0.95 0.7 1, 0.3 1 0.55 0.12 1, 1 0.6 0.1 0.03 0\"", "energy", "7",
+  "draw_mode", "STRETCHED", "stretch", "0.023", "size", "0.019", "size_random", "0.4", "size_curve", "\"0 1, 0.6 0.8, 1 0.25\"", "color_ramp", "\"0 1 0.72 0.25 1, 0.27 1 0.33 0.055 0.9, 1 0.6 0.1 0.03 0\"", "energy", "4.4",
   "blend", "ADD", NULL };
 /* one soft flash at the contact, short and dim enough that its glow keeps its falloff (bright additive dots clip into flat discs) */
 static const char *const FLASHP[] = { "amount", "1", "lifetime", "0.09", "explosiveness", "1", "one_shot", "true", "emission_shape", "POINT", "speed_min", "0", "speed_max", "0",
   "size", "0.9", "size_curve", "\"0 0.5, 0.35 1, 1 0.6\"", "color_ramp", "\"0 1 0.95 0.85 0.9, 0.5 1 0.7 0.35 0.5, 1 1 0.45 0.15 0\"", "energy", "2.2", "blend", "ADD", NULL };
 /* impact lines: short fast streaks thrown out round the contact (they were round dots, which read as a ring of discs) */
 static const char *const RING[] = { "amount", "14", "lifetime", "0.16", "lifetime_random", "0.3", "explosiveness", "1", "one_shot", "true", "emission_shape", "RING", "emission_radius", "0.12",
-  "direction", "vec3(1, 0, 0)", "spread", "180", "speed_min", "9", "speed_max", "13", "damping", "7", "draw_mode", "STRETCHED", "stretch", "0.06", "size", "0.035",
-  "color_ramp", "\"0 1 0.95 0.8 1, 0.5 1 0.6 0.25 0.8, 1 0.9 0.3 0.1 0\"", "energy", "4", "blend", "ADD", NULL };
+  "direction", "vec3(1, 0, 0)", "spread", "180", "speed_min", "9", "speed_max", "13", "damping", "7", "draw_mode", "STRETCHED", "stretch", "0.033", "size", "0.026", "size_random", "0.35", "size_curve", "\"0 0.8, 0.24 1, 1 0.12\"",
+  "color_ramp", "\"0 1 0.94 0.66 1, 0.5 1 0.46 0.1 0.8, 1 0.9 0.3 0.1 0\"", "energy", "4", "blend", "ADD", NULL };
 /* dust kicked up along the floor: a few puffs of the engine's smoke flipbook (motion-blended frames), each turned and sized
  * at random, rolling out low and fading against the floor (soft), never a cloud of round blobs */
 static const char *const DUST[] = { "amount", "8", "lifetime", "0.9", "lifetime_random", "0.35", "explosiveness", "0.9", "one_shot", "true", "emission_shape", "BOX",
@@ -184,9 +184,9 @@ void fx_init(cw_node root) {
     cw_node_add_child(b, w);
     cw_node burst = cw_node_new("GPUParticles3D", "Burst");
     cw_node_add_child(b, burst);
-    static const char *const BURST[] = { "amount", "16", "lifetime", "0.2", "lifetime_random", "0.4", "explosiveness", "1", "one_shot", "true", "emission_shape", "SPHERE",
-      "emission_radius", "0.05", "spread", "180", "speed_min", "6", "speed_max", "12", "damping", "4", "draw_mode", "STRETCHED", "stretch", "0.05", "size", "0.04",
-      "color_ramp", "\"0 1 0.95 0.8 1, 0.5 1 0.6 0.2 0.9, 1 0.9 0.3 0.05 0\"", "energy", "6", "blend", "ADD", NULL };
+    static const char *const BURST[] = { "amount", "11", "lifetime", "0.2", "lifetime_random", "0.4", "explosiveness", "1", "one_shot", "true", "emission_shape", "SPHERE",
+      "emission_radius", "0.05", "spread", "180", "speed_min", "6", "speed_max", "12", "damping", "4", "draw_mode", "STRETCHED", "stretch", "0.034", "size", "0.029",
+      "color_ramp", "\"0 1 0.95 0.8 1, 0.5 1 0.6 0.2 0.9, 1 0.9 0.3 0.05 0\"", "energy", "4", "blend", "ADD", NULL };
     for (int k = 0; BURST[k]; k += 2) { const cw_prop *pp = cw_node_find_prop(burst, BURST[k], NULL); cw_value v; if (pp && pp->type == CW_T_ENUM) { cw_node_set(burst, BURST[k], cw_val_enum(BURST[k + 1])); continue; } if (pp && cw_value_parse(BURST[k + 1], pp->type, &v)) cw_node_set(burst, BURST[k], v); }
     cw_node_set(burst, "emitting", cw_val_bool(false)); cw_node_set(burst, "seed", cw_val_int(200 + i));
   }
@@ -347,10 +347,30 @@ static uint32_t light_tick;
 static void light(t3_vec3 p, float e, float cr, float cg, float cb) { if (flash_ok(light_tick)) light_raw(p, e, cr, cg, cb); }
 
 static const float PROJ_COL[FT_MAX_ROSTER][3] = { { 1, 0.45f, 0.1f }, { 0.9f, 0.7f, 0.3f }, { 0.2f, 0.9f, 1 }, { 0.5f, 1, 0.3f }, { 1, .28f, .74f } };
-void fx_event(const ft_game *g, const ft_event *e) {
+/* A jump strike sweeps through its hitbox. During hitstop attach the
+ * burst to the attacking boot or glove in the pose drawn this frame.
+ * Require the original melee box centre so simultaneous projectiles
+ * and late events keep their own coordinates. */
+static t3_vec3 air_contact(const ft_game *g, const ft_event *e, fighter_model *const models[2], t3_vec3 p) {
+  int a = 1-e->who;
+  const ft_fighter *f = &g->f[a];
+  ft_box b;
+  if (!models[a] || (f->mv!=M_JK && f->mv!=M_JP) || !ft_hitbox_active(g,a,&b) ||
+      (b.x0+b.x1)/2!=e->x || (b.y0+b.y1)/2!=e->y) return p;
+  bool kick = f->mv==M_JK;
+  int joint = kick ? (f->facing>0 ? J_FOOT_F : J_FOOT_B) : (f->facing>0 ? J_HAND_F : J_HAND_B);
+  t3_vec3 tip = model_joint(models[a],joint);
+  p.x = tip.x+.07f*f->facing;
+  p.y = tip.y;
+  return p;
+}
+
+static void fx_event(const ft_game *g, const ft_event *e, fighter_model *const models[2]) {
   light_tick = g->tick;
   if (e->type == EV_HIT || e->type == EV_BLOCK || e->type == EV_THROW || e->type == EV_WALL || e->type == EV_SUPER || e->type == EV_KO) fx_count_impact++;
   t3_vec3 p = { (float)e->x / 1000.0f, (float)e->y / 1000.0f, 0.15f };
+  if (models && (e->type==EV_HIT || e->type==EV_BLOCK))
+    p=air_contact(g,e,models,p);
   float k = (float)e->power;
   int who = e->who, other = 1 - e->who;
   switch (e->type) {
@@ -380,12 +400,23 @@ void fx_event(const ft_game *g, const ft_event *e) {
     /* outside the budget a blow is only its small spray: the ring, the embers and a heavy one's explosion (its burst and
      * shockwave) are bright enough over a fighter to read as a flash of their own when blows land seven times a second */
     if (lit) {
+      /* The long streaks follow the strike. Keep the shorter fragments
+         radial so the contact still reads against either silhouette. */
+      float dir = g->f[other].facing;
+      float rise = g->f[who].vy > 70 ? .26f : p.y < .65f ? -.10f : -.22f;
+      cw_node_set(FX.ring[r], "direction", cw_val_vec3(dir, rise, .12f));
+      cw_node_set(FX.ring[r], "spread", cw_val_float(big ? 29 : 22));
       if (!(fx_hitfx_off & 4)) at(FX.ring[r], p);
       if (big && !(fx_hitfx_off & 8)) at(FX.embers[FX.emi++ % 2], p);
       if (big && !(fx_hitfx_off & 16)) heavy_boom(p, true);
     }
     /* outside the budget: no light */
-    if (lit && !(fx_hitfx_off & 32)) light_raw(p, big ? 43 : light_hit ? 11 : 26, 1, light_hit ? 0.9f : 0.75f, light_hit ? 0.7f : 0.4f);
+    if (lit && !(fx_hitfx_off & 32)) {
+      /* Backlight the moving edges of the gloves and jaw. A light on
+         the camera side wipes out the expression through hitstop. */
+      t3_vec3 rim = { p.x, p.y, -.33f };
+      light_raw(rim, big ? 9 : light_hit ? 4 : 6, 1, light_hit ? .86f : .56f, light_hit ? .64f : .23f);
+    }
     /* the one hit: short and sharp on the light motor, a heavy hit (a launcher, a knockdown) with some weight under it */
     rumble(who, big ? 0.35f : 0.05f + 0.03f * k, big ? 0.85f : 0.35f + 0.1f * k, big ? 140 : 70 + 15 * (int)k);
     rumble(other, big ? 0.15f : 0, big ? 0.5f : 0.2f + 0.06f * k, big ? 80 : 50);
@@ -415,6 +446,8 @@ void fx_event(const ft_game *g, const ft_event *e) {
     rumble(who, 0.3f, 0.3f, 120); /* the super starts */
     at(FX.streaks[FX.sti++ % 2], (t3_vec3){ p.x, 1.0f, 0.2f });
     int r = FX.ri++ % 4;
+    cw_node_set(FX.ring[r], "direction", cw_val_vec3(1, 0, 0));
+    cw_node_set(FX.ring[r], "spread", cw_val_float(180));
     cw_node_set(FX.ring[r], "amount", cw_val_int(24));
     at(FX.ring[r], (t3_vec3){ p.x, 1.0f, 0.2f });
     light_raw((t3_vec3){ p.x, 1.2f, 1.0f }, 120, 0.7f, 0.8f, 1);
@@ -440,13 +473,13 @@ void fx_event(const ft_game *g, const ft_event *e) {
 
 
 void fx_update(float dt) { (void)dt; }
-void fx_frame(const ft_game *g, float dt) {
+void fx_frame(const ft_game *g, fighter_model *const models[2], float dt) {
   if (!FX.ready) return;
   RB.g = g, RB.now += dt;
   /* events since last call */
   uint32_t n = g->ev_seq;
   if (n - FX.seen > 64) FX.seen = n - 64;
-  while (FX.seen < n) { fx_event(g, &g->ev[FX.seen & 63]); FX.seen++; }
+  while (FX.seen < n) { fx_event(g, &g->ev[FX.seen & 63],models); FX.seen++; }
   { /* the test switch's fast combo: a heavy blow's effects on player 2 every fx_boom_every ticks */
     static uint32_t last;
     /* negative: flurries, a blow every -N ticks five times, a new flurry every 40 ticks */
@@ -455,7 +488,7 @@ void fx_frame(const ft_game *g, float dt) {
     if (fire && g->tick != last) {
       last = g->tick;
       ft_event e = { EV_HIT, 1, 3, 0, g->f[1].x, 1100, g->tick };
-      fx_event(g, &e);
+      fx_event(g, &e,NULL);
     }
   }
   /* projectiles carry their glow */

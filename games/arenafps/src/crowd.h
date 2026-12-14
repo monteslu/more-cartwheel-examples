@@ -17,7 +17,7 @@ void crowd_reset(void);
 
 /* what it draws, last tick (debug fields) */
 typedef struct crowd_stats {
-  int32_t figures, alive, flashes, tracers, blasts, draws;
+  int32_t zones, figures, alive, flashes, tracers, blasts, draws;
 } crowd_stats;
 extern crowd_stats CROWD_ST;
 

@@ -9,7 +9,7 @@ function action(seat, motion) {
     const n = rows.length,
       j = Math.floor(n / 2),
       d = motion[j];
-    rows.push([...f['fighter.move'], ...f['sim.fstate'], ...f['fighter.pair']]);
+    rows.push([...f['fighter.move'], ...f['sim.fstate'], ...f['fighter.pair'], ...f['fighter.grip']]);
     if (n === (motion.length === 6 ? 58 : 54)) return { stop: true, result: rows };
     const pad = {
       left: '14'.includes(d),
@@ -24,6 +24,17 @@ function action(seat, motion) {
 function check(result, seat, slot) {
   const held = result.filter((r) => r[3 - seat] === 13); // S_THROWN
   assert.equal(held.length, 14);
+  // fighter.grip reports seat zero. At the top of the lift both
+  // index pads should hook around the other character.
+  if (!seat) for (const h of [0,1]) {
+    const grip = held[8].slice(36);
+    const joint = n => grip.slice(n,n+3);
+    const base = joint(13*h+1), tip = joint(13*h+4), hinge = joint(26+3*h);
+    const axis = (a,b) => a.map((x,i)=>x-b[i]);
+    const u = axis(hinge,base), v = axis(tip,hinge);
+    const cos = u.reduce((sum,x,i)=>sum+x*v[i],0)/(Math.hypot(...u)*Math.hypot(...v));
+    assert.ok(cos>.53 && cos<.80,'missing or excessive fingertip bend during lift '+cos);
+  }
   const actor = held.map((r) => r.slice(4 + 16 * seat));
   const carried = held.map((r) => r.slice(20 - 16 * seat));
   for (let t = 0; t < held.length; t++) {
@@ -81,7 +92,7 @@ try {
         ]);
         const { result } = await rd.policy(
           action,
-          { fields: ['sim.fstate', 'fighter.move', 'fighter.pair'], every: 1, maxFrames: 60 },
+          { fields: ['sim.fstate', 'fighter.move', 'fighter.pair', 'fighter.grip'], every: 1, maxFrames: 60 },
           i,
           motion,
         );

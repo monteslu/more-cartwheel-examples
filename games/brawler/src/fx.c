@@ -228,6 +228,11 @@ void fx_init(void) {
   }
 }
 
+/* The decal box projects onto any surface inside it. Centre the
+ * rings on the roadway, clear of the tops of shoes and dropped props.
+ * Include the drain grates 2 cm above the road. */
+static const float ring_depth = .054f;
+
 /* danger rings: a red ring added to the street under a heavy attack (k is its brightness, 0 hides it) */
 enum { NWARN = 9 }; /* 0-7 enemies' heavy blows, 8 the set piece's mark */
 static cw_node warn[NWARN];
@@ -250,8 +255,8 @@ void fx_warn(int slot, float x, float z, float sx, float sz, float k) {
     if (warn_k[slot] != 0) { cw_node_set(d, "size", cw_val_vec3(0.01f, 0.01f, 0.01f)); cw_node3d_set_position(d, (t3_vec3){ 0, -20, 0 }); warn_k[slot] = 0; }
     return;
   }
-  cw_node3d_set_position(d, (t3_vec3){ x, 0.2f, z });
-  cw_node_set(d, "size", cw_val_vec3(sx * 2, sz * 2, 0.5f));
+  cw_node3d_set_position(d, (t3_vec3){ x, 0, z });
+  cw_node_set(d, "size", cw_val_vec3(sx * 2, sz * 2, ring_depth));
   cw_node_set(d, "color", cw_val_color(1, 0.22f, 0.08f, k));
   warn_k[slot] = k;
 }
@@ -271,14 +276,14 @@ void fx_player_ring(int i, float x, float z, float k) {
     cw_node_set(d, "texture", cw_val_string("decals/player.png"));
     cw_node_set(d, "blend", cw_val_enum("ADD"));
     cw_node3d_set_rotation(d, (t3_vec3){ -1.5708f, 0, 0 });
-    cw_node_set(d, "size", cw_val_vec3(1.1f, 0.72f, 0.5f));
+    cw_node_set(d, "size", cw_val_vec3(1.1f, 0.72f, ring_depth));
   }
 #ifdef BRAWLER_AUTOPILOT
   { static int nohud = -1; if (nohud < 0) nohud = getenv("BRAWLER_NOHUD") != NULL; if (nohud) k = 0; } /* key art: no rings either */
 #endif
   if (k <= 0) { cw_node3d_set_position(d, (t3_vec3){ 0, -20, 0 }); return; }
   g_rings++;
-  cw_node3d_set_position(d, (t3_vec3){ x, 0.2f, z });
+  cw_node3d_set_position(d, (t3_vec3){ x, 0, z });
   cw_node_set(d, "color", cw_val_color(PLAYER_COL[i][0], PLAYER_COL[i][1], PLAYER_COL[i][2], 0.75f * k));
 }
 

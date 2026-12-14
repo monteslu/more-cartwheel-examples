@@ -38,9 +38,11 @@ try {
     lamps(at,0,0);
     assert.equal(start.driver,start.seat);
     assert.equal(start.wheels,4);
+    assert.equal(start.tyreParticles,0);
     await rd.seq([[forward,95]]);
     const run=await read();
     lamps(run,0,0);
+    assert.ok(run.tyreParticles>0);
     console.log(gpu,'run',run);
     assert.ok(run.speed>6 && distance(at,run)>6 && run.gap<.05);
     await rd.seq([[{axes:{ly:-.7,lx:.8}},40]]);
@@ -50,6 +52,7 @@ try {
     await rd.seq([[brake,100]]);
     const stopped=await read();
     lamps(stopped,1,0);
+    assert.equal(stopped.tyreParticles,0);
     assert.ok(Math.abs(stopped.speed)<.6);
     await checkDraws();
     await rd.seq([[{axes:{ly:1}},42]]);
@@ -69,6 +72,7 @@ try {
       const first=await read(),second=await read(1,1);
       console.log(gpu,map,'split',first,second);
       assert.equal(first.driver,a.seat);
+      assert.equal(first.tyreParticles,0);
       assert.equal(second.driver,b.seat);
       assert.notEqual(first.driver,second.driver);
       for(const t of [first,second]) assert.ok(t.driverTick>0 && t.wheelError<.001);

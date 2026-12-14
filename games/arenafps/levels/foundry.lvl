@@ -111,25 +111,25 @@ crates -16 -9.5 -0.2 0
 barrels -21.4 9 0
 barrels -26.4 -14 0
 prop jersey -9 0 -4.8 0 1 2.0 0.8 0.6
-block metal -21 4.1 -16 2.4 1.6 2.4
-block metal -4 4.1 -25.8 2.4 1.6 2.4
+block cooler -21 4.1 -16 2.4 1.6 2.4
+block cooler -4 4.1 -25.8 2.4 1.6 2.4
 crates 16 -9.5 0.2 0
 barrels 21.4 9 0
 barrels 26.4 -14 0
 prop jersey 9 0 -4.8 0 1 2.0 0.8 0.6
-block metal 21 4.1 -16 2.4 1.6 2.4
-block metal 4 4.1 -25.8 2.4 1.6 2.4
+block cooler 21 4.1 -16 2.4 1.6 2.4
+block cooler 4 4.1 -25.8 2.4 1.6 2.4
 crates -16 9.5 -0.2 0
 barrels -21.4 -9 0
 barrels -26.4 14 0
 prop jersey -9 0 4.8 0 1 2.0 0.8 0.6
-block metal -21 4.1 16 2.4 1.6 2.4
-block metal -4 4.1 25.8 2.4 1.6 2.4
+block cooler -21 4.1 16 2.4 1.6 2.4
+block cooler -4 4.1 25.8 2.4 1.6 2.4
 crates 16 9.5 0.2 0
 barrels 21.4 -9 0
 barrels 26.4 14 0
 prop jersey 9 0 4.8 0 1 2.0 0.8 0.6
-block metal 21 4.1 16 2.4 1.6 2.4
-block metal 4 4.1 25.8 2.4 1.6 2.4
+block cooler 21 4.1 16 2.4 1.6 2.4
+block cooler 4 4.1 25.8 2.4 1.6 2.4
 prop console 0 2.0 -3.0 0 1 0.9 1.1 0.5
 prop console 0 2.0 3.0 3.1416 1 0.9 1.1 0.5

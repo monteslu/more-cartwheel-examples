@@ -16,6 +16,7 @@
 #include "cartwheel/vfs.h"
 #include "cartwheel/skeleton.h"
 #include "game.h"
+#include "cartwheel/math.h"
 
 world_t W;
 bool g_legacy_bounce; /* autopilot debug "legacybounce 1": a body knocked into the picture's edge or a prop stops against it (the bounce gate's control) */
@@ -32,6 +33,7 @@ bool g_legacy_grab; /* autopilot debug "legacygrab 1": the grab as it was (the a
 bool g_legacy_throw; /* autopilot debug "legacythrow 1": the old thrown-body test (it hit the fighters, never the enemies): the throw gate's control */
 bool g_log_frozen; /* autopilot BRAWLER_LOG: name every enemy that stood frozen a second */
 float g_cam[3] = { 1, 0, 0 };
+ent *g_pose_e; const char *g_pose_clip; /* debug "pose <ent> <clip>": that body holds that clip (close-ups) */
 bool g_freeze;
 static cw_crowd crowd;
 static cw_navmesh navm;
@@ -88,7 +90,9 @@ const atk_data ATK[] = {
 static bool heavy_atk(int k) { return k == A_SLAM || k == A_SWING || k == A_BSPIN || k == A_RUSH || k == A_FLICK || k == A_HAYMAKER || k == A_BARGE || k == A_FLASH; }
 
 /* ── character rigs: a pool per model, so a spawn never parses a glb twice ── */
-typedef struct rig { int def; bool busy; cw_node root, model, anim, wnode, wmodel, blob, shield; const t3_gltf *gltf; spring_rig sr; int wkind; cw_node gore[3], contact[2];
+typedef struct rig { int def; bool busy; cw_node root, model, anim, wnode, wmodel, blob, shield; const t3_gltf *gltf; spring_rig sr; int wkind; cw_node gore[3], contact[2], arc;
+  t3_vec3 ankle[2];
+  t3_quat ankle_rot[2];
   /* the held prop rides the right hand: Skeleton3D under the model, a BoneAttachment3D on HandR and under it the grip (a
      Node3D at the prop's fixed place in the fist), which holds the prop's model. grip_kind: the prop the grip is set for */
   cw_node skel, hand, grip; int hand_bone, grip_kind; t3_vec3 grip_s;
@@ -240,6 +244,13 @@ static rig *rig_get(int def) {
      pooled rigs take their contacts with them. The crowd shares the
      broader body shadow only. */
   if (def <= D_JET || def == D_DOLLY) {
+    r->arc = cw_node_new("Trail3D", "Swing");
+    cw_node_set(r->arc, "length", cw_val_int(5));
+    cw_node_set(r->arc, "width", cw_val_float(.078f));
+    cw_node_set(r->arc, "color", cw_val_color(1,.81f,.54f,.24f));
+    cw_node_set(r->arc, "color_ramp", cw_val_string("0 1 1 1 .65, .25 1 1 1 1, 1 1 .68 .35 0"));
+    cw_node_set(r->arc, "emitting", cw_val_bool(false));
+    cw_node_add_child(r->root, r->arc);
     for (int k = 0; k < 2; k++) {
       cw_node n = r->contact[k] = cw_node_new("Node3D", k ? "SoleR" : "SoleL");
       cw_node_add_child(r->root, n);
@@ -272,6 +283,14 @@ static rig *rig_get(int def) {
   for (int i = 0; i < r->gltf->animation_count; i++) {
     cw_anim a = cw_anim_from_t3_clip(r->gltf->animations[i], "Model");
     cw_anim_set_stored(a, false);
+    /* Hold the planted recovery while the guard fades in. Repeating the
+     * first dash frames here brings the striking knee back up. */
+    const char *clip = r->gltf->animations[i]->name;
+    bool hero = def == D_ROOK || def == D_MIKA || def == D_JET || def == D_DOLLY;
+    /* Hold the last key if hit stop outlasts a short move. */
+    if (!strcmp(clip,"dashkick") || !strcmp(clip,"land") ||
+        !strcmp(clip,"airreturn") || !strcmp(clip,"dropkick") || (hero && !strncmp(clip,"hit",3)))
+      cw_anim_set_loop(a,CW_LOOP_NONE);
     /* the hit windows live in ATK (fixed ticks, so the simulation never waits on the render-side animation clock);
        a clip shorter than its window would swing at the air: say so once per model */
     for (int k = 1; k < A_COUNT && !clip_checked[def]; k++)
@@ -309,8 +328,10 @@ static rig *rig_get(int def) {
 }
 
 /* idle variety: a neck roll now and then, light fighters bounce on their toes (clip names only, not simulation) */
+static const char reset_guard[] = "idle2";
 static const char *idle_clip(const ent *e) {
-  if ((W.tick + e->idx * 97 + e->def * 31) % 720 < 120) return "idle2";
+  if ((W.tick + e->idx * 97 + e->def * 31) % 720 < 120 ||
+      (e->player && e->clipname == reset_guard && W.tick - e->guard_start < 2 * TPS)) return reset_guard;
   if (e->def == D_ARTHUR) return "idle_boxer"; /* fists up, a bounce on his toes */
   return (e->def == D_JET || e->def == D_MIKA || e->def == D_PUNK || e->def == D_RUNNER) ? "idle3" : "idle";
 }
@@ -408,6 +429,65 @@ static void gore_stamp(ent *e, int what) {
   }
   r->gore[what] = d;
 }
+static const char dropkick[] = "dropkick", retract[] = "airreturn", flying[] = "jumpkick";
+
+/* Count the same integration steps as S_JUMP. Twelve ticks leave time
+ * for a full extension and seven ticks to draw the rear foot back. */
+static const float jump_fall = 18.0f / TPS;
+static int air_ticks(const ent *e) {
+  if (e->vy >= 0) return 12;
+  float y=e->y, vy=e->vy;
+  int left=0;
+  while (left < 12 && y > 0) {
+    y += vy/TPS;
+    vy -= jump_fall;
+    left++;
+  }
+  return left;
+}
+
+/* The animation player keeps running during hit stop. Finish the
+ * extension on contact, hold it, then spend the remaining fall on the
+ * return. Another player's hit can also stop the clock mid-kick. */
+static void air_sync(ent *e) {
+  if (e == g_pose_e || !e->anim.id) return;
+  bool short_kick=e->clipname==dropkick;
+  if (!short_kick && e->clipname!=retract && e->clipname!=flying) return;
+  float tick = (float)cw_anim_player_position(e->anim)*TPS;
+  float speed = 1;
+  if (W.hitstop) {
+    float peak = short_kick ? 4 : 5;
+    speed = e->hitmask && e->clipname!=retract ? cw_clampf(peak-tick,0,1.5f) : 0;
+  } else if (short_kick) {
+    int left = air_ticks(e);
+    speed = left ? fmaxf(0,8-tick)/left : 0;
+  }
+  cw_node_set(e->anim,"speed_scale",cw_val_float(speed));
+}
+
+/* Sample the extension, leaving the return clean. The node inherits
+   facing and squash from the rig, Trail3D retains the path in world space. */
+static void swing_sync(const ent *e, rig *r) {
+  const char *bone = NULL;
+  t3_vec3 offset = {0};
+  if (e->player && e->st == S_ATK && !W.hitstop && e->t >= ATK[e->atk].a0-5 && e->t <= ATK[e->atk].a1) {
+    switch (e->atk) {
+    case A_PUNCH2: bone = "HandL"; break;
+    case A_PUNCH1:
+    case A_SPIN: bone = "HandR"; break;
+    case A_LAUNCH:
+    case A_DASH:
+    case A_KICK:
+      bone = "FootR";
+      offset = (t3_vec3){0,-.03f,.13f};
+      break;
+    default: break;
+    }
+  }
+  if (bone) cw_node3d_set_position(r->arc, rig_bone_point(&r->sr, bone, offset));
+  cw_node_set(r->arc, "emitting", cw_val_bool(bone != NULL));
+}
+
 /* secondary motion: every live character's springs, once per fixed tick after the animation */
 float g_spring_motion; /* debug: summed speed of every spring tip, so a probe can see the springs move */
 void chars_secondary(void) {
@@ -425,10 +505,14 @@ void chars_secondary(void) {
         u = L > 0 ? (float)(cw_anim_player_position(e->anim) / L) : 0;
         if (u > 1) u = 1;
       }
-      face_express(sr, e->clipname, u, g_pick.on && i < W.players ? g_heroes[i] : -1);
+      face_express(sr, e->clipname, u, i < W.players ? e->def : -1);
     }
     for (int k = 0; k < SB_MAX; k++) if (sr->b[k].bone) g_spring_motion += fabsf(sr->b[k].V.x) + fabsf(sr->b[k].V.y) + fabsf(sr->b[k].V.z);
+    if (e->player && e->st == S_JUMP && e->atk == A_JKICK) air_sync(e);
     rig *rg = &RIGS[rig_of[i]];
+    /* The frame callback runs after the 3D pass. Update the trail here
+       so the tip follows this tick's pose even on a fast extension. */
+    if (rg->arc.id) swing_sync(e, rg);
     if (rg->skirt && rg->hips) { /* plumb while the hips stand, along the legs as the body goes down */
       const t3_mat4 *hw = &rg->hips->matrix_world;
       float sy = sqrtf(hw->e[4] * hw->e[4] + hw->e[5] * hw->e[5] + hw->e[6] * hw->e[6]);
@@ -462,18 +546,18 @@ void char_free(ent *e) {
   RIGS[rig_of[ent_index(e)]].busy = false;
   e->root = (cw_node){ 0 };
 }
-ent *g_pose_e; const char *g_pose_clip; /* debug "pose <ent> <clip>": that body holds that clip (close-ups) */
 void char_play(ent *e, const char *clip, float blend) {
   if (!e->anim.id) return;
   if (e == g_pose_e && g_pose_clip) clip = g_pose_clip;
   if (e->clipname == clip) return;
   if (e->st != S_WALK && e->st != S_IDLE) {
     e->stride_yaw = 0;
-    e->settle = 0;
+    e->settle = e->transfer = 0;
     if (e->st != S_ATK) e->turn_yaw = 0;
   }
   cw_node_set(e->anim, "speed_scale", cw_val_float(1));
   e->clipname = clip;
+  if (clip == reset_guard) e->guard_start = W.tick;
   cw_anim_player_play(e->anim, clip, blend);
   cw_anim_player_seek(e->anim, 0, false);
 }
@@ -773,12 +857,17 @@ void ent_hurt(ent *v, ent *a, float dmg, int knock, float fx) {
   } else if (!armour || v->st != S_ATK) {
     /* bosses and the mini boss do not flinch out of an attack (nor the heckler out of his haymaker) */
     if (!(armour && v->st == S_ATK)) {
+      /* Give an extended kicking leg time to fold back under the hips.
+         Dolly uses the same attack slot for a planted headbutt. */
+      bool kicking = v->player && v->st == S_ATK && v->atk == A_KICK && v->def != D_DOLLY;
+      bool extended = kicking && v->t >= 15 && v->t <= 22;
       v->st = S_HIT, v->t = 0;
       v->stun = knock >= 1 ? 22 : 15;
       v->x += (float)dir * 0.18f;
       bool body = a && (a->atk == A_KICK || a->atk == A_KNEE || a->atk == A_CHARGE || a->atk == A_SWING);
       int tp = v->player ? FACE_PLAIN : temper_of(v->def);
-      char_restart(v, tp == FACE_FEAR ? "react_fear" : tp == FACE_ANGER ? "react_rage" : tp == FACE_BLISS ? "react_bliss" : knock >= 1 ? "hit_hard" : body ? "hit_gut" : "hit", 0.02f);
+      if (extended) char_restart(v, knock >= 1 ? "hit_hard_kick" : body ? "hit_gut_kick" : "hit_kick", .04f);
+      else char_restart(v, tp == FACE_FEAR ? "react_fear" : tp == FACE_ANGER ? "react_rage" : tp == FACE_BLISS ? "react_bliss" : knock >= 1 ? "hit_hard" : body ? "hit_gut" : "hit", kicking ? .145f : .02f);
     }
   }
   if (v->st == S_FALL && v->hp > 0 && (launch || juggled)) { /* up it goes, close in front, open to more */
@@ -823,7 +912,7 @@ static void start_attack(ent *e, akind k) {
     /* The advancing steps already start in guard. Finish blending
      * before the first tick of travel so the rear shoe stays planted. */
     bool step = k == A_PUNCH1 || k == A_PUNCH2 || k == A_BACK;
-    char_restart(e, atk_clip(e, k), step ? 1.0f / TPS : 0.04f);
+    char_restart(e, atk_clip(e, k), step ? 1.0f / TPS : k == A_DASH ? DASH_BLEND_TICKS / (float)TPS : 0.04f);
   }
   if (k == A_SLAM || k == A_SPIN || k == A_BSPIN) sfx(SFX_WHIFF);
   if (k == A_HAYMAKER) W.heckler.hay++;
@@ -1143,19 +1232,56 @@ static void player_start_attack_ground(ent *e, const inputs *in) {
 
 static const char land[] = "land";
 
+/* Keep the departing stance in street space. One leg pushes off
+ * while the other takes the first step of the incoming gait. */
+static void start_transfer(ent *e, float x, float z, float dx, float dz) {
+  if (!e->anim.id || e == g_pose_e || e->turn_yaw || g_freeze) return;
+  rig *r = &RIGS[rig_of[ent_index(e)]];
+  /* Stick chatter must not pin a shoe over successive gait changes. */
+  if (e->transfer > TRANSFER_TICKS-5 || !r->contact[0].id || !r->contact[1].id) return;
+  float yaw = ent_yaw(e);
+  t3_quat q = cw_quat_axis_angle_det((t3_vec3){0,1,0},yaw);
+  float score[2];
+  for (int i = 0; i < 2; i++) {
+    /* The animation clock has advanced since the last rendered frame. */
+    t3_vec3 p = t3_vec3_apply_quat(r->ankle[i],q);
+    t3_quat rot = r->ankle_rot[i];
+    e->push_pos[i] = (t3_vec3){x+p.x,p.y,z+p.z};
+    e->push_rot[i] = t3_quat_multiply(q,rot);
+    /* Prefer the lower shoe, then the one ahead of the centre
+     * so the hip can pass over its planted ankle. */
+    score[i] = p.y - (dx*p.x+dz*p.z)*.7f;
+  }
+  e->support = score[1] < score[0];
+  e->transfer = TRANSFER_TICKS;
+}
+
 /* Animation follows the part of the requested step that fits inside the
  * street. Leave the simulation's collision and attack order unchanged. */
-static void player_stride(ent *e, float x0, float z0) {
+static void street_stride(ent *e, float x0, float z0) {
   static const char shuffle[] = "shuffle", walk[] = "walk", run[] = "run", side[] = "sidestep";
-  float z = clampf(e->z, -LANE_Z, LANE_Z);
-  float hw = view_halfw(z, 1.0f) - .6f;
-  float dx = clampf(e->x, W.cam_x - hw, W.cam_x + hw) - x0;
+  float x = e->x, z = e->z;
+  if (e->player) {
+    z = clampf(z, -LANE_Z, LANE_Z);
+    float hw = view_halfw(z, 1.0f) - .6f;
+    x = clampf(x, W.cam_x - hw, W.cam_x + hw);
+  }
+  float dx = x - x0;
   float dz = z - z0;
   float speed = TPS * sqrtf(dx*dx + dz*dz);
-  if (speed <= .025f) {
-    if (e->clipname == walk || e->clipname == shuffle || e->clipname == run || e->clipname == side)
+  if (e->transfer) e->transfer--;
+  bool moving = e->clipname == walk || e->clipname == shuffle || e->clipname == run || e->clipname == side;
+  /* At a curb the last partial step can be shorter than the pose
+   * clock already advanced. Catch the shoe on that tick. */
+  bool curb = z != e->z && fabsf(dx)*TPS <= .025f;
+  /* Avoidance makes tiny corrections even when a slot is occupied.
+   * Settle into guard instead of holding a knee up at near-zero speed. */
+  float stop = e->player ? .025f : moving ? .16f : .29f;
+  if (speed <= stop || curb) {
+    if (moving && e->player) {
+      start_transfer(e,x0,z0,dx,dz);
       e->settle = 8;
-    else if (e->settle) e->settle--;
+    } else if (e->settle) e->settle--;
     if (e->clipname != land || cw_anim_player_position(e->anim) >= 16.0f / TPS)
       char_play(e, idle_clip(e), .12f);
     e->stride_yaw *= .68f;
@@ -1172,8 +1298,9 @@ static void player_stride(ent *e, float x0, float z0) {
   const char *gait = lateral ? side : speed > (e->clipname == run ? 2.10f : 2.45f) ? run :
                      speed > (e->clipname == shuffle ? 1.15f : .95f) ? walk : shuffle;
   bool pivot = false;
-  if (e->anim.id && e != g_pose_e && gait != e->clipname &&
-      (e->clipname == side || e->clipname == walk || e->clipname == run || e->clipname == shuffle)) {
+  if (e->player && gait != e->clipname && (moving || e->clipname == idle_clip(e)))
+    start_transfer(e,x0,z0,dx,dz);
+  if (e->anim.id && e != g_pose_e && gait != e->clipname && moving) {
     /* All cycles start on the left foot. Carry phase through a blend. */
     pivot = (e->clipname == side) != lateral;
     float from = cw_anim_length(cw_anim_player_get(e->anim, e->clipname));
@@ -1253,11 +1380,12 @@ static void player_update(int pi, const inputs *in) {
     if (mx < -0.2f) e->face = -1;
     bool mv = mx * mx + mz * mz > 0.04f;
     e->st = mv ? S_WALK : S_IDLE;
-    player_stride(e, x0, z0);
+    street_stride(e, x0, z0);
     /* Gameplay turns immediately. Swing through the camera-facing side,
      * retaining the current angle if the stick reverses again mid-step. */
     if (e->face != facing && !g_freeze) e->turn_yaw += (float)facing*3.1416f;
     if (e->turn_yaw) {
+      e->transfer = 0;
       float angle = fabsf(e->turn_yaw);
       float step = clampf(.68f*angle,.18f,.43f);
       e->turn_yaw -= clampf(e->turn_yaw,-step,step);
@@ -1287,23 +1415,21 @@ static void player_update(int pi, const inputs *in) {
   case S_JUMP: {
     e->t++;
     e->x += e->vx / TPS, e->y += e->vy / TPS;
-    const float fall = 18.0f / TPS;
-    e->vy -= fall;
+    e->vy -= jump_fall;
     e->x += in->mx * 0.8f / TPS * 1.0f;
+    bool posed = e->anim.id && e != g_pose_e && (e->def <= D_JET || e->def == D_DOLLY);
+    int left = posed ? air_ticks(e) : 12;
     if (e->atk == A_JKICK) {
       do_hits(e);
     } else if ((in->atk || in->kick) && e->y > 0.4f) {
       e->atk = A_JKICK, e->hitmask = 0;
-      char_restart(e, "jumpkick", 0.04f);
+      if (left < 12) char_restart(e, dropkick, .025f);
+      else char_restart(e, flying, .028f);
     }
-    /* The landing clip plants both feet on its fourth tick. Match the
-     * discrete fall, even after a late kick or a drop from above. */
-    if (e->vy < 0 && e->clipname != land && e->anim.id && e != g_pose_e &&
-        (e->def <= D_JET || e->def == D_DOLLY)) {
-      float y = e->y, vy = e->vy;
-      int left = 0;
-      while (left < 4 && y > 0) { y += vy / TPS; vy -= fall; left++; }
-      if (y <= 0 && (!left || e->atk != A_JKICK || cw_anim_player_position(e->anim) >= 3.0f / TPS)) {
+    if (posed && e->clipname != land) {
+      if (e->atk == A_JKICK && left > 0) {
+        if (left == 7 && e->clipname == flying) char_play(e, retract, .035f);
+      } else if (left <= 4) {
         char_play(e, land, (float)left / TPS);
         if (left < 4) cw_anim_player_seek(e->anim, (float)(4 - left) / TPS, false);
       }
@@ -1524,6 +1650,7 @@ static void boss_phase(ent *e) {
 
 static void enemy_update(int ei) {
   ent *e = &W.e[ei];
+  e->crowd_stride = false;
   if (!e->used) return;
   apply_invuln(e);
   if (e->hold > 0) { e->hold--; return; }
@@ -1708,7 +1835,14 @@ static void enemy_update(int ei) {
       int tp = temper_of(e->def);
       if (tp != FACE_PLAIN) clip = tp == FACE_FEAR ? "react_fear" : tp == FACE_ANGER ? "react_rage" : "react_bliss", arrived = true;
     }
-    char_play(e, clip && arrived ? clip : clip && !strcmp(clip, "block") ? clip : arrived ? idle_clip(e) : e->def == D_CREEP ? "lurch" : (d->speed > 2.4f ? "run" : "walk"), 0.15f);
+    /* Only ordinary locomotion follows the crowd clock. Reactions,
+     * bluffs and the Creep's lurch have their own authored timing. */
+    if (clip && (arrived || !strcmp(clip,"block"))) {
+      e->stride_yaw = 0;
+      char_play(e,clip,.15f);
+    } else if (e->def == D_CREEP || !crowd.id || !e->agent) {
+      char_play(e,arrived ? idle_clip(e) : e->def == D_CREEP ? "lurch" : d->speed > 2.4f ? "run" : "walk",.15f);
+    } else e->crowd_stride = true;
     if (e->token && absf(dx) < reach + 0.15f && absf(dz) < 0.45f && e->cd == 0 && ready) {
       if (e->agent && crowd.id) cw_crowd_clear_target(crowd, AG(e->agent));
       e->cd = 0;
@@ -2080,7 +2214,9 @@ void sim_tick(const inputs *in) {
         /* the street's depth band holds whoever the crowd moves (the navmesh reaches the pavement for Arthur's walk to the
            jukebox): a thrower keeping its range walked onto the docks pavement, out of every fighter's reach, and the wave
            never ended (two bots on the docks, 40 s without progress) */
+        float x0 = e->x, z0 = e->z;
         e->x = p.x, e->z = e->def == D_ARTHUR || g_legacy_band ? p.z : clampf(p.z, -LANE_Z, LANE_Z);
+        if (e->crowd_stride) street_stride(e,x0,z0);
       }
     }
   }
@@ -2461,8 +2597,8 @@ void char_sync(ent *e) {
     if (r->contact[0].id) for (int k = 0; k < 2; k++) {
       cw_node n = r->contact[k];
       const char *bone = k ? "FootR" : "FootL";
-      t3_vec3 heel = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -.044f, -.086f });
-      t3_vec3 toe = rig_bone_point(&r->sr, bone, (t3_vec3){ 0, -.044f, .195f });
+      t3_vec3 heel, toe;
+      if (!rig_sole(&r->sr,bone,&r->ankle[k],&r->ankle_rot[k],&heel,&toe)) continue;
       if (e == W.p) {
         float yaw = ent_yaw(e), c = cw_cos(yaw), s = cw_sin(yaw);
         for (int j = 0; j < 2; j++) {
@@ -2567,6 +2703,13 @@ void sim_sync_extras(void) {
 
 /* ── rig access for the ragdolls (rag.c: presentation only) ───────────── */
 int rig_id_of(const ent *e) { return e->root.id ? rig_of[ent_index(e)] : -1; }
+/* char_sync retained the solved ankles before the next clip advanced. */
+void rig_ankle(int rid, int foot, t3_vec3 *pos, t3_quat *rot) {
+  rig *r = &RIGS[rid];
+  if (!r->contact[foot].id) return;
+  *pos = r->ankle[foot];
+  *rot = r->ankle_rot[foot];
+}
 cw_node rig_model(int rid) { return RIGS[rid].model; }
 cw_node rig_root(int rid) { return RIGS[rid].root; }
 void rig_release(int rid) { /* a corpse rag.c kept on the street is done: hide it and give the rig back */

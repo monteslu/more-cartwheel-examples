@@ -135,6 +135,7 @@ static void truck(const truck_model *model,float x,float z,float yaw,const float
     }
   }
   road_vehicle *t=&A.trucks[A.ntrucks++];
+  t->spray[1]=.5f;
   t->home=t->pose=(cw_xform3){v3(x,a.y,z),a.q};
   t->driver=t->gunner=t->cpu_target=-1;
   t->aim_yaw=yaw-1.57079633f;
@@ -286,19 +287,6 @@ static void skiff(float x,float z,float yaw,const float *paint) {
   body_box(vp(a,0,.056f,0),v3(2.98f,.754f,1.24f),a.q);
 }
 
-/* The two cars hang from separate lines over the unplayable gorge.
- * Each cable ends in the crosshead of a pair of rock-mounted pylons. */
-static void cable_line(int side) {
-  vehicle a=vehicle_at(0,6,side*18,0);
-  for(int i=-1;i<=1;i+=2){
-    float tower=i*35;
-    panel_box(a,tower,-5,0,.57f,18,.57f,navy);
-    panel_box(a,tower,3.84f,0,1.18f,.41f,2.55f,alloy);
-    panel_box(a,tower,-3,-side*2.6f,.65f,.6f,5.35f,navy);
-    panel_box(a,0,4.08f,.54f*i,70,.064f,.064f,tyre);
-  }
-}
-
 /* The two cabins share a pressed shell. The section follows the sill,
  * curves out under the glass and rolls back over the roof. Keep the
  * door seams on that same profile as it narrows towards the floor. */
@@ -405,16 +393,16 @@ static void cabin_shell(vehicle a,const float *paint) {
     vehicle_face(a,roof[0],roof[i],roof[i+1],roof[i+2],ivory);
 }
 
-/* Wheels ride on the tops of the ropes. Their axles stay in the
- * carriage when the suspended shell swings on approach. */
-static void cabin_roller(vehicle a,float x,float z,int side) {
-  mesh_build *b=a.moving;
+/* Support rollers cradle the ropes from below. The moving wheels ride
+ * on top, staying in the carriage when the cabin swings on approach. */
+static void cable_roller(vehicle a,float x,float y,float z,int side,float radius,float half_width) {
+  mesh_build *b=a.moving ? a.moving : &MB[K_METAL];
   int rim[2][10];
   for (int i=0;i<10;i++) {
     float r=i*.62831853f;
     for (int j=0;j<2;j++) {
       t3_vec3 n=v3(cosf(r),sinf(r),0);
-      t3_vec3 p=vp(a,x+.147f*n.x,4.252f+.147f*n.y,z+side*(j ? .089f : -.089f));
+      t3_vec3 p=vp(a,x+radius*n.x,y+radius*n.y,z+side*(j ? half_width : -half_width));
       int t=mb_vert(b,p,n,0,0);
       mb_color(b,t,.091f,.11f,.14f);
       rim[j][i]=t;
@@ -429,12 +417,62 @@ static void cabin_roller(vehicle a,float x,float z,int side) {
     int v[10];
     for (int i=0;i<10;i++) {
       float r=i*.62831853f;
-      t3_vec3 p=vp(a,x+.147f*cosf(r),4.252f+.147f*sinf(r),z+sign*.089f);
+      t3_vec3 p=vp(a,x+radius*cosf(r),y+radius*sinf(r),z+sign*half_width);
       v[i]=mb_vert(b,p,v3(0,0,sign),0,0);
       mb_color(b,v[i],alloy[0],alloy[1],alloy[2]);
     }
     for (int i=1;i<9;i++)
       mb_tri(b,v[0],v[sign>0 ? i:i+1],v[sign>0 ? i+1:i]);
+  }
+}
+
+/* Four anchored terminals outside the playable gorge. The maintenance
+ * deck is on the far side of the stop, clear of the 31 m cabin limit.
+ * Local y=4.08 is the running line on both sides of the mast. */
+static void cable_terminal(vehicle a,int end,int side) {
+  float x=35*end;
+  const float *paint=side>0 ? ochre : vermilion;
+  sk_cyl(&MB[K_PAINT],x,a.y-14,a.z,.61f,.32f,17.12f,12,navy);
+  for(int j=0;j<3;j++) {
+    float y=j==0 ? -3.45f : j==1 ? -.1f : 2.8f;
+    float r=.39f+.017f*(3-y);
+    sk_cyl(&MB[K_METAL],x,a.y+y,a.z,r,r,.18f,12,alloy);
+  }
+  /* Triangulate the shore arm and both cantilevers in the YZ plane. */
+  panel_box(a,x,-3,-side*2.6f,.65f,.48f,5.35f,navy);
+  mb_box(&MB[K_PAINT],vp(a,x,-4.7f,-side*2.15f),
+         t3_quat_from_axis_angle(v3(1,0,0),side*.71f),v3(.34f,.29f,4.94f),2,navy);
+  panel_box(a,x,3.12f,0,1.15f,.31f,3.46f,navy);
+  panel_box(a,x,3.32f,0,1.26f,.1f,3.55f,alloy);
+  for(int j=-1;j<=1;j+=2) {
+    mb_box(&MB[K_PAINT],vp(a,x,2.34f,j*.87f),
+           t3_quat_from_axis_angle(v3(1,0,0),-j*.85f),v3(.24f,.21f,1.92f),2,paint);
+    float z=j*.54f;
+    panel_box(a,x,3.56f,z,2.48f,.39f,.32f,graphite);
+    panel_box(a,x,3.74f,z+.17f*j,2.57f,.18f,.07f,paint);
+    for(int k=-1;k<=1;k+=2) {
+      float axle=x+k*.94f;
+      cable_roller(a,axle,3.79f,z,j,.266f,.155f);
+      panel_box(a,axle,3.79f,z,.13f,.13f,.51f,alloy);
+    }
+    /* Outboard guardrails and the rails of the access ladder. */
+    panel_box(a,x+end*.58f,.06f,j*.23f,.061f,6.32f,.061f,alloy);
+    panel_box(a,x+end*1.47f,3.85f,j*1.18f,.076f,1.05f,.076f,paint);
+    panel_box(a,x+end*1.08f,4.35f,j*1.18f,.83f,.071f,.071f,paint);
+    panel_box(a,x+end*.7f,3.85f,j*1.18f,.07f,1.05f,.07f,paint);
+  }
+  for(int j=-1;j<=1;j++)
+    panel_box(a,x+end*.416f,j*2.6f,0,.35f,.087f,.51f,graphite);
+  for(int j=0;j<19;j++) panel_box(a,x+end*.58f,-2.86f+.32f*j,0,.052f,.052f,.48f,alloy);
+  panel_box(a,x+end*1.02f,3.23f,0,1.01f,.17f,2.52f,graphite);
+  for(int j=0;j<2;j++) panel_box(a,x+end*1.47f,3.89f+.46f*j,0,.07f,.07f,2.36f,paint);
+}
+
+static void cable_line(int side) {
+  vehicle a=vehicle_at(0,6,side*18,0);
+  for(int i=-1;i<=1;i+=2){
+    cable_terminal(a,i,side);
+    panel_box(a,0,4.08f,.54f*i,72,.064f,.064f,tyre);
   }
 }
 
@@ -449,7 +487,7 @@ static void cabin_mesh(mesh_build *b,const float *paint) {
     panel_box(a,0,4.27f,z-i*.149f,1.653f,.211f,.136f,navy);
     panel_box(a,0,3.56f,z-i*.149f,.17f,1.40f,.131f,alloy);
     for (int j=-1;j<=1;j+=2) {
-      cabin_roller(a,j*.634f,z,i);
+      cable_roller(a,j*.634f,4.252f,z,i,.147f,.089f);
       mb_box(b,vp(a,j*.367f,3.437f,z-i*.149f),t3_quat_from_axis_angle(v3(0,0,1),j*.609f),
              v3(.1f,1.349f,.11f),2,navy);
       panel_box(a,.12f*j,.847f,i*1.177f,.128f,.094f,.06f,graphite);

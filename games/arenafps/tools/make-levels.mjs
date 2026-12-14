@@ -104,8 +104,8 @@ function foundry() {
     L.decor.push(`barrels ${f(21.4 * sx)} ${f(-9 * sz)} 0`);
     L.decor.push(`barrels ${f(26.4 * sx)} ${f(14 * sz)} 0`);
     L.decor.push(`prop jersey ${f(9 * sx)} 0 ${f(4.8 * sz)} 0 1 2.0 0.8 0.6`);
-    L.decor.push(`block metal ${f(21 * sx)} ${f(TOP)} ${f(16 * sz)} 2.4 1.6 2.4`);
-    L.decor.push(`block metal ${f(4 * sx)} ${f(TOP)} ${f(25.8 * sz)} 2.4 1.6 2.4`);
+    L.decor.push(`block cooler ${f(21 * sx)} ${f(TOP)} ${f(16 * sz)} 2.4 1.6 2.4`);
+    L.decor.push(`block cooler ${f(4 * sx)} ${f(TOP)} ${f(25.8 * sz)} 2.4 1.6 2.4`);
   }
   L.decor.push(`prop console 0 2.0 -3.0 0 1 0.9 1.1 0.5`, `prop console 0 2.0 3.0 3.1416 1 0.9 1.1 0.5`);
   return L;
@@ -175,6 +175,9 @@ function courtyard() {
     L.pads.push({ x: 4.6 * s, z: 1.5, y: 0, tx: 9.2 * s, ty: TOP, tz: -9.2, a: 'plaza', b: 'roof' });
     L.gaps.push([7.6 * s, -6, 3.2], [6 * s, -7.6, 3.2]);
   }
+  L.decor.push('probe 0 PLAZA 0 0.8 0 1 -1',
+    'probe 1 NORTH 0 0 -18 1 -1', 'probe 2 SOUTH 0 0 18 1 -1',
+    'probe 3 WEST -15 4.1 0 1 -1', 'probe 4 EAST 15 4.1 0 1 -1');
   item(L, 'rocket', 0, 0.8, 0);
   item(L, 'rail', 0, TOP, -15);
   item(L, 'rail', 0, TOP, 15);
@@ -193,7 +196,7 @@ function courtyard() {
     L.decor.push(`barrels ${f(26.6 * sx)} ${f(-12 * sz)} 0`);
     L.decor.push(`prop planter ${f(28.6 * sx)} 0 ${f(6 * sz)} 1.5708 1 1.0 1.6 2.2`);
     L.decor.push(`prop jersey ${f(3.5 * sx)} 0 ${f(12 * sz)} 0 1 2.0 0.8 0.6`);
-    L.decor.push(`block metal ${f(19 * sx)} ${f(TOP)} ${f(19 * sz)} 2.4 1.6 2.4`);
+    L.decor.push(`block roofvent ${f(19 * sx)} ${f(TOP)} ${f(19 * sz)} 2.4 1.6 2.4`);
   }
   return L;
 }
@@ -274,6 +277,12 @@ function terraces() {
     item(L, 'ammo', 23.8 * sx, 0, 8 * sz);
     spawn(L, 15 * sx, 17.5 * sz); spawn(L, 16.5 * sx, 14 * sz);
   }
+  // navcheck samples the island, each numbered gallery and both
+  // sides of the roof. These are route probes only, never capture rings.
+  L.decor.push('probe 0 ISLAND 0 1.2 0 1 -1',
+    'probe 1 BAY01 0 0 -16.8 1 -1', 'probe 2 BAY02 16.8 0 0 1 -1',
+    'probe 3 BAY03 0 0 16.8 1 -1', 'probe 4 BAY04 -16.8 0 0 1 -1',
+    'probe 5 WEST -19 4.1 0 1 -1', 'probe 6 EAST 19 4.1 0 1 -1');
   L.water = { x: 0, y: 0.3, z: 0, sx: 24, sz: 24 };
   for (const [sx, sz] of QUADS) {
     L.decor.push(`crates ${f(23.8 * sx)} ${f(14 * sz)} 0.3 0`);

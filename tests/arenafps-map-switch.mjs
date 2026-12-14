@@ -19,17 +19,24 @@ try {
   assert.equal(await rd.read('nav.links'), 8);
   assert.equal(await rd.read('nav.links_connected'), 8);
   for (const name of ['cw.three.undrawn', 'cw.three.missing']) assert.equal(await rd.read(name), 0, name);
-  for (const [arena, mode, players] of [[3, 3, 4], [4, 0, 1], [1, 1, 2], [3, 3, 4], [2, 0, 4]]) {
+  for (const [arena, mode, players] of [[3, 3, 4], [4, 0, 1], [1, 1, 2], [3, 3, 4], [2, 0, 4], [0, 0, 4]]) {
     await rd.cmd('text scale 1');
     assert.equal((await rd.cmd(`match ${arena} ${mode} 5 ${players}`)).ok, true);
     await rd.step(160);
     assert.equal(await rd.read('game.arena'), arena);
+    assert.equal(await rd.read('level.rotors'), [8,0,16,0,0][arena]);
     assert.equal(await rd.read('game.mode'), mode);
     assert.equal(await rd.read('game.players'), players);
+    if (arena === 3) {
+      // Farm buildings and stone outcrops reserve part of the hillside.
+      // Keep room for the four background groups on both visits.
+      assert.equal(await rd.read('crowd.zones'), 4);
+      assert.ok(await rd.read('crowd.figures') > 0);
+    }
     if (arena === 4) assert.equal(await rd.read('level.coplanar_left'), 0, 'Skyvault stair and bridge inlays');
-    if (arena === 1 || arena === 2) {
+    if (arena <= 2) {
       assert.equal(await rd.read('level.coplanar_left'), 0);
-      assert.equal(await rd.read('nav.links'), arena === 1 ? 10 : 20);
+      assert.equal(await rd.read('nav.links'), [8,10,20][arena]);
       assert.equal(await rd.read('nav.links_connected'), await rd.read('nav.links'));
     }
     for (const name of ['cw.three.undrawn', 'cw.three.missing']) assert.equal(await rd.read(name), 0, name);

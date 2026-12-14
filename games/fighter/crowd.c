@@ -17,9 +17,11 @@ static const char *const LEG[2][3] = { { "UpperLegL", "LowerLegL", "FootL" }, { 
 /* where people stand per stage: x, z, floor height, model */
 typedef struct spot { float x, z, y; int model; } spot;
 static const spot SPOTS[3][10] = {
-  /* Loose knots under each string of lights. Leave the centre clear behind the contestants. */
-  { { -6.6f, -5.7f, 0, 0 }, { -4.95f, -6.8f, 0, 1 }, { -3.4f, -5.45f, 0, 2 }, { -2.35f, -6.2f, 0, 3 }, { 2.55f, -5.8f, 0, 4 }, { 3.55f, -6.55f, 0, 5 },
-    { 4.55f, -5.4f, 0, 0 }, { 6.7f, -6.2f, 0, 3 }, { -8.1f, -4.1f, 0, 2 }, { 7.85f, -4.5f, 0, 1 } },
+  /* Frame the opening guards with two groups under the strings of
+   * lights. The tar behind the pavers sits a centimetre lower. */
+  { { -6.45f, -5.7f, -.01f, 0 }, { -6.42f, -6.8f, -.01f, 1 }, { -4.15f, -5.45f, -.01f, 2 }, { -5.12f, -6.45f, -.01f, 3 },
+    { 4.4f, -5.55f, -.01f, 4 }, { 5.24f, -6.55f, -.01f, 5 }, { 5.62f, -5.4f, -.01f, 0 }, { 6.7f, -6.2f, -.01f, 3 },
+    { -7.42f, -4.1f, 0, 2 }, { 7.85f, -4.5f, 0, 1 } },
   { { -8.6f, -4.1f, 0, 3 }, { -5.0f, -4.6f, 0, 5 }, { -1.3f, -6.9f, 0, 1 }, { 1.2f, -7.6f, 0, 0 }, { 0.2f, -9.5f, 0, 2 }, { 4.2f, -4.4f, 0, 4 },
     { 8.8f, -4.0f, 0, 2 }, { 11.2f, -4.6f, 0, 0 }, { -11.6f, -4.3f, 0, 4 }, { -2.4f, -10.8f, 0, 3 } },
   { { -10.3f, -6.4f, 0.5f, 6 }, { -8.7f, -6.7f, 0.5f, 7 }, { -7.1f, -6.4f, 0.5f, 6 }, { -3.51f, -6.25f, 0.5f, 8 }, { 7.1f, -6.4f, 0.5f, 7 }, { 8.7f, -6.7f, 0.5f, 6 },
@@ -54,6 +56,7 @@ void crowd_add(crowd *c, int stage, cw_node parent, int i) {
       if (!m->leg[side][j]) ok = false;
     }
     if (!ok) { t3_release(m->g); m->g = NULL; return; }
+    m->model = s->model;
     m->hips = m->b[C_HIPS]->position;
     char nm[16];
     snprintf(nm, sizeof nm, "Crowd%d", i);
@@ -69,6 +72,10 @@ void crowd_add(crowd *c, int stage, cw_node parent, int i) {
     m->phase = (float)((i * 53) % 97) * 0.065f;
     m->thr = 0.15f + 0.07f * (float)((i * 29) % 9);
     m->rate = 8.0f + 0.35f * (float)((i * 41) % 7); /* their own pumping and clapping tempo */
+    /* The instructor applauds deliberately. The students on either
+     * side move at different tempos even at matching distances. */
+    if (s->model == 8) { m->rate = 5.6f; m->thr = .78f; }
+    else if (s->model == 7) m->rate *= 1.14f;
     m->kind = (i * 7 + stage * 3) % 4;
     c->n++;
   }
@@ -146,6 +153,8 @@ void crowd_frame(crowd *c, const ft_game *g, float dt) {
   float decay = cw_exp(-dt * 0.45f);
   for (int i = 0; i < c->n; i++) {
     crowd_member *m = &c->m[i];
+    bool teacher = m->model == 8 && !crowd_sync;
+    m->bow = fmaxf(0, m->bow-dt);
     /* the kicks that have reached this spectator */
     if (c->nk - c->done[i] > 16) c->done[i] = c->nk - 16;
     if (c->done[i] > c->nk) c->done[i] = c->nk;
@@ -153,8 +162,13 @@ void crowd_frame(crowd *c, const ft_game *g, float dt) {
       const crowd_kick *k = &c->k[c->done[i] & 15];
       float dx = m->x - k->x, d = sqrtf(dx * dx + m->z * m->z);
       uint32_t delay = crowd_sync ? 0 : 12u + (uint32_t)(d * 3.0f) + chash((uint32_t)i * 977u + c->done[i]) % 7u;
+      /* Paired students are equidistant from centre stage. Give each a
+       * consistent reaction time in addition to the per-event variation. */
+      if (!crowd_sync && m->model >= 6)
+        delay += (uint32_t)((m->phase / 6.3f) * 9);
       if (g->tick < k->tick + delay && g->tick + 600 > k->tick) break;
       m->ex += k->amount;
+      if (teacher && (k->type == EV_KO || k->type == EV_SUPER)) m->bow = .84f;
       /* a fresh way to answer every so often, and a flinch when a heavy blow lands near */
       if (k->type == EV_SUPER || k->type == EV_KO || chash((uint32_t)i * 131u + c->done[i] * 7u) % 3 == 0) m->kind = (int)(chash((uint32_t)i * 31u + c->done[i] * 13u) % 4);
       if ((k->type == EV_HIT && k->power >= 3) || k->type == EV_KO) if (d < 9.0f && chash((uint32_t)i + c->done[i] * 5u) % 2) m->flinch = 1;
@@ -165,6 +179,7 @@ void crowd_frame(crowd *c, const ft_game *g, float dt) {
     m->flinch *= cw_exp(-dt * 3.5f);
     float ph = m->phase, sway = (float)cw_sin(t * 0.7f + ph);
     float cheer = cw_clampf((m->ex - m->thr) * 3.0f, 0, 1), clap = cw_clampf((m->ex - m->thr * 0.4f) * 4.0f, 0, 1) * (1 - cheer);
+    if (teacher) m->kind = 3;
     if (m->kind == 3) { clap = fmaxf(clap, cheer); cheer = 0; } /* this one claps through the big moments */
     /* Let a faster clapper also raise their arms sooner. */
     float response = m->rate / 9.0f;
@@ -231,6 +246,15 @@ void crowd_frame(crowd *c, const ft_game *g, float dt) {
       else { r[C_UAL][0] += -0.4f * ch; r[C_LAL][0] += -1.2f * ch; }
     }
     r[C_CHEST][0] -= 0.12f * ch; r[C_HEAD][0] -= 0.15f * ch;
+    if (m->bow > 0) {
+      /* Lower the head first, follow through the chest, then recover. */
+      float phase = 1 - m->bow/.84f;
+      float nod = cw_sin(3.14159265f*phase);
+      float bend = nod*nod;
+      r[C_HEAD][0] += .23f*bend*(1.4f-phase);
+      r[C_CHEST][0] += .16f*bend;
+      r[C_SPINE][0] += .12f*bend;
+    }
     /* a flinch: leaning back, hands coming up in front of the face */
     float fn = m->flinch;
     r[C_SPINE][0] += 0.18f * fn; r[C_HEAD][0] += 0.12f * fn;
