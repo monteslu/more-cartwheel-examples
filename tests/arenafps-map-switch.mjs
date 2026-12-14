@@ -27,6 +27,12 @@ try {
     assert.equal(await rd.read('level.rotors'), [8,0,16,0,0][arena]);
     assert.equal(await rd.read('game.mode'), mode);
     assert.equal(await rd.read('game.players'), players);
+    if (arena === 3) {
+      // Farm buildings and stone outcrops reserve part of the hillside.
+      // Keep room for the four background groups on both visits.
+      assert.equal(await rd.read('crowd.zones'), 4);
+      assert.ok(await rd.read('crowd.figures') > 0);
+    }
     if (arena === 4) assert.equal(await rd.read('level.coplanar_left'), 0, 'Skyvault stair and bridge inlays');
     if (arena <= 2) {
       assert.equal(await rd.read('level.coplanar_left'), 0);

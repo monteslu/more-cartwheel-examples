@@ -295,6 +295,7 @@ static void build(cw_node world) {
   C.built = true;
   if (!bake()) return;
   zones_make();
+  CROWD_ST.zones = C.nzone;
   if (!C.nzone) cw_info("crowd: no open ground past the walls here: flashes and tracers only");
   for (int q = 0; q < C.nzone; q++) cw_info("crowd: zone %d at %.0f %.0f (bearing %.0f deg)", q, (double)C.zn[q].c.x, (double)C.zn[q].c.z, (double)(atan2f(C.zn[q].c.x, C.zn[q].c.z) * 57.29578f));
   C.nfig = C.nzone ? FIG_MAX / C.nzone * C.nzone : 0;
@@ -576,6 +577,7 @@ void crowd_tick(cw_node world, const t3_vec3 *eyes, int neyes) {
   static bool fields;
   if (!fields) {
     fields = true;
+    cw_debug_i32("crowd.zones", &CROWD_ST.zones);
     cw_debug_i32("crowd.figures", &CROWD_ST.figures), cw_debug_i32("crowd.alive", &CROWD_ST.alive);
     cw_debug_i32("crowd.flashes", &CROWD_ST.flashes), cw_debug_i32("crowd.tracers", &CROWD_ST.tracers);
     cw_debug_i32("crowd.blasts", &CROWD_ST.blasts), cw_debug_i32("crowd.draws", &CROWD_ST.draws);

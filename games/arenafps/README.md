@@ -70,7 +70,11 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
 - Farmlands (for Battle): open country about 240 m across, five command posts 60 to 90 m apart, dirt lanes with cover,
   ruined farms, low hills between the lanes and a field wall round the edge.
   The windmill rises above Quarry. Look for the twin grain bins above Relay and
-  the drying shed with a chimney south of Depot.
+  the drying shed with a chimney south of Depot. Twelve rock outcrops break up
+  the bank behind the wall. The background actors use the same footprints as
+  the scenery generator to avoid the rocks and farms. Run `tests/arenafps-map-switch.mjs`
+  through the GPU suite on both renderers to check that all four groups can
+  still find ground on both visits to Farmlands.
 
 ### Driving
 

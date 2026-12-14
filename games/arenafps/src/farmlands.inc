@@ -8,9 +8,128 @@ static const ridge_site ridge_farms[] = {
   {1, 73, 131, 15, 6},
 };
 
-static bool farm_footprint(float x, float z, float clear) {
-  for (size_t i=0; i<sizeof ridge_farms/sizeof *ridge_farms; i++) {
-    const ridge_site *site = &ridge_farms[i];
+/* Outcrops sit between the working farms. These half extents include
+ * the scree and scrub at the foot, and also reserve the actors' space. */
+static const ridge_site ridge_rocks[] = {
+  {0,-96,121,15,7}, {0,  0,128,22,7}, {0, 73,120,16,7},
+  {1,-83,129,23,7}, {1,-25,119,14,7}, {1, 29,127,17,7},
+  {2,-93,120,14,7}, {2,-44,129,19,7}, {2, 72,122,23,7},
+  {3,-76,126,21,7}, {3,-12,119,17,7}, {3, 88,127,20,7},
+};
+
+/* Split bedrock along the contour. A sunlit shelf pitches gently
+ * across the steeper grass, with a darker fractured face below it.
+ * Back corners can vanish into the bank. Bury each toe locally. */
+static void field_ledge(float x, float z, float rx, float rz, float height,
+                        float dip, uint32_t *seed) {
+  mesh_build *b=&MB[K_CLAD];
+  enum { N=7 };
+  t3_vec3 toe[N], seam[N], lip[N], cap[N];
+  float y=bg_height(x,z)+height, yaw=sk_rnd(seed)*.9f;
+  float shade=.64f+.31f*sk_rnd(seed);
+  int centre=mb_vert(b,v3(x,y+.06f*height,z),v3(0,1,0),x/4,z/4);
+  mb_color(b,centre,.81f*shade,.83f*shade,.67f*shade);
+  for (int i=0;i<N;i++) {
+    float sn,cs;
+    cw_sincos(yaw+6.2831853f*i/N,&sn,&cs);
+    float r=.77f+.23f*sk_rnd(seed), dx=sn*rx*r, dz=cs*rz*r;
+    float h=y+dip*(dx+.6f*dz)+height*(.31f*sk_rnd(seed)-.2f);
+    toe[i]=v3(x+dx,bg_height(x+dx,z+dz)-.58f,z+dz);
+    lip[i]=v3(x+.68f*dx,h-height*(.12f+.25f*sk_rnd(seed)),z+.68f*dz);
+    float split=.23f+.09f*sn+.055f*cs;
+    seam[i]=v3(x+.93f*dx,lip[i].y-height*split,z+.93f*dz);
+    cap[i]=v3(x+.43f*dx,h,z+.43f*dz);
+  }
+  for (int i=0;i<N;i++) {
+    int k=(i+1)%N;
+    t3_vec3 d=v3sub(lip[k],lip[i]), n=v3norm(v3(-d.z,0,d.x));
+    float light=shade*(.55f+.34f*sk_rnd(seed));
+    int a=b->nv;
+    for (int j=0;j<2;j++) {
+      int c=j?k:i;
+      t3_vec3 p=toe[c], q=lip[c], t=cap[c];
+      t3_vec3 m=seam[c];
+      /* Round the weathered shoulders, retaining a sharp break
+       * where a lower layer has flaked away. */
+      t3_vec3 radial=v3norm(v3((p.x-x)/rx,.24f,(p.z-z)/rz));
+      t3_vec3 flank=v3norm(v3add(n,v3scale(radial,.85f)));
+      float u=(p.x*n.z-p.z*n.x)/1.8f;
+      float pitch=dip*u;
+      int v=mb_vert(b,p,flank,u,p.y-pitch);
+      mb_color(b,v,.16f,.15f,.13f);
+      v=mb_vert(b,m,flank,u,m.y-pitch);
+      mb_color(b,v,.37f*light,.33f*light,.28f*light);
+      t3_vec3 slope=v3norm(v3add(flank,v3(0,.19f,0)));
+      v=mb_vert(b,m,slope,u,m.y-pitch);
+      mb_color(b,v,.91f*shade,.87f*shade,.76f*shade);
+      v=mb_vert(b,q,slope,u,q.y-pitch);
+      mb_color(b,v,light,light*.94f,light*.88f);
+      v=mb_vert(b,t,v3norm(v3add(flank,v3(0,1.4f,0))),u,t.y-pitch);
+      mb_color(b,v,shade,shade*.96f,shade*.89f);
+      v=mb_vert(b,t,v3(0,1,0),t.x/4,t.z/4);
+      mb_color(b,v,shade,shade*.98f,shade*.82f);
+    }
+    mb_quad(b,a,a+6,a+7,a+1);
+    mb_quad(b,a+2,a+8,a+9,a+3);
+    mb_quad(b,a+3,a+9,a+10,a+4);
+    mb_tri(b,a+5,a+11,centre);
+  }
+}
+
+static void field_outcrops(void) {
+  uint32_t seed=1381, scrub=8756;
+  for (size_t i=0;i<sizeof ridge_rocks/sizeof *ridge_rocks;i++) {
+    const ridge_site *s=&ridge_rocks[i];
+    wall_frame f=wall_of(s->wall,s->radius);
+    float w=s->half_width, dip=(sk_rnd(&seed)-.5f)*.73f;
+    for (int j=0;j<8;j++) {
+      float t=(j+sk_rnd(&seed))*.25f-1;
+      float size=1-.59f*fabsf(t);
+      float along=s->along+t*(w-3);
+      float out=sk_rnd(&seed)*5-2.5f;
+      float x=f.cx+f.tx*along+f.nx*out, z=f.cz+f.tz*along+f.nz*out;
+      float width=w*size*(.22f+.2f*sk_rnd(&seed));
+      float r=CW_MIN(w-fabsf(along-s->along),width);
+      float h=size*(1.9f+4.3f*sk_rnd(&seed));
+      field_ledge(x,z,s->wall<2?r:4,s->wall<2?4:r,h,dip,&seed);
+      /* Thin strata and loose fragments follow the bottom of the
+       * main exposure. Offset their seams from the upper blocks. */
+      if (j%2==1) {
+        float low=3.2f+.6f*sk_rnd(&seed), reach=r*.83f;
+        field_ledge(f.cx+f.tx*along+f.nx*low,f.cz+f.tz*along+f.nz*low,
+                    s->wall<2?reach:2.7f,s->wall<2?2.7f:reach,.62f*h,dip,&seed);
+      }
+      float foot=s->half_depth-2.19f+.24f*sk_rnd(&seed);
+      x=f.cx+f.tx*along+f.nx*foot;
+      z=f.cz+f.tz*along+f.nz*foot;
+      if (sk_rnd(&seed)<.52f) {
+        float tint[]={.24f+.31f*sk_rnd(&seed),.49f,.18f};
+        float bush=1.2f+sk_rnd(&seed)*1.6f;
+        field_crown(x,bg_height(x,z),z,.95f,bush,false,tint,&seed);
+      } else {
+        float size_stone=.59f+.66f*sk_rnd(&seed);
+        field_stone(x,z,size_stone,&seed);
+      }
+      /* Colonies on the exposed side of the seam break up its base.
+       * Give each patch a separate stream from the underlying geology. */
+      float drift=sk_rnd(&scrub)*2-1;
+      for (int k=0;k<3;k++) {
+        float offset=drift+.93f*(k-1);
+        float u=x+f.tx*offset+f.nx*.75f, v=z+f.tz*offset+f.nz*.75f;
+        float radius=.48f+.25f*sk_rnd(&scrub);
+        if (k==0 || drift<-.6f) field_stone(u,v,radius,&scrub);
+        else {
+          float tint[]={.31f+.42f*sk_rnd(&scrub),.57f,.18f};
+          field_crown(u,bg_height(u,v),v,radius,radius*(2.3f+.62f*k),false,tint,&scrub);
+        }
+      }
+    }
+  }
+}
+
+static bool ridge_occupied(const ridge_site *sites, size_t count, float x, float z, float clear) {
+  for (size_t i=0; i<count; i++) {
+    const ridge_site *site = &sites[i];
     float along = site->wall < 2 ? x : z;
     float radius = site->wall < 2 ? z : x;
     if (site->wall==0 || site->wall==3) along = -along;
@@ -19,6 +138,11 @@ static bool farm_footprint(float x, float z, float clear) {
         fabsf(radius-site->radius) < site->half_depth+clear) return true;
   }
   return false;
+}
+
+static bool farm_footprint(float x, float z, float clear) {
+  return ridge_occupied(ridge_farms,sizeof ridge_farms/sizeof *ridge_farms,x,z,clear) ||
+         ridge_occupied(ridge_rocks,sizeof ridge_rocks/sizeof *ridge_rocks,x,z,clear);
 }
 
 static void field_mill(wall_frame f, float y) {

@@ -2508,6 +2508,7 @@ static void field_crown(float x, float y, float z, float r, float h, bool fir, c
 #include "farmlands.inc"
 
 static void field_edge(void) {
+  field_outcrops();
   for (size_t i=0; i<sizeof ridge_farms/sizeof *ridge_farms; i++) {
     const ridge_site *site = &ridge_farms[i];
     wall_frame f = wall_of(site->wall,site->radius);
