@@ -269,6 +269,7 @@ export function battle(OUT, write = true) {
     const y0 = Math.min(lowest(ax, az, 0.4), lowest(bx, bz, 0.4), lowest(o.x, o.z, 0.4)) - 0.5, top = o.y + o.h;
     box('Cover', o.x, (y0 + top) / 2, o.z, o.len, top - y0, o.t, o.yaw);
     o.top = top;
+    csg.cover.push(o);
   };
   for (const w of postWalls) wall(w);
   for (const c of coverSites) {
@@ -305,6 +306,7 @@ export function battle(OUT, write = true) {
     'csg battle_ruins.cwcsg wall', 'csg battle_cover.cwcsg accent', 'csg battle_edge.cwcsg pillar'];
   // Local frames for the visible details around the openings in the baked shells.
   for (const r of csg.ruins) o.push(`ruin ${[r.x,r.y,r.z,r.yaw,r.w,r.d,r.h].map(v => f(v)).join(" ")} ${r.seed}`);
+  for (const w of csg.cover) o.push(`precast ${[w.x,w.top,w.z,w.yaw,w.len,w.t].map(v => f(v)).join(" ")}`);
   // posts: index, name, centre on the ground, ring radius, home side (-1: neutral)
   // (the game reads them for the Battle mode; the arenas have none)
   P.forEach((p, i) => o.push(`post ${i} ${p.name} ${f(p.x)} ${f(ground(p.x, p.z))} ${f(p.z)} ${B.ring} ${p.home}`));

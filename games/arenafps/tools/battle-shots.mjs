@@ -21,6 +21,8 @@ const G = battle(join(GAME, 'levels'), false).ground, P = BATTLE.posts;
 const view = (x, z, tx, tz, up = 1.6, pitch = -0.04) => `${x},${G(x, z) + up},${z},${Math.atan2(-(tx - x), -(tz - z))},${pitch}`;
 const mid = (a, b, t, off = 0) => { const dx = P[b].x - P[a].x, dz = P[b].z - P[a].z, l = Math.hypot(dx, dz); return [P[a].x + dx * t - (dz / l) * off, P[a].z + dz * t + (dx / l) * off]; };
 const specs = [
+  { name: "crossroads-cast", env: { ARENA_VIEW: view(-4,-6,-8,-8,1.55,-.2) } },
+  { name: "depot-post", env: { ARENA_VIEW: view(33,51,30,54,1.55,-.07) } },
   { name: 'quarry-mill', env: { ARENA_VIEW: view(82,-16,128,-44,1.65,.25) } },
   { name: 'crossroads-ridge', env: { ARENA_VIEW: view(6,5,128,-44,1.65,.25) } },
   { name: 'relay-barn', env: { ARENA_VIEW: view(24,-83,54,-129,1.65,.25) } },

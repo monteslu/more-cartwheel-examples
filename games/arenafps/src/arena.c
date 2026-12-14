@@ -1185,6 +1185,91 @@ static void farm_piece(wall_frame f, float s, float y, float out, float w, float
   mb_box(&MB[mat],c,t3_quat_from_axis_angle(v3(0,1,0),f.yaw),v3(w,h,d),KM[mat].uvm,tint);
 }
 
+/* Flush paint on the two broad faces of a casting. Use one textured
+ * quad per stripe and shear it along the wall instead of rotating a box. */
+static void cast_mark(wall_frame f, float out, float x, float y, float w, float h,
+                      float shear, const float tint[3]) {
+  mesh_build *m = &MB[K_PAINT];
+  int a=m->nv;
+  for (int i=0;i<4;i++) {
+    float v = i<2 ? -.5f : .5f;
+    float s = x+(i==0 || i==3 ? -.5f : .5f)*w+v*shear;
+    t3_vec3 p = v3(f.cx+s*f.tx+out*f.nx,y+v*h,f.cz+s*f.tz+out*f.nz);
+    int k=mb_vert(m,p,v3(f.nx,0,f.nz),s,y+v*h);
+    mb_color(m,k,tint[0],tint[1],tint[2]);
+  }
+  mb_quad(m,a,a+1,a+2,a+3);
+}
+
+/* Keep the baked collision and nav shell. Cast joints, lifting sockets
+ * and amber reflectors use the same frames as the level generator. */
+static void field_cast(float x,float top,float z,float yaw,float len,float depth) {
+  const float iron[]={.34f,.28f,.22f}, tar[]={.036f,.039f,.038f};
+  const float ochre[]={.97f,.48f,.056f}, pale[]={.93f,.84f,.55f};
+  wall_frame f={.cx=x,.cz=z,.yaw=yaw};
+  cw_sincos(yaw,&f.nx,&f.nz);
+  f.tx=f.nz; f.tz=-f.nx;
+  float half=len*.5f, edge=depth*.5f;
+  uint32_t seed=101u+(unsigned)field_cell(x,z)*367u;
+  for (int side=-1;side<=1;side+=2) {
+    float lift=side*len*.28f;
+    farm_piece(f,lift,top+.008f,0,.32f,.025f,.155f,K_METAL,iron);
+    for(int i=-1;i<=1;i+=2)
+      farm_piece(f,lift+i*.087f,top+.054f,0,.032f,.095f,.035f,K_METAL,iron);
+    farm_piece(f,lift,top+.104f,0,.207f,.032f,.035f,K_METAL,iron);
+    farm_piece(f,side*(half-.105f),top-.085f,0,.22f,.18f,depth+.022f,K_METAL,iron);
+  }
+  for(int face=0;face<2;face++) {
+    for(int side=-1;side<=1;side+=2) {
+      float s=side*(half-.42f);
+      cast_mark(f,edge+.005f,s,top-.28f,.43f,.45f,0,tar);
+      for(int i=-1;i<=1;i+=2)
+        cast_mark(f,edge+.009f,s,top-.28f+i*.10f,.16f,.19f,-side*i*.18f,ochre);
+      cast_mark(f,edge+.017f,side*(half-.105f),top-.075f,.146f,.055f,0,pale);
+      farm_piece(f,side*(half-.08f),top-.69f,edge,.15f,.86f,.048f,K_ACCENT,iron);
+      /* Gravel gathers against the ends, with weeds on the sheltered side.
+       * Use the height field under each plant even on the sloping lanes. */
+      if (bg_have && sk_rnd(&seed)>.21f) {
+        float cover=sk_rnd(&seed);
+        for(int j=0;j<9;j++) {
+          float along=s+sk_rnd(&seed)*1.28f-.64f;
+          float out=edge+.09f+.46f*sk_rnd(&seed);
+          float u=x+along*f.tx+out*f.nx, v=z+along*f.tz+out*f.nz;
+          float size=.05f+.14f*sk_rnd(&seed);
+          if (j%3==0) field_stone(u,v,size,&seed);
+          else field_tuft(u,v,size+.19f*cover,&seed);
+        }
+      }
+    }
+    if (len>3) {
+      cast_mark(f,edge+.005f,0,top-.59f,.026f,1.17f,0,tar);
+      for(int i=-1;i<=1;i+=2)
+        cast_mark(f,edge+.005f,i*(half*.5f-.29f),top-.12f,half-.85f,.058f,0,ochre);
+    }
+    f.yaw+=3.14159265f;
+    f.nx=-f.nx; f.nz=-f.nz; f.tx=-f.tx; f.tz=-f.tz;
+  }
+}
+
+static void field_socket(float x,float y,float z) {
+  const float steel[]={.38f,.42f,.43f}, dark[]={.1f,.1f,.09f}, enamel[]={.94f,.39f,.032f};
+  wall_frame f={.cx=x,.cz=z,.tx=1,.nz=1};
+  farm_piece(f,0,y+.021f,0,.59f,.044f,.59f,K_METAL,steel);
+  farm_piece(f,0,y+.095f,0,.34f,.12f,.34f,K_METAL,dark);
+  farm_piece(f,0,y+.34f,0,.236f,.43f,.236f,K_METAL,steel);
+  for(int i=-1;i<=1;i+=2) {
+    farm_piece(f,0,y+.36f+i*.13f,0,.242f,.067f,.242f,K_PAINT,enamel);
+    for(int j=-1;j<=1;j+=2) {
+      farm_piece(f,i*.226f,y+.065f,j*.226f,.072f,.06f,.072f,K_METAL,dark);
+      farm_piece(f,i*.226f,y+.103f,j*.226f,.042f,.025f,.042f,K_METAL,steel);
+    }
+  }
+  for(int i=0;i<3;i++) {
+    farm_piece(f,0,y+.58f+i*.415f,0,.179f,.062f,.179f,K_METAL,steel);
+    farm_piece(f,0,y+.634f+i*.415f,0,.148f,.042f,.148f,K_PAINT,enamel);
+  }
+}
+
 /* Climbing brambles in the damp corners. Overlapping dark and light
  * leaves follow the same stem, opening out as they reach the light. */
 static void farm_bramble(wall_frame f, float s, float y, float height, uint32_t *seed) {
@@ -1375,6 +1460,10 @@ static bool load_layout(int id) {
     else if (sscanf(line, "csg %47s %47s", a, b) == 2) csg_piece(a, kind_named(b));
     else if (id == ARENA_BATTLE && sscanf(line, "lane %f %f %f %f", &v[0], &v[1], &v[2], &v[3]) == 4)
       field_add_lane(v[0],v[1],v[2],v[3]);
+    else if (id == ARENA_BATTLE && sscanf(line, "post %*d %*s %f %f %f", &v[0], &v[1], &v[2]) == 3)
+      field_socket(v[0],v[1]+.25f,v[2]);
+    else if (id == ARENA_BATTLE && sscanf(line, "precast %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6)
+      field_cast(v[0],v[1],v[2],v[3],v[4],v[5]);
     else if (id == ARENA_BATTLE && sscanf(line, "ruin %f %f %f %f %f %f %f %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &n) == 8)
       farm_ruin(v[0],v[1],v[2],v[3],v[4],v[5],v[6],n);
     else if (sscanf(line, "spawn %f %f %f", &v[0], &v[1], &v[2]) == 3) spawn_at(v[0], v[1], v[2]);

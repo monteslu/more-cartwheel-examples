@@ -165,6 +165,15 @@ After building the autopilot cart, run the motion and reload test from the repos
 node deps/cartwheel-engine/tools/with-gpu-suite.mjs cabins node tests/arenafps-cabins.mjs
 ```
 
+Farmlands uses the same local frames for the cast concrete walls and their
+markings. After editing the layout in `tools/battle-map.mjs`, regenerate
+the levels and check both the raised lifting eyes and the foot of the wall.
+At Depot, check the flag above the bolted socket as it changes hands.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs posts node games/arenafps/tools/battle-shots.mjs gl webgpu --only crossroads-cast,crossroads-ring,depot-post --env ARENA_MODE=3
+```
+
 The Farmlands windmill shares the timber material with the farm buildings.
 Its four sails turn as one mesh every ten seconds. Check a complete turn and
 a map reload on GL and WebGPU, then review the ridge from ground level.
