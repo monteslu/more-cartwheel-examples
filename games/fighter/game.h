@@ -56,7 +56,7 @@ void model_set_visible(fighter_model *m, bool v);
 void model_set_showcase(fighter_model *m, float turn);
 #ifdef FIGHTER_SCRIPTED
 void model_soles(const fighter_model *m, float out[4]);
-void model_digits(const fighter_model *m, float out[26]);
+void model_digits(const fighter_model *m, float out[32]);
 void model_gaze(const fighter_model *m, float out[6], float rival[2]);
 #endif
 void model_look_at(fighter_model *m, t3_vec3 p, const fighter_model *other); /* where the eyes look (world) */
@@ -64,8 +64,8 @@ t3_vec3 model_joint(fighter_model *m, int joint); /* world position of a joint, 
 float model_spring_speed(const fighter_model *m); /* summed spring tip speed (a probe for the secondary motion) */
 enum { J_HEAD, J_HAND_F, J_HAND_B, J_FOOT_F, J_CHEST, J_HIPS, J_FOOT_B, J_KNEE_F };
 
-/* The low detail spectators and the contestants share the same hand rig. */
-enum { NFING = 10 };
+/* The first ten joints are shared with spectators. Only fighters have articulated tips. */
+enum { NFING = 14 };
 void hand_bind(t3_object *root, t3_object *fing[2][NFING]);
 void hand_pose(t3_object *fing[NFING], int side, float fist, float claw);
 

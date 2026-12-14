@@ -3,7 +3,7 @@
 //   node tools/make-characters.mjs [name ...]
 // Facing is +Z in the model, +X is the fighter's left. The game poses every bone itself from the simulation (chars.c),
 // so the files carry no clips: only the rest skeleton, the skinned meshes and their materials.
-// Bones the game drives with springs (HairA, HairB, CoatL, CoatR, Belly) and the finger bones (Fingers1/2, Thumb per hand,
+// Bones the game drives with springs (HairA, HairB, CoatL, CoatR, Belly) and the finger bones (three joints per finger, two per thumb,
 // curled into a fist or opened by the pose) are part of the same skeleton. A long coat's skirt hangs on its own bone
 // chains (Skirt<chain>_<bone>, five chains of three bones from the hips to the hem, each ending in an _end bone), which
 // the engine's SpringBone3D moves in skirt mode (chars.c): the cloth is weighted across the two nearest chains and down
@@ -24,7 +24,7 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'model
 mkdirSync(OUT, { recursive: true });
 
 // ── the skeleton ──
-// each hand: four fingers in two bones (the knuckle, and the middle joint carrying the end) and a thumb in two
+// The spectators use only the first two joints per finger.
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'];
 // [across the palm (z), knuckle below the wrist, first length, second length, radius]
 const FING = [[0.027, -0.090, 0.040, 0.046, 0.0098], [0.009, -0.094, 0.045, 0.050, 0.0102], [-0.009, -0.092, 0.042, 0.047, 0.0096], [-0.026, -0.086, 0.033, 0.037, 0.0086]];
@@ -64,9 +64,18 @@ OBI.forEach((name,i)=>{
   BI[name] = BONE_NAMES.length+i;
   PARENT[name] = i%3 ? OBI[i-1] : 'Hips';
 });
-const bonesOf = sp => sp.name === 'bolt' && OBI_AT.ObiL ? [...BONE_NAMES,...OBI] :
+// Append distal joints after the outfit-specific bones. Existing cloth,
+// shoulder and spectator bone indices stay unchanged.
+const TIPS = ['L','R'].flatMap(sd => FINGERS.map(f => {
+  PARENT[f+'3'+sd] = f+'2'+sd;
+  return f+'3'+sd;
+}));
+const bodyBones = sp => sp.name === 'bolt' && OBI_AT.ObiL ? [...BONE_NAMES,...OBI] :
   sp.name === 'grit' ? [...BONE_NAMES,...CAPS] :
   SKIRT_AT.has(sp.name) ? [...BONE_NAMES,...SKIRT_NAMES] : BONE_NAMES;
+
+const bonesOf = sp => sp.lod ? bodyBones(sp) : [...bodyBones(sp),...TIPS];
+const DIP = .58; // middle phalanx share of the length beyond the first bend
 
 // joint heights (metres, before the fighter's height scale): the table the hitboxes were drawn against
 const RY = { Hips: 0.95, Spine: 1.05, Chest: 1.28, Neck: 1.50, Head: 1.57, Sh: 1.43, El: 1.13, Wr: 0.86, Hip: 0.93, Kn: 0.50, An: 0.07 };
@@ -90,6 +99,9 @@ function skeleton(sp) {
   for (const sd of ['L', 'R']) { // knuckles 9.5 cm below the wrist, the middle finger joint 4.5 cm further; the thumb root on the palm's front
     const sx = sd === 'L' ? 1 : -1, w = world['Hand' + sd];
     FINGERS.forEach((f, i) => { const [fz, ky, l1] = FING[i]; world[f + '1' + sd] = add(w, [-sx * 0.005 * hand, ky * hand, fz * hand]); world[f + '2' + sd] = add(world[f + '1' + sd], [0, -l1 * hand, 0.001 * hand]); });
+    if (!sp.lod) FINGERS.forEach((f,i) => {
+      world[f+'3'+sd] = add(world[f+'2'+sd], [0,-FING[i][3]*DIP*hand,.001*DIP*hand]);
+    });
     world['Thumb' + sd] = add(w, thumbOffset(sx,hand,sp.lod));
     world['Thumb2' + sd] = add(world['Thumb' + sd], [-sx * 0.012 * hand, -0.03 * hand, 0.022 * hand]);
   }
@@ -1568,7 +1580,7 @@ function build(sp) {
     if (sp.spikes) for (let i = 0; i < 3; i++) { const base = [ax + sx * (0.05 + 0.02 * i), ySh + 0.08 - 0.012 * i, -0.04 + 0.04 * i]; m.cone('buckle', base, add(base, [sx * 0.03, 0.05, 0]), 0.012, { weights: () => [[BI['UpperArm' + (sx > 0 ? 'L' : 'R')], 1]], n: 6 }); }
     if (sp.bracers) m.loft('harness', ys(yWr + 0.02, yEl - 0.04, 0.02).reverse().map((y) => ringA(y, 1.0, 0.005)), { n: 18, weights: (k, P) => armW(P), tile: 0.3 });
     if (sp.wristband) m.loft('band', [ringA(yWr + 0.05, 1.12, 0.008), ringA(yWr + 0.015, 1.12, 0.008)], { n: 16, weights: (k, P) => armW(P), tile: 0.3 });
-    // the hand: a palm, four two-part fingers on the Fingers and Fingers2 bones and a thumb on its own bone, modelled open
+    // the hand: a palm, four fingers and an opposing thumb, modelled open
     // (the game curls them into a fist); gloves cover the palm and the first finger joints, wraps tape the palm and knuckles
     const sd = sx > 0 ? 'L' : 'R', s = HN, hy = yWr, H = BI['Hand' + sd], F1 = BI['Middle1' + sd], TH = BI['Thumb' + sd], TH2 = BI['Thumb2' + sd];
     const hx = ax - sx * 0.002 * s, palmMat = sp.gloves ? 'glove' : sp.wraps ? 'wrap' : 'skin', tipMat = sp.gloves && !sp.fingerless ? 'glove' : 'skin';
@@ -1604,24 +1616,74 @@ function build(sp) {
       m.ellipsoid(palmMat,[hx-sx*.011*s,hy-.039*s,.026*s],
         .016*s,.032*s,.019*s,{bone:H,steps:8,n:14});
     } else m.ellipsoid(palmMat, [hx - sx * 0.008 * s, hy - 0.035 * s, 0.024 * s], 0.011 * s, 0.028 * s, 0.014 * s, { bone: H, steps: 5, n: 10 });
-    FING.forEach(([fz, ky, l1, l2, r], fi) => { // each finger on its own two bones; knuckles stand proud on the back of the hand
+    const tips = sp.lod ? null : bonesOf(sp);
+    FING.forEach(([fz, ky, l1, l2, r], fi) => {
       const B1 = BI[FINGERS[fi] + 1 + sd], B2 = BI[FINGERS[fi] + 2 + sd];
       const k0 = [hx - sx * 0.003 * s, hy + ky * s, fz * s], tip = add(k0, [0, -(l1 + l2) * s, 0.002 * s]), tj = l1 / (l1 + l2);
       const wf = (t) => { const w2 = ss(tj - 0.06, tj + 0.06, t), wh = 0.6 * ss(0.12, 0.0, t); return [[H, wh], [B1, (1 - w2) * (1 - wh)], [B2, w2 * (1 - wh)]]; };
       const mid = add(k0, [0, -l1 * s, 0.001 * s]);
-      const joint = (t) => (an) => 1 + 0.1 * G(t - 0.0, 0.08) * Math.max(0, Math.cos(an) * -sx) + 0.07 * G(t - 1, 0.12); // a knuckle bump on the back
-      m.capsule(palmMat === 'skin' ? 'skin' : palmMat, k0, mid, r * s * 1.12, r * s, { weights: (t) => wf(t * tj), n: 10, caps: 3, rings: 4, ratio: 0.88, mod: joint(0) });
-      m.capsule(tipMat, mid, tip, r * s * 1.02, r * s * 0.8, { weights: (t) => wf(tj + t * (1 - tj)), n: 10, caps: 3, rings: 4, ratio: 0.85 });
+      const B3 = sp.lod ? B2 : tips.indexOf(FINGERS[fi]+'3'+sd);
+      if (sp.lod) {
+        const joint = an => 1+.1*Math.max(0,Math.cos(an)*-sx)+.07*G(-1,.12);
+        m.capsule(palmMat,k0,mid,r*s*1.12,r*s,{weights:t=>wf(t*tj),n:10,caps:3,rings:4,ratio:.88,mod:joint});
+        m.capsule(tipMat,mid,tip,r*s*1.02,r*s*.8,{weights:t=>wf(tj+t*(1-tj)),n:10,caps:3,rings:4,ratio:.85});
+      } else {
+        // The old rounded ends overlapped at the first crease, leaving
+        // a strip of skin through the glove. Share one ring and its
+        // weights across the material boundary just past the knuckle.
+        const section = ([t,width]) => {
+          const c = t<0 ? add(mid,mul(sub(mid,k0),t)) : add(mid,mul(sub(tip,mid),t));
+          const ru = r*s*width;
+          return {c,U:X,V:Z,ru,rv:ru*.87,e:2.15,t};
+        };
+        const wrap = palmMat!==tipMat;
+        const back = [[-1.23,.18],[-1.14,.86],[-1,1.12],[-.76,1.1],[-.45,1.04],
+          [-.25,1.02],[-.12,1.09],[0,1.14],[.11,1.05],[.17,wrap?1.06:.98],[.21,.96]].map(section);
+        const pad = [back.at(-1),...[[.35,.92],[.46,.9],[DIP,.93],[.7,.85],[.83,.84],
+          [1,.78],[1.08,.7],[1.14,.47],[1.17,.14]].map(section)];
+        const surface = (mat,rings,capEnd) => m.loft(mat,rings,{n:10,capEnd,tile:.15,weights:k=>{
+          const t = rings[k].t;
+          if (t<.3) return wf(t<0 ? (1+t)*tj : tj+t*(1-tj));
+          const w = ss(DIP-.18,DIP+.18,t);
+          return [[B2,1-w],[B3,w]];
+        }});
+        if (wrap) {
+          surface(palmMat,back,false);
+          surface(tipMat,pad,true);
+        } else surface(tipMat,back.concat(pad.slice(1)),true);
+      }
       m.ellipsoid(palmMat === 'skin' ? 'skin' : palmMat, add(k0, [sx * 0.006 * s, 0.004 * s, 0]), 0.0075 * s, 0.009 * s, 0.0085 * s, { weights: () => [[H, 0.5], [B1, 0.5]], steps: 5, n: 10 });
       if (tipMat === 'skin' && !sp.lod) {
         // Short nail beds sit under the tip silhouette even on the little finger.
         m.ellipsoid('nail',add(tip,[sx*r*.655*s,.007*s,0]),r*.16*s,.0062*s,r*.55*s,
-          {bone:B2,steps:5,n:10});
+          {bone:B3,steps:5,n:10});
       } else if (tipMat === 'skin') m.ellipsoid('nail', add(tip, [sx * 0.0062 * s, 0.009 * s, 0]), 0.0018 * s, 0.0085 * s, r * s * 0.62, { bone: B2, steps: 4, n: 8 });
     });
     const t0 = add([sp.lod ? hx : ax,hy,0],thumbOffset(sx,s,sp.lod)), t1 = add(t0, [-sx * 0.012 * s, -0.03 * s, 0.022 * s]), t2 = add(t1, [-sx * 0.006 * s, -0.026 * s, 0.012 * s]);
-    m.capsule(palmMat, t0, t1, 0.0125 * s, 0.0105 * s, { weights: (t) => [[H, 0.5 * (1 - t)], [TH, 1 - 0.5 * (1 - t)]], n: 10, caps: 3, rings: 3 }); // thumb
-    m.capsule(tipMat, t1, t2, 0.0105 * s, 0.0085 * s, { weights: (t) => [[TH, 1 - ss(0, 0.3, t)], [TH2, ss(0, 0.3, t)]], n: 10, caps: 3, rings: 3 });
+    if (sp.lod) {
+      m.capsule(palmMat,t0,t1,.0125*s,.0105*s,{weights:t=>[[H,.5*(1-t)],[TH,1-.5*(1-t)]],n:10,caps:3,rings:3});
+      m.capsule(tipMat,t1,t2,.0105*s,.0085*s,{weights:t=>[[TH,1-ss(0,.3,t)],[TH2,ss(0,.3,t)]],n:10,caps:3,rings:3});
+    } else {
+      // Carry the thumb through a single cuff as well. Its nail sits
+      // on the outward plane of the distal segment.
+      const axis = norm(sub(t2,t1)), V = norm(cross(axis,[-sx*.36,0,1])), U = cross(V,axis);
+      const rings = [[-1,.0125],[-.7,.0128],[-.4,.012],[-.22,.0115],[0,.012],
+        [.18,.011],[.27,.0103],[.39,.0098],[.64,.0092],[.85,.009],[1,.0086],
+        [1.14,.0072],[1.25,.0048],[1.29,.0014]].map(([t,r])=>({
+          c:add(t1,mul(t<0 ? sub(t1,t0) : sub(t2,t1),t)),U,V,ru:r*s,rv:r*s,t
+        }));
+      const thumb = (mat,rows,capEnd) => m.loft(mat,rows,{n:10,capEnd,tile:.15,weights:k=>{
+        const t=rows[k].t, w=ss(-.22,.27,t), h=.5*ss(-.22,-1,t);
+        return [[H,h],[TH,1-h-w],[TH2,w]];
+      }});
+      if (palmMat===tipMat) thumb(tipMat,rings,true);
+      else {
+        thumb(palmMat,rings.slice(0,7),false);
+        thumb(tipMat,rings.slice(6),true);
+      }
+      if (tipMat==='skin') m.ellipsoid('nail',add(t2,add(mul(axis,-.004*s),mul(U,.0082*s))),
+        .00165*s,.007*s,.0058*s,{axis,U,V,bone:TH2,n:10,steps:5});
+    }
   }
 
   // ── legs: thigh, knee, calf, ankle; trousers are a layer over them ──

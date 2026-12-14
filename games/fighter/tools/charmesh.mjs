@@ -76,6 +76,9 @@ export class SkinMesh {
       const a = idx(k, j), b = idx(k, j + 1), c = idx(k + 1, j + 1), d = idx(k + 1, j);
       tris.push([a, b, c], [a, c, d]);
     }
+    // The tip of a finger needs a closed end even in a close-up.
+    if (closed && o.capEnd) for (let j=1;j<n-1;j++)
+      tris.push([idx(K-1,0),idx(K-1,j),idx(K-1,j+1)]);
     let flip = o.flip;
     if (flip === undefined) {
       let s = 0;

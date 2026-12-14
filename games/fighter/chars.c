@@ -24,10 +24,10 @@ enum { HIPS, SPINE, CHEST, NECK, HEAD, UAR_L, FAR_L, HAND_L, UAR_R, FAR_R, HAND_
 static const char *const BONE[JN] = { "Hips", "Spine", "Chest", "Neck", "Head", "UpperArmL", "LowerArmL", "HandL", "UpperArmR", "LowerArmR", "HandR",
   "UpperLegL", "LowerLegL", "FootL", "UpperLegR", "LowerLegR", "FootR" };
 /* the finger bones per hand (model left, model right): the knuckle and middle joint of the index, middle, ring and
- * little fingers, then the two of the thumb */
+ * little fingers, then the two of the thumb and four optional fingertips */
 static const char *const FING[2][NFING] = {
-  { "Index1L", "Index2L", "Middle1L", "Middle2L", "Ring1L", "Ring2L", "Pinky1L", "Pinky2L", "ThumbL", "Thumb2L" },
-  { "Index1R", "Index2R", "Middle1R", "Middle2R", "Ring1R", "Ring2R", "Pinky1R", "Pinky2R", "ThumbR", "Thumb2R" } };
+  { "Index1L", "Index2L", "Middle1L", "Middle2L", "Ring1L", "Ring2L", "Pinky1L", "Pinky2L", "ThumbL", "Thumb2L", "Index3L", "Middle3L", "Ring3L", "Pinky3L" },
+  { "Index1R", "Index2R", "Middle1R", "Middle2R", "Ring1R", "Ring2R", "Pinky1R", "Pinky2R", "ThumbR", "Thumb2R", "Index3R", "Middle3R", "Ring3R", "Pinky3R" } };
 /* the face: morph targets on the Face mesh (tools/facemesh.mjs); the Jaw bone opens the mouth */
 enum { X_BLINK, X_BROWUP, X_BROWDOWN, X_BROWPINCH, X_SQUINT, X_SMILE, X_SNARL, X_SHOUT, X_WINCE, X_KO, X_JAWOPEN, XN };
 static const char *const XNAME[XN] = { "blink", "browUp", "browDown", "browPinch", "squint", "smile", "snarl", "shout", "wince", "ko", "jawOpen" };
@@ -356,17 +356,20 @@ void model_soles(const fighter_model *m, float out[4]) {
 }
 /* Distal index and thumb centrelines in the rendered hand. Infer
  * the character's hand scale from the 40 mm index segment. */
-void model_digits(const fighter_model *m, float out[26]) {
+void model_digits(const fighter_model *m, float out[32]) {
+  float *hinge = out+26;
   for (int h=0; h<2; h++, out+=13) {
-    if (!m->fing[h][0] || !m->fing[h][1] || !m->fing[h][9]) continue;
+    if (!m->fing[h][0] || !m->fing[h][1] || !m->fing[h][9] || !m->fing[h][10]) continue;
     const float *base = m->fing[h][0]->matrix_world.e, *index = m->fing[h][1]->matrix_world.e;
     const float *thumb = m->fing[h][9]->matrix_world.e;
+    const float *tip = m->fing[h][10]->matrix_world.e;
     float dx = index[12]-base[12], dy = index[13]-base[13], dz = index[14]-base[14];
     float scale = sqrtf((dx*dx+dy*dy+dz*dz)/1601.f);
     out[0] = m->fist[h];
     for (int k=0; k<3; k++) {
       out[1+k] = index[12+k];
-      out[4+k] = index[12+k]+scale*(-46*index[4+k]+index[8+k]);
+      hinge[3*h+k] = tip[12+k];
+      out[4+k] = tip[12+k]+.42f*scale*(-46*tip[4+k]+tip[8+k]);
       out[7+k] = thumb[12+k];
       out[10+k] = thumb[12+k]+scale*((h ? 6 : -6)*thumb[k]-26*thumb[4+k]+12*thumb[8+k]);
     }
@@ -1834,7 +1837,7 @@ static void quat_euler(const float r[3], t3_quat *q) {
   *q = t3_quat_multiply(t3_quat_multiply(qy, qx), qz);
 }
 
-/* fingers: each finger curls at its knuckle and middle joint toward the palm (about the hand's front axis) and fans out
+/* fingers: each finger curls at its knuckle, middle joint and tip toward the palm (about the hand's front axis) and fans out
  * about the side axis; the thumb folds across. fist 1: a closed fist; 0: an open hand, relaxed and a little spread;
  * claw 1 (with an open hand): knuckles nearly straight, middle joints hooked hard, fingers spread (grabs) */
 void hand_bind(t3_object *root, t3_object *fing[2][NFING]) {
@@ -1853,6 +1856,15 @@ void hand_pose(t3_object *fing[NFING], int h, float fist, float claw) {
     float k1 = 0.18f + LAG[f] + 1.35f * fist + 0.25f * claw * open;
     float k2 = (0.22f + LAG[f] * 1.5f + 1.2f * claw) * open + CLOSED[f] * fist
              + .8f*fist*open*(1-claw);
+    if (fing[10+f]) {
+      /* Share the curl with the last joint. The shorter distal
+       * segment folds into the palm and carries the nail with it. */
+      float k3 = (.86f+.6f*LAG[f])*fist + (.14f+LAG[f]+.77f*claw)*open;
+      k2 -= .38f*k3;
+      float r3[3] = {0,0,sgn*k3};
+      quat_euler(r3,&q);
+      fing[10+f]->quaternion = q;
+    }
     float r1[3] = { -FAN[f] * spread + 0.04f * fist, 0, sgn * k1 }, r2[3] = { 0, 0, sgn * k2 };
     if (fing[f * 2]) { quat_euler(r1, &q); fing[f * 2]->quaternion = q; }
     if (fing[f * 2 + 1]) { quat_euler(r2, &q); fing[f * 2 + 1]->quaternion = q; }
@@ -1862,9 +1874,12 @@ void hand_pose(t3_object *fing[NFING], int h, float fist, float claw) {
   float cube = fist*fist*fist, fold = cube*cube;
   /* Rest the thumb beside the fingers. A grab needs the wider span. */
   float rest = open*open*(1-claw);
+  /* Leave space for the bend of the index beneath the thumb. */
+  float oppose = fing[10] ? .27f*fist : 0;
   float rt[3] = { -.15f+.05f*fist+.22f*fold+.25f*rest, sgn*(.17f*fist+.23f*fold-.25f*open+.25f*rest),
-                  sgn*(.1f+.54f*fist+.31f*fold+.2f*claw*open) };
-  float rt2[3] = { 1.04f*fold+.48f*rest, -sgn*.28f*fold, sgn*(.15f-.70f*fold+.4f*claw*open) };
+                  sgn*(.1f+.54f*fist+.31f*fold+.2f*claw*open+oppose) };
+  float rt2[3] = { (fing[10] ? .80f : 1.04f)*fold+.48f*rest, -sgn*(fing[10] ? .05f : .28f)*fold,
+                   sgn*(.15f-(fing[10] ? .75f : .70f)*fold+.4f*claw*open) };
   if (fing[8]) { quat_euler(rt, &q); fing[8]->quaternion = q; }
   if (fing[9]) { quat_euler(rt2, &q); fing[9]->quaternion = q; }
 }

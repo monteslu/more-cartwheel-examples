@@ -39,29 +39,43 @@ function check(rows, id, seat) {
   }
 }
 
-// Sample the two distal segments in stage space. Divide by index
-// length so a small hand and Grit's glove get the same clearance test.
+// Measure the thumb against both segments of the index in stage space.
+// The length along the finger stays constant through the final bend.
 function checkDigits(rows, id) {
   const distance = (a,b) => Math.hypot(...a.map((v,i)=>v-b[i]));
   const point = (a,b,t) => a.map((v,i)=>v+(b[i]-v)*t);
-  let closest = Infinity, closed = 0;
+  let closest = Infinity, closed = 0, open = 0;
   for (const {grip} of rows) for (const offset of [0,13]) {
     const part = n => grip.slice(offset+1+3*n,offset+4+3*n);
     const [a,b,c,d] = [0,1,2,3].map(part);
-    const length = distance(a,b);
+    const start = offset===0 ? 26 : 29;
+    const hinge = grip.slice(start,start+3);
+    assert.equal(hinge.length,3,'missing distal joint');
+    const first = distance(a,hinge), last = distance(hinge,b);
+    const length = first+last;
+    assert.ok(Math.abs(first/length-.58)<.005,'misplaced distal joint');
     assert.ok(length>.025 && length<.09, 'missing index joint');
     let gap = Infinity;
     for (let i=0; i<=10; i++) {
       const p = point(c,d,i/10);
-      const t = p.reduce((sum,v,j)=>sum+(v-a[j])*(b[j]-a[j]),0)/(length*length);
-      gap = Math.min(gap, distance(p,point(a,b,Math.max(0,Math.min(1,t))))/length);
+      for (const [u,v,len] of [[a,hinge,first],[hinge,b,last]]) {
+        const t = p.reduce((sum,x,j)=>sum+(x-u[j])*(v[j]-u[j]),0)/(len*len);
+        gap = Math.min(gap, distance(p,point(u,v,Math.max(0,Math.min(1,t))))/length);
+      }
     }
     closest = Math.min(closest,gap);
+    const bend = Math.acos((distance(a,b)**2-first*first-last*last)/(2*first*last));
+    if (id===3 && grip[offset]<.16) {
+      open++;
+      assert.ok(bend>.1 && bend<.31,'Mara palm failed to open '+bend);
+    }
     if (grip[offset]>.98) {
       closed++;
+      assert.ok(bend>.79 && bend<.95, 'rigid or overcurled fingertip '+bend);
       assert.ok(gap<.55, `fighter ${id} thumb off fist ${gap}`);
     }
   }
+  if (id===3) assert.ok(open>0, "no open palm for Mara");
   assert.ok(closed>0, 'no closed fist for fighter '+id);
   assert.ok(closest>.34, `fighter ${id} thumb crossed index ${closest}`);
 }
