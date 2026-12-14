@@ -155,48 +155,106 @@ t3_geometry *item_mesh_flag(void) {
   return finish(&b);
 }
 
-/* a race gate: two poles and the banner between them, the original start / finish banner redrawn at high
- * resolution (textures/start-banner.png, finish-banner.png: tools/make-signs.mjs). Unit: the gate's 9 x 6 m. */
-t3_geometry *item_mesh_gate_poles(void) {
-  enum { S = 10 };
-  mesh_build b = { 0 };
-  for (int side = 0; side < 2; side++) {
-    float px = side ? 4.25f : -4.25f;
-    int r0[S], r1[S];
-    for (int k = 0; k < S; k++) {
-      float a = (float)k / S * 6.2831853f;
-      t3_vec3 n = { cosf(a), 0, sinf(a) };
-      r0[k] = vert(&b, (t3_vec3){ px + n.x * 0.11f, -0.3f, n.z * 0.11f }, n, (float)k / S, 0);
-      r1[k] = vert(&b, (t3_vec3){ px + n.x * 0.08f, 6.1f, n.z * 0.08f }, n, (float)k / S, 1);
-    }
-    for (int k = 0; k < S; k++) {
-      int k1 = (k + 1) % S;
-      tri(&b, r0[k], r1[k], r1[k1]);
-      tri(&b, r0[k], r1[k1], r0[k1]);
-    }
-    /* a cap */
-    int top = vert(&b, (t3_vec3){ px, 6.2f, 0 }, (t3_vec3){ 0, 1, 0 }, 0.5f, 1);
-    for (int k = 0; k < S; k++) tri(&b, top, r1[(k + 1) % S], r1[k]);
+/* A 9 m alpine race arch. The cloth and its hardware share a single
+ * texture and draw. The last strip of make-signs.mjs is the palette. */
+enum gate_finish { NAVY, STEEL, ALLOY, SCARLET, WINE, GOLD, SNOW, TEAL };
+
+/* Tapered tube between points in the plane of the arch. The swatch
+ * darkens at one end to pick out joints, seams and pad stitching. */
+static void rail(mesh_build *b, float x, float y, float x1, float y1, float z,
+                 float r0, float r1, enum gate_finish paint) {
+  float dx = x1 - x, dy = y1 - y, len = sqrtf(dx*dx + dy*dy);
+  dx /= len;
+  dy /= len;
+  int sides = r0 >= .12f ? 12 : 8;
+  float u = (paint + .5f) / 8;
+  int first = b->v;
+  for (int i = 0; i < sides; i++) {
+    float angle = 6.2831853f * i / sides, c = cosf(angle);
+    t3_vec3 n = { dy*c, -dx*c, sinf(angle) };
+    t3_vec3 normal = t3_vec3_normalize(t3_vec3_add(n, (t3_vec3){ dx*(r0-r1)/len, dy*(r0-r1)/len, 0 }));
+    vert(b, (t3_vec3){ x + n.x*r0, y + n.y*r0, z + n.z*r0 }, normal, u, .91f);
+    vert(b, (t3_vec3){ x1 + n.x*r1, y1 + n.y*r1, z + n.z*r1 }, normal, u, .95f);
+    int a = first + i*2, d = first + ((i+1)%sides)*2;
+    tri(b, a, a+1, d+1);
+    tri(b, a, d+1, d);
   }
+}
+
+t3_geometry *item_mesh_gate(void) {
+  mesh_build b = { 0 };
+  for (int side = -1; side <= 1; side += 2) {
+    float x = side*4.25f;
+    /* The footing goes below the snow on banked tracks. */
+    rail(&b, x,-2, x,5.94f, 0, .18f,.13f, STEEL);
+    rail(&b, x,-.75f, x,2.35f, 0, .32f,.30f, SCARLET);
+    rail(&b, x,2.35f, x,2.45f, 0, .30f,.16f, WINE);
+    rail(&b, x,2.44f, x,2.51f, 0, .17f,.14f, ALLOY);
+    for (int k = 0; k < 2; k++) {
+      float y = .62f + 1.16f*k;
+      rail(&b, x,y-.08f, x,y+.25f, 0, .327f,.327f, WINE);
+      rail(&b, x,y, x,y+.17f, 0, .333f,.333f, SNOW);
+      rail(&b, x,y+.25f, x,y+.29f, 0, .325f,.315f, GOLD);
+    }
+    /* Braces pass behind the panel. Snow lies on the end caps. */
+    rail(&b, x,3.05f, x-side*1.06f,4.06f, -.07f, .074f,.074f, ALLOY);
+    for (int i = 0; i < 3; i++) {
+      float y = i == 0 ? 3.05f : i == 1 ? 3.94f : 5.71f;
+      rail(&b, x,y-.13f, x,y+.13f, 0, .19f,.19f, NAVY);
+      rail(&b, x,y-.05f, x,y+.05f, 0, .196f,.196f, GOLD);
+    }
+    rail(&b, x,5.87f, x,6.14f, 0, .184f,.182f, SCARLET);
+    rail(&b, x,6.14f, x,6.23f, 0, .208f,.18f, SNOW);
+    rail(&b, x,6.23f, x,6.28f, 0, .18f,0, SNOW);
+  }
+  rail(&b,-4.25f,3.94f, 4.25f,3.94f, 0,.066f,.066f,NAVY);
+  rail(&b,-4.25f,5.71f, 4.25f,5.71f, 0,.084f,.084f,NAVY);
+  rail(&b,-4.25f,6.08f, 4.25f,6.08f, 0,.067f,.067f,STEEL);
+  rail(&b,-4.25f,6.13f, 4.25f,6.13f, .015f,.06f,.06f,SNOW);
+  for (int i = 0; i < 20; i++) {
+    float x = -4.25f + .425f*i;
+    rail(&b, x,i%2 ? 6.08f : 5.71f, x+.425f,i%2 ? 5.71f : 6.08f, 0,.035f,.035f,ALLOY);
+  }
+
+  /* Tensioned race cloth, anchored at both rails. Bow it downwind
+   * across the span, with shorter folds beside the grommets. */
+  enum { N = 32, M = 6 };
+  int id[M+1][N+1];
+  for (int j = 0; j <= M; j++)
+    for (int i = 0; i <= N; i++) {
+      float u = (float)i/N, v = (float)j/M;
+      float arc = sinf(u*3.141593f), sag = sinf(v*3.141593f);
+      float wave = 32*u + 1.4f*v;
+      float z = .035f + sag*(.16f*arc + .027f*sinf(wave));
+      float slope = sag*(.50f*cosf(u*3.141593f) + .86f*cosf(wave))/8.24f;
+      t3_vec3 n = t3_vec3_normalize((t3_vec3){ -slope, .29f*arc*cosf(v*3.141593f), 1 });
+      id[j][i] = vert(&b, (t3_vec3){ -4.12f + 8.24f*u, 5.71f - 1.77f*v, z }, n, u, v*(437.f/512));
+    }
+  for (int j = 0; j < M; j++)
+    for (int i = 0; i < N; i++) {
+      tri(&b, id[j][i], id[j+1][i+1], id[j][i+1]);
+      tri(&b, id[j][i], id[j+1][i], id[j+1][i+1]);
+    }
   return finish(&b);
 }
-t3_geometry *item_mesh_gate_banner(void) {
-  enum { N = 12 };
+
+/* The cast-iron base, tapered column, cage and shelter use one untextured
+ * material. Leave space for the separate emissive glass inside the cage. */
+t3_geometry *item_mesh_lantern(void) {
   mesh_build b = { 0 };
-  int id[3][N + 1];
-  const float U0 = 0.0f, U1 = 1.0f, V0 = 0.0f, V1 = 1.0f; /* the whole banner image */
-  for (int j = 0; j <= 2; j++)
-    for (int i = 0; i <= N; i++) {
-      float u = (float)i / N, v = (float)j / 2;
-      float x = -4.1f + u * 8.2f, y = 6.0f - v * 1.75f;
-      /* a little sag and a slow billow in z, baked: the banner hangs, not a flat board */
-      float z = 0.06f * sinf(u * 3.14159265f) * (1 - v) + 0.05f * sinf(u * 9.4f) * v;
-      id[j][i] = vert(&b, (t3_vec3){ x, y, z }, (t3_vec3){ 0, 0, 1 }, U0 + u * (U1 - U0), V0 + v * (V1 - V0));
-    }
-  for (int j = 0; j < 2; j++)
-    for (int i = 0; i < N; i++) {
-      tri(&b, id[j][i], id[j][i + 1], id[j + 1][i + 1]);
-      tri(&b, id[j][i], id[j + 1][i + 1], id[j + 1][i]);
-    }
+  static const float profile[][2] = {
+    {-.18f,.16f},{.41f,.145f},{.47f,.105f},{.49f,.125f},{.55f,.105f},
+    {.66f,.079f},{2.86f,.055f},{2.91f,.08f},{2.97f,.066f},
+    {3.13f,.22f},{3.18f,.22f},{3.19f,0}
+  };
+  for (int k = 1; k < (int)(sizeof profile / sizeof *profile); k++)
+    rail(&b, 0,profile[k-1][0], 0,profile[k][0], 0, profile[k-1][1],profile[k][1], NAVY);
+  for (int i = 0; i < 6; i++) {
+    float a = 1.04719755f * i, x = .18f*cosf(a);
+    rail(&b, x,3.16f, x,3.58f, .18f*sinf(a), .014f,.014f, NAVY);
+  }
+  rail(&b, 0,3.54f, 0,3.59f, 0, .255f,.255f, NAVY);
+  rail(&b, 0,3.59f, 0,3.73f, 0, .255f,.05f, NAVY);
+  rail(&b, 0,3.73f, 0,3.83f, 0, .05f,0, NAVY);
   return finish(&b);
 }
