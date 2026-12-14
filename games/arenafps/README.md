@@ -53,6 +53,9 @@ crosshair in a fixed pattern over a long burst and settle back after it, and the
   the diagonals and a corridor all round the outside; the roofs over all of it are the upper level.
 - Courtyard: four houses of four rooms each round a plaza, streets between them and round the outside, bridges from roof
   to roof over the streets. Each roof has a louvered vent for cover. The stone cap is a flat landing surface.
+  Look above a door to find a street exit. A red sun marks the northwest house, a blue crescent
+  the northeast, a green quatrefoil the southwest and purple twin peaks the southeast.
+  The wall tiles and ceiling lamps carry the same colours. Interior doorways have plain lintels.
   The striped awnings mark balconies outside the playable streets. Run the native
   `arenafps_navcheck` with `NAVCHECK_ARENA=1` for the ten routes between the plaza,
   north and south streets and both roof pickups.

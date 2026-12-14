@@ -943,15 +943,126 @@ static void csg_piece(const char *file, int kind) {
   free(bytes);
 }
 
+/* One glaze per quadrant, repeated on both faces of street lintels.
+ * The silhouette also identifies the house without relying on colour. */
+static t3_vec3 house_glaze(float x,float z) {
+  if (z<0) return x<0 ? v3(.62f,.116f,.034f) : v3(.055f,.145f,.48f);
+  return x<0 ? v3(.045f,.325f,.168f) : v3(.31f,.067f,.29f);
+}
+
+/* Recess the glass and frame into the timber lining. Keep the underside
+ * at the original 3.42 m clearance, even at the centre of a jump. */
+static void courtyard_rosette(float x, float ceiling, float z) {
+  enum { BRONZE, GLAZE, GLASS };
+  static const struct { float radius, drop; int surface; } profile[] = {
+    {0,.178f,BRONZE}, {.126f,.145f,BRONZE},
+    {.313f,.109f,GLASS}, {.339f,.126f,BRONZE}, {.357f,.102f,BRONZE},
+    {.487f,.075f,GLASS}, {.524f,.103f,BRONZE}, {.557f,.084f,BRONZE},
+    {.731f,.069f,GLAZE}, {.765f,.082f,BRONZE}, {.792f,.024f,BRONZE}
+  };
+  t3_vec3 glaze = house_glaze(x,z);
+  for (int i=0; i<16; ++i) {
+    float a = i*.39269908f, b = a+.39269908f;
+    float sn[2],cs[2],sm,cm;
+    cw_sincos(a,&sn[0],&cs[0]);
+    cw_sincos(b,&sn[1],&cs[1]);
+    cw_sincos((a+b)*.5f,&sm,&cm);
+    for (int k=1;k<(int)(sizeof profile/sizeof *profile);++k) {
+      int surface = profile[k].surface;
+      mesh_build *m = &MB[surface==GLASS ? K_LAMP : surface==GLAZE ? K_CLAD : K_METAL];
+      float rise = profile[k-1].drop-profile[k].drop;
+      t3_vec3 normal = v3norm(v3(sm*rise,profile[k-1].radius-profile[k].radius,cm*rise));
+      int first = m->nv;
+      for (int j=0;j<4;j++) {
+        int row = k-(j==0 || j==3), edge = j>=2;
+        float r = profile[row].radius;
+        float dx = r*sn[edge], dz = r*cs[edge];
+        int v = mb_vert(m,v3(x+dx,ceiling-profile[row].drop,z+dz),normal,dx,dz);
+        if (surface==GLAZE) {
+          float tone = ((i+edge)&1) ? .45f : 1;
+          mb_color(m,v,glaze.x*tone,glaze.y*tone,glaze.z*tone);
+        } else if (surface==BRONZE) mb_color(m,v,.49f,.24f,.082f);
+        else mb_color(m,v,1,1,1);
+      }
+      if (k==1) mb_tri(m,first,first+2,first+1);
+      else mb_quad(m,first,first+3,first+2,first+1);
+    }
+  }
+  /* Narrow bronze strips follow the slope of the diffuser. */
+  mesh_build *m = &MB[K_METAL];
+  for (int i=0;i<8;i++) {
+    float sn,cs;
+    cw_sincos(i*.78539816f,&sn,&cs);
+    int base = m->nv;
+    for (int j=0;j<4;j++) {
+      float r = j==1 || j==2 ? .505f : .105f, side = j<2 ? .012f : -.012f;
+      t3_vec3 p = v3(x+r*sn+side*cs,ceiling-.184f+.18f*r,z+r*cs-side*sn);
+      int v = mb_vert(m,p,v3(.177f*sn,-.984f,.177f*cs),r,side);
+      mb_color(m,v,.28f,.16f,.059f);
+    }
+    mb_quad(m,base,base+1,base+2,base+3);
+  }
+}
+
 /* a ceiling lamp: a steel housing, a glowing panel and a short light (a warmer, dimmer one in the spawn rooms) */
 static void ceiling_lamp(float x, float y, float z, bool spawn) {
   const float *c = LAMP_RGB[A.id];
   static const float pump[3] = {.21f, .75f, 1};
   if (A.id == 2 && !spawn && fabsf(x) < 21 && fabsf(z) < 21) c = pump;
-  trim(x, y - 0.12f, z, 1.3f, 0.12f, 0.5f, K_METAL, 0);
-  trim(x, y - 0.15f, z, 1.1f, 0.03f, 0.34f, K_LAMP, 0);
+  if (A.id==1) courtyard_rosette(x,y,z);
+  else {
+    trim(x, y - 0.12f, z, 1.3f, 0.12f, 0.5f, K_METAL, 0);
+    trim(x, y - 0.15f, z, 1.1f, 0.03f, 0.34f, K_LAMP, 0);
+  }
   cw_node l = tune("ceil", 1) > 0.5f ? accent_light(x, y - 0.6f, z, c[0], c[1], c[2], spawn ? 13 : 17, spawn ? 8 : 10) : (cw_node){ 0 };
   if (cw_node_valid(l) && A.nlamps < MAX_LAMPS) A.lamps[A.nlamps] = l, A.lamp_range[A.nlamps++] = spawn ? 8 : 10;
+}
+
+/* A radial tile motif in the wall plane. The tangent crossed with
+ * the vertical points away from the viewer, so wind clockwise. */
+static void house_motif(wall_frame f, float x, float y, float depth,
+                        float rx, float ry, int n, float inner, t3_vec3 rgb) {
+  mesh_build *m = &MB[K_CLAD];
+  int base = m->nv;
+  for (int i=-1;i<n;i++) {
+    float sn,cs;
+    cw_sincos(i*6.2831853f/n,&sn,&cs);
+    float k = i<0 ? 0 : (i&1) ? inner : 1;
+    float u = x+k*sn*rx, v = y+k*cs*ry;
+    t3_vec3 p = v3(f.cx+u*f.tx+depth*f.nx,v,f.cz+u*f.tz+depth*f.nz);
+    int j = mb_vert(m,p,v3(f.nx,0,f.nz),.5f*u,.5f*v);
+    mb_color(m,j,rgb.x,rgb.y,rgb.z);
+  }
+  for (int i=0;i<n;i++) mb_tri(m,base,base+1+i,base+1+(i+1)%n);
+}
+
+static void house_mark(float x,float h,float z,char axis) {
+  t3_vec3 glaze = house_glaze(x,z), cream = v3(1.12f,1.07f,.87f);
+  float y = h+.34f;
+  for (int side=0;side<2;side++) {
+    wall_frame f = wall_of((axis=='x'?2:0)+side,-.625f);
+    f.cx += x;
+    f.cz += z;
+    on_wall(&f,0,-.105f,y-.285f,.57f,.57f,.122f,K_CLAD);
+    mb_box(&MB[K_CLAD],v3(f.cx+.022f*f.nx,y,f.cz+.022f*f.nz),QI,
+           axis=='x' ? v3(.016f,.515f,.515f) : v3(.515f,.515f,.016f),1, (float[]){glaze.x,glaze.y,glaze.z});
+    if (z<0 && x<0) { /* sun */
+      house_motif(f,0,y,.034f,.228f,.228f,20,.63f,cream);
+      house_motif(f,0,y,.038f,.093f,.093f,12,1,glaze);
+    } else if (z<0) { /* crescent */
+      house_motif(f,0,y,.034f,.199f,.199f,20,1,cream);
+      house_motif(f,.079f,y+.061f,.038f,.165f,.165f,20,1,glaze);
+    } else if (x<0) { /* quatrefoil */
+      for (int s=-1;s<=1;s+=2) {
+        house_motif(f,.123f*s,y,.034f,.093f,.077f,10,1,cream);
+        house_motif(f,0,y+.123f*s,.034f,.077f,.093f,10,1,cream);
+      }
+      house_motif(f,0,y,.038f,.065f,.065f,8,1,cream);
+    } else { /* twin peaks */
+      house_motif(f,-.064f,y-.027f,.034f,.181f,.205f,3,1,cream);
+      house_motif(f,.115f,y-.054f,.038f,.137f,.15f,3,1,cream);
+    }
+  }
 }
 
 /* a doorway's frame on both faces: two jambs and a lintel (axis 'x': the wall runs along z) */
@@ -966,6 +1077,9 @@ static void door_frame(float x, float z, float w, float h, char axis) {
     }
   }
   if (A.id == 1) {
+    /* Mark exits to the streets. Keep the internal partitions plain. */
+    float along = fabsf(axis=='x' ? x : z);
+    if (along<7 || along>23) house_mark(x,h,z,axis);
     /* Projecting heads and paired corbels cast shadows onto both sides
      * of the doorway. Keep the original clearance below the lintel. */
     float yaw = axis == 'x' ? 1.5707963f : 0;
@@ -1641,6 +1755,7 @@ static void house_window(wall_frame f, float s, int seed) {
  * plaster and shade the lower points to recess them under the lip. */
 static void majolica(wall_frame f, float a, float b, float y, float depth) {
   mesh_build *m = &MB[K_CLAD];
+  t3_vec3 colour = house_glaze(f.cx,f.cz);
   int count = (int)((b-a)/.265f+.5f);
   if (count < 1) return;
   float step = (b-a)/count;
@@ -1658,7 +1773,7 @@ static void majolica(wall_frame f, float a, float b, float y, float depth) {
         t3_vec3 pt = v3(f.cx+f.tx*s+f.nx*d,h,f.cz+f.tz*s+f.nz*d);
         int id = mb_vert(m,pt,v3(f.nx,0,f.nz),s*.5f,h*.5f);
         float c = glaze*(.92f+.28f*dy);
-        if (!layer) mb_color(m,id,.075f*c,.33f*c,.41f*c);
+        if (!layer) mb_color(m,id,colour.x*c,colour.y*c,colour.z*c);
         else if (layer == 1) mb_color(m,id,1.04f*c,1.02f*c,.91f*c);
         else mb_color(m,id,.08f*c,.38f*c,.54f*c);
       }
@@ -1696,6 +1811,13 @@ static void courtyard_rooms(float sx, float sz) {
   for (int i=0; i<4; i++) {
     float x = sx*((i&1) ? 19.2f : 10.5f), z = sz*((i&2) ? 19.2f : 10.5f);
     float hx = (i&1) ? 4.2f : 3.9f, hz = (i&2) ? 4.2f : 3.9f;
+    /* Frame the plaster medallion between the deeper crossbeams. */
+    for (int side=-1;side<=1;side+=2) {
+      trim(x+side*1.06f,3.42f,z,.18f,.15f,2*hz,K_GIRDER,0);
+      trim(x+side*2.68f,3.46f,z,.125f,.11f,2*hz,K_GIRDER,0);
+      trim(x,3.445f,z+side*1.06f,1.94f,.125f,.14f,K_GIRDER,0);
+      trim(x,3.43f,z+side*1.06f,1.94f,.021f,.056f,K_CLAD,0);
+    }
     for (int w=0; w<4; w++) {
       wall_frame f = wall_of(w,w<2 ? hz : hx);
       f.cx += x;
@@ -1896,7 +2018,7 @@ static void dress_courtyard(const palette *p) {
   for (int i = 0; i < 4; i++) {
     float sx = (i & 1) ? 1 : -1, sz = (i & 2) ? 1 : -1;
     float cx = sx * 15, cz = sz * 15;
-    trim(cx, 3.42f, cz, 18.2f, 0.18f, 18.2f, K_TRIM, 0);
+    trim(cx, 3.56f, cz, 18.2f, .04f, 18.2f, K_TRIM, 0);
     static const float WX[2] = { 14.85f, 22.4f }, WZ[2] = { 13.4f, 20.6f };
     for (int k = 0; k < 2; k++) { /* between the doors: the outer faces and the faces on the cross streets */
       int wx = sx > 0 ? 3 : 2, wz = sz > 0 ? 1 : 0;
