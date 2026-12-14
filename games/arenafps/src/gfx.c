@@ -621,10 +621,22 @@ static void g_field(float u, float v, texel *t) {
   float rock = clamp01((.35f-d)*8)*clamp01((e-d)*9)*((id&7)<3);
   float thatch = fbm(u+v,v,67,2,521);
   float fibre = clamp01((thatch-.60f)*6)*clamp01((clump-.39f)*6);
-  float c = .415f+.16f*(clump-.5f)+.27f*(grain-.5f)+.34f*(grit-.5f)+.11f*rock+.11f*fibre;
+  /* Flattened straw and narrow breaks in the turf. Shear each layer
+   * by a whole tile to keep the crossed fibres continuous at the seam. */
+  float straw=0;
+  for (int i=0; i<3; i++) {
+    float x=96*(i==0 ? u+v : i==1 ? v-u : u)+.95f*clump;
+    float y=41*(i==0 ? u : v)+.48f*grain;
+    uint32_t key=hash2(wrapi((int)floorf(x),96),wrapi((int)y,41),523+i);
+    float t=fractf(y), side=fractf(x)-.5f+((key&255)/255.f-.5f)*1.56f*(t-.5f);
+    float blade=clamp01((.24f-.14f*t-fabsf(side))*9)*4*t*(1-t);
+    straw+=blade*(((key>>8)&255)/255.f-.42f);
+  }
+  straw*=clamp01(.72f+2.3f*(clump-.5f));
+  float c = .415f+.16f*(clump-.5f)+.27f*(grain-.5f)+.29f*(grit-.5f)+.086f*rock+.11f*fibre+.34f*straw;
   rgb(t,c,c,c);
   t->rough = .91f-.17f*rock-.10f*clump;
-  t->h = .17f*clump+.25f*grain+.11f*grit+.12f*rock+.074f*fibre;
+  t->h = .17f*clump+.25f*grain+.11f*grit+.12f*rock+.074f*fibre+.13f*straw;
   t->ao = .68f+.29f*grain+.11f*rock;
 }
 

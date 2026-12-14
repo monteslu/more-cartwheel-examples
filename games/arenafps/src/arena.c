@@ -135,7 +135,7 @@ static const kmat KMAT[ARENAS][K_KINDS] = {
     [K_METAL] = { TEX_STEEL, 2, 0.9f, 0.85f, 1, { 0.5f, 0.5f, 0.52f } },
     [K_CRATE] = { TEX_WOOD, 4, 1, 0, 1, { 1, 0.9f, 0.75f } },
     [K_LEAF] = { TEX_GRASS, 4, 1, 0, 2, { 0.78f, 0.84f, 0.66f } },
-    [K_CLAD] = { TEX_GRAVEL, 3, 1, 0, 1, { 1, 1, 1 } },
+    [K_CLAD] = { TEX_GNEISS, 3, 1, 0, .85f, { 1, 1, 1 } },
     [K_TRIM] = { TEX_PAINT, 1, 1, 0, 1, { 0.92f, 0.9f, 0.85f } },
     [K_GRATE] = { TEX_GRATE, 1, 1, 0.7f, 1, { 1, 1, 1 } },
     [K_WINDOW] = { TEX_WINDOWS, 2, 1, 0, 0.5f, { 0.12f, 0.12f, 0.13f } },
@@ -685,6 +685,15 @@ float arena_loose_soil(t3_vec3 at) {
   return (1-.57f*turf)*(.44f+.56f*field_dry(at.x,at.z));
 }
 
+/* Soil thins where the hillside cuts across a tilted rock bed. Use world
+ * elevation for the beds so the same seam wraps around a spur. */
+static float field_exposure(float x, float z, float y, float up) {
+  if (up>.973f || fabsf(x)>105 || fabsf(z)>105) return 0;
+  float bed=y-.082f*x+.047f*z+.28f*cw_sin(.53f*z-.28f*x);
+  float band=.59f+.28f*cw_sin(2.9f*bed)+.16f*cw_sin(5.5f*bed+z*.4f);
+  return cw_clampf((.973f-up)*12,0,1)*band;
+}
+
 /* A continuous surface for the field. The original three collision
  * meshes stay separate. Share render vertices, texture coordinates and
  * lighting across lanes, matching the diagonal used by bg_height. */
@@ -709,6 +718,11 @@ static void field_ground(void) {
     mb_color(b,a, shade*(turf*(.14f+.88f*dry)+.48f*dirt+.94f*gravel),
                   shade*(turf*(.53f+.32f*dry)+.26f*dirt+.82f*gravel),
                   shade*(turf*(.155f+.056f*dry)+.14f*dirt+.69f*gravel));
+    float exposed = field_exposure(x,z,BG_H[k],n.y)*turf;
+    float *c=b->col+3*a;
+    c[0]+=exposed*(.48f*shade-c[0]);
+    c[1]+=exposed*(.37f*shade-c[1]);
+    c[2]+=exposed*(.29f*shade-c[2]);
   }
   memset(field_mid,0,sizeof field_mid);
   for (int j=1; j<BG_N; j++) {
@@ -766,9 +780,9 @@ static void field_tuft(float x, float z, float height, uint32_t *seed) {
   for (int j=0; j<2; j++) {
     float sn, cs;
     cw_sincos(yaw+1.82f*j,&sn,&cs);
-    float u = x+.13f*sn, v = z+.13f*cs;
+    float u = x+.072f*sn, v = z+.072f*cs;
     int last = -1;
-    float w = .023f+.066f*height;
+    float w = .022f+.059f*height;
     /* Two splayed blades fill the rear fan. Spend the extra segments
      * on the tall front blades that stand clear of their neighbours. */
     int blades = j ? 2 : 3;
@@ -782,14 +796,17 @@ static void field_tuft(float x, float z, float height, uint32_t *seed) {
       if (i) {
         float h = height*(.62f+sk_rnd(seed)*.82f);
         float bend = sk_rnd(seed)*.52f-.26f;
-        float spread = j ? (i-1.5f)*.81f : (i-2)*.37f;
-        t3_vec3 tip = v3add(root,v3((wind+cs*spread-sn*bend)*h,h,(sn*spread+cs*bend)*h));
+        float spread = j ? (i-1.5f)*1.07f : (i-2)*.52f;
+        /* Lean the outside leaves lower and give each fan its own silhouette. */
+        float rise = 1-.62f*fabsf(spread)+.32f*bend;
+        t3_vec3 tip = v3add(root,v3((wind+cs*spread-sn*bend)*h,h*rise,(sn*spread+cs*bend)*h));
         int d = mb_vert(b,tip,n,.42f,.48f);
-        mb_color(b,d,.91f+dry*2.8f,1.97f+dry*.44f,.7f+dry*1.04f);
-        if (j==0 && i==3 && h>.43f) {
+        float light = .94f+.82f*bend;
+        mb_color(b,d,light*(.91f+dry*2.8f),light*(1.97f+dry*.44f),light*(.7f+dry*1.04f));
+        if (!j && i==3 && h>.36f) {
           /* In tall clumps the wind catches a longer blade above the
            * neighbours. Keep its lower half upright, then roll the tip. */
-          t3_vec3 mid = v3add(root,v3(.19f*(tip.x-px),.66f*h,.19f*(tip.z-pz)));
+          t3_vec3 mid = v3add(root,v3(.28f*(tip.x-px),.64f*h,.28f*(tip.z-pz)));
           int l = mb_vert(b,v3add(mid,v3(-.64f*w*cs,0,-.64f*w*sn)),n,.42f,.475f);
           int r = mb_vert(b,mid,n,.42f,.475f);
           mb_color(b,l,.51f+dry,1.28f,.43f);
@@ -879,7 +896,75 @@ static void field_dock(float x, float z, float h, uint32_t *seed) {
   }
 }
 
+/* Short broken lips running along the contour. Keep the back buried,
+ * with the exposed edge only a handspan above the playable ground. */
+static void field_flake(float x, float z, float nx, float nz, float span, uint32_t *seed) {
+  mesh_build *b=&MB[K_CLAD];
+  float tint=.49f+.36f*sk_rnd(seed), h=.066f+.106f*sk_rnd(seed);
+  float skew=.45f*(sk_rnd(seed)-.5f);
+  int first=b->nv;
+  for (int i=0; i<5; i++) {
+    float along=span*((i-2)*.25f+.13f*(sk_rnd(seed)-.5f));
+    float depth=span*(.13f+.19f*sk_rnd(seed));
+    float u=x-nz*along, v=z+nx*along;
+    float rise=h*(.46f+.54f*sk_rnd(seed));
+    /* A single buried point closes both faces at each end. */
+    if (!i || i==4) {
+      float y=bg_height(u,v)-.065f;
+      int tip=mb_vert(b,v3(u,y,v),v3(0,1,0),along*.71f,-y*.61f);
+      mb_color(b,tip,.28f,.24f,.18f);
+      if (i==4) {
+        mb_tri(b,tip-4,tip,tip-3);
+        mb_tri(b,tip-2,tip,tip-1);
+      }
+      continue;
+    }
+    /* Split the edge normal at the fracture. The top catches the sky
+     * and the broken face picks up the warm bounce from the soil. */
+    for (int j=0; j<4; j++) {
+      float d=depth*(j==0 ? -.83f : j==3 ? .72f : .51f)+skew*along;
+      float px=u+nx*d,pz=v+nz*d;
+      float py=bg_height(px,pz)+(j==0 || j==3 ? -.065f : rise);
+      t3_vec3 n=j<2 ? v3(.28f*nx,.96f,.28f*nz) : v3(.8f*nx,.6f,.8f*nz);
+      int a=mb_vert(b,v3(px,py,pz),n,along*.71f,(d-py)*.61f);
+      float c=tint*(j==0 ? .67f : j==1 ? 1 : j==2 ? .72f : .14f);
+      mb_color(b,a,c*1.18f,c*.95f,c*.69f);
+    }
+    if (i==1) {
+      mb_tri(b,first,first+1,first+2);
+      mb_tri(b,first,first+3,first+4);
+    } else {
+      int a=first+1+(i-2)*4;
+      mb_quad(b,a,a+4,a+5,a+1);
+      mb_quad(b,a+2,a+6,a+7,a+3);
+    }
+  }
+}
+
+/* Separate stream so the scatter never shifts the grass or roadside stones. */
+static void field_scree(float x, float z, int k, uint32_t *seed) {
+  float dx=BG_H[k-1]-BG_H[k+1], dz=BG_H[k-BG_N]-BG_H[k+BG_N];
+  float slope2=dx*dx+dz*dz;
+  if (slope2<.25f) return;
+  t3_vec3 n=v3norm(v3(dx,2*BG_SP,dz));
+  float exposed=field_exposure(x,z,BG_H[k],n.y);
+  if (exposed<=.23f || sk_rnd(seed)>=.42f*exposed) return;
+  float r=1/sqrtf(slope2), nx=dx*r,nz=dz*r;
+  float width=.87f+2.1f*sk_rnd(seed);
+  float phase=.81f*(sk_rnd(seed)-.5f);
+  float ax=x-nz*phase, az=z+nx*phase;
+  field_flake(ax,az,nx,nz,width,seed);
+  float slip=width*(sk_rnd(seed)-.5f);
+  if (sk_rnd(seed)<.68f)
+    field_flake(ax+.41f*nx+slip*nz,az+.41f*nz-slip*nx,nx,nz,width*.61f,seed);
+  float size=.094f+.12f*sk_rnd(seed);
+  float u=ax+.81f*nx+slip*nz, v=az+.81f*nz-slip*nx;
+  field_stone(u,v,size,seed);
+  field_tuft(u+.32f*nz,v-.32f*nx,.27f,seed);
+}
+
 static void field_grass(void) {
+  uint32_t slate = 5119;
   uint32_t seed = 1951, blades = 7051;
   for (int j=1; j<BG_N-1; j++) for (int i=1; i<BG_N-1; i++) {
     int layers = field_surface[j*BG_N+i];
@@ -888,6 +973,7 @@ static void field_grass(void) {
     if (fabsf(x)>106 || fabsf(z)>106) continue;
     float patch = cw_sin(.31f*x+.23f*z) + cw_sin(.54f*z-.43f*x) + cw_sin(.73f*z+.92f*x)*.4f;
     bool verge = layers != FIELD_GRASS;
+    if (!verge) field_scree(x,z,j*BG_N+i,&slate);
     if (sk_rnd(&seed)<(verge ? .09f : .009f)) {
       float size = .13f + sk_rnd(&seed)*(verge ? .15f : .32f);
       field_stone(x,z,size,&seed);
