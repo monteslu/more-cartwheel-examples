@@ -120,6 +120,16 @@ Check the pulley and carriage against the fixed span on both renderers.
 node deps/cartwheel-engine/tools/with-gpu-suite.mjs hoist node tests/arenafps-hoist.mjs
 ```
 
+### Roof cooling units and bay numbers
+
+Foundry’s four piers carry clockwise bay numbers from 01 in the northwest to 04 in the southwest. Read the same number from the raised deck or the side court. The eight rooftop cooling units keep the original 2.4 × 1.6 × 2.4 m cover boxes. Their fans share one animated mesh and use the match clock, as do the sixteen extractors on Terraces.
+
+Check both orientations after switching from Terraces to Foundry. The fixed surfaces beside the rotors should stay still.
+
+```sh
+node deps/cartwheel-engine/tools/with-gpu-suite.mjs extractors node tests/arenafps-extractors.mjs
+```
+
 ### Cable cars
 
 Skyvault’s two cable cars run in opposite directions outside the playable area.

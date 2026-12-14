@@ -104,8 +104,8 @@ function foundry() {
     L.decor.push(`barrels ${f(21.4 * sx)} ${f(-9 * sz)} 0`);
     L.decor.push(`barrels ${f(26.4 * sx)} ${f(14 * sz)} 0`);
     L.decor.push(`prop jersey ${f(9 * sx)} 0 ${f(4.8 * sz)} 0 1 2.0 0.8 0.6`);
-    L.decor.push(`block metal ${f(21 * sx)} ${f(TOP)} ${f(16 * sz)} 2.4 1.6 2.4`);
-    L.decor.push(`block metal ${f(4 * sx)} ${f(TOP)} ${f(25.8 * sz)} 2.4 1.6 2.4`);
+    L.decor.push(`block cooler ${f(21 * sx)} ${f(TOP)} ${f(16 * sz)} 2.4 1.6 2.4`);
+    L.decor.push(`block cooler ${f(4 * sx)} ${f(TOP)} ${f(25.8 * sz)} 2.4 1.6 2.4`);
   }
   L.decor.push(`prop console 0 2.0 -3.0 0 1 0.9 1.1 0.5`, `prop console 0 2.0 3.0 3.1416 1 0.9 1.1 0.5`);
   return L;

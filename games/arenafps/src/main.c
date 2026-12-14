@@ -3502,7 +3502,7 @@ static void battle_script(void) { /* ARENA_BATTLE_AT: commands on match ticks */
 static void sync_nodes(void) {
   if (A.id == ARENA_SKYVAULT) arena_cable_motion(G.ticks);
   if (A.id == 0) arena_hoist_motion(G.ticks);
-  if (A.id == 2) arena_vent_motion(G.ticks);
+  arena_vent_motion(G.ticks);
   if (A.id == ARENA_BATTLE) arena_mill_motion(G.ticks);
 #ifdef ARENA_AUTOPILOT
   { /* the bench crowd: the players stand at a spawn point each, looking at the middle of the others */
@@ -5368,6 +5368,7 @@ static void init_rest(void) {
   cw_debug_field("level.cabin_x", A.cabin_x, CW_DBG_F32, 2);
 #endif
   cw_debug_i32("level.coplanar_left", &A.coplanar_left);   /* faces still sharing a plane with another after the build (0: no depth fight) */
+  cw_debug_i32("level.rotors", &A.rotor_count);
   cw_debug_i32("level.coplanar_moved", &A.coplanar_moved); /* vertices the build moved apart */
   cw_debug_i32("nav.links_connected", &A.nav_links_connected);
   cw_debug_i32("nav.link_paths", &G.path_links);

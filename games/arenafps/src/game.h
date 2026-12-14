@@ -229,7 +229,8 @@ typedef struct arena {
   float kill_y;
   cw_node sails;
   cw_node hoist;
-  t3_attribute *rotor_positions; /* owned by the Terraces mesh */
+  int32_t rotor_count;
+  t3_attribute *rotor_positions; /* owned by the ventilation mesh */
   t3_vec3 mill_hub;
   t3_quat mill_yaw;
   cw_node cabins[2];      /* cable pivots on the two Skyvault lines */

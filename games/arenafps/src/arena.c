@@ -308,6 +308,7 @@ void arena_ground_check(void) {
     }
   }
 }
+static void foundry_console(float x, float y, float z, float yaw);
 static void solid_prop(const char *name, float x, float y0, float z, float yaw, float sx, float sy, float sz, float hx, float hy, float hz) {
   {
     static int lift = -1;
@@ -315,7 +316,8 @@ static void solid_prop(const char *name, float x, float y0, float z, float yaw, 
     if (lift && nstand == 0) y0 += 0.5f;
     if (nstand < 256) STAND[nstand].p = v3(x, y0, z), STAND[nstand].h = hx < hz ? hx : hz, nstand++;
   }
-  prop(name, x, y0, z, yaw, sx, sy, sz);
+  if (!strcmp(name,"console")) foundry_console(x,y0,z,yaw);
+  else prop(name, x, y0, z, yaw, sx, sy, sz);
   float sn, cs;
   cw_sincos(yaw * 0.5f, &sn, &cs);
   t3_quat q = { 0, sn, 0, cs };
@@ -1146,6 +1148,7 @@ static void farm_ruin(float x, float y, float z, float yaw, float w, float d, fl
 }
 
 static void courtyard_vent(float x, float y, float z, float w, float h, float d);
+static void foundry_cooler(float x, float y, float z, float w, float h, float d);
 
 static bool load_layout(int id) {
   static const char *FILE[ARENAS] = { "foundry", "courtyard", "terraces", "battle", "skyvault" };
@@ -1192,6 +1195,8 @@ static bool load_layout(int id) {
     else if (sscanf(line, "block %47s %f %f %f %f %f %f", a, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 7) {
       if (!strcmp(a,"roofvent"))
         courtyard_vent(v[0],v[1],v[2],v[3],v[4],v[5]);
+      else if (!strcmp(a,"cooler"))
+        foundry_cooler(v[0],v[1],v[2],v[3],v[4],v[5]);
       else solid_box(kind_named(a), v[0], v[1], v[2], v[3], v[4], v[5]);
     }
     else if (sscanf(line, "prop %47s %f %f %f %f %d %f %f %f", a, &v[0], &v[1], &v[2], &v[3], &n, &v[4], &v[5], &v[6]) == 9) {
@@ -1350,6 +1355,74 @@ static void foundry_bridge(void) {
   }
 }
 
+/* The two consoles occupy a .9 x 1.1 x .5 m solid on the raised deck.
+ * Split the front into a recessed instrument bay and a service hatch.
+ * Keep the visible controls below the top that players can stand on. */
+static void foundry_console(float x, float y, float z, float yaw) {
+  float sn, cs;
+  cw_sincos(yaw,&sn,&cs);
+  wall_frame f = { yaw, sn, cs, -cs, sn, x, z };
+  trim(x,y,z,.90f,.096f,.50f,K_METAL,yaw);
+  trim(x,y+.096f,z,.858f,.93f,.336f,K_CLAD,yaw);
+  trim(x,y+1.026f,z,.90f,.074f,.50f,K_METAL,yaw);
+  for (int side=-1;side<=1;side+=2) {
+    on_wall(&f,side*.415f,0,y+.096f,.068f,.93f,.24f,K_GIRDER);
+    on_wall(&f,side*.36f,-.24f,y+.096f,.072f,.93f,.135f,K_METAL);
+  }
+  on_wall(&f,0,-.218f,y+.21f,.68f,.65f,.076f,K_GRATE);
+  for (int i=0;i<6;i++)
+    on_wall(&f,0,-.24f,y+.26f+.095f*i,.62f,.042f,.04f,K_CLAD);
+  on_wall(&f,0,.16f,y+.135f,.72f,.415f,.048f,K_METAL);
+  on_wall(&f,0,.205f,y+.19f,.62f,.30f,.014f,K_CLAD);
+  on_wall(&f,-.23f,.215f,y+.28f,.035f,.15f,.034f,K_METAL);
+  on_wall(&f,0,.155f,y+.56f,.76f,.049f,.092f,K_TRIM);
+  on_wall(&f,-.11f,.162f,y+.646f,.47f,.345f,.038f,K_METAL);
+  static const float screen[] = {.014f,.036f,.046f};
+  mb_box(&MB[K_PAINT],v3(x-.11f*f.tx+.208f*sn,y+.818f,z-.11f*f.tz+.208f*cs),
+         t3_quat_from_axis_angle(v3(0,1,0),yaw),v3(.42f,.296f,.021f),1,screen);
+  for (int i=0;i<4;i++) {
+    float len=.118f+.052f*((i*3+1)%4);
+    on_wall(&f,-.29f+len*.5f,.218f,y+.72f+.061f*i,len,.012f,.007f,K_LAMP);
+  }
+  for (int i=0;i<3;i++) {
+    on_wall(&f,.24f,.163f,y+.65f+.12f*i,.17f,.092f,.058f,K_METAL);
+    on_wall(&f,.24f,.217f,y+.673f+.12f*i,.092f,.046f,.023f,i==2 ? K_LAMP : K_GIRDER);
+  }
+}
+
+/* Clockwise bay numbers. The same mark faces the raised deck and
+ * the side court, high enough to see over a player on the stairs. */
+static void pier_stencil(wall_frame f, int bay) {
+  static const float chalk[] = {.96f,.89f,.71f};
+  static const unsigned strokes[] = { 0x77, 0x24, 0x5d, 0x6d, 0x2e };
+  mesh_build *m = &MB[K_PAINT];
+  for (int digit=0; digit<2; digit++) {
+    unsigned mask = strokes[digit ? bay : 0];
+    for (int k=0; k<7; k++) {
+      if (!(mask & (1u<<k))) continue;
+      /* Small gaps between strokes leave bridges in the stencil. */
+      bool horizontal = k%3==0;
+      float u=(digit ? .32f : -.32f)+(horizontal ? 0 : k%3==1 ? -.19f : .19f);
+      if (digit && bay==1) u=.32f;
+      float y=5.58f+(horizontal ? (3-k)*.18f : k<3 ? .27f : -.27f);
+      int v=m->nv;
+      for (int j=0; j<4; j++) {
+        float x=u+(j==0 || j==3 ? -1 : 1)*(horizontal ? .238f : .059f);
+        float h=y+(j<2 ? -1 : 1)*(horizontal ? .063f : .191f);
+        t3_vec3 p=v3(f.cx-f.tx*x,h,f.cz-f.tz*x);
+        int a=mb_vert(m,p,v3(f.nx,0,f.nz),x,h);
+        mb_color(m,a,chalk[0],chalk[1],chalk[2]);
+      }
+      mb_quad(m,v,v+1,v+2,v+3);
+    }
+  }
+  for (int i=0;i<bay;i++) {
+    float u=(i-.5f*(bay-1))*.28f;
+    mb_box(m,v3(f.cx-f.tx*u,4.76f,f.cz-f.tz*u),
+           t3_quat_from_axis_angle(v3(0,1,0),f.yaw),v3(.22f,.081f,.009f),1,CRANE_YELLOW);
+  }
+}
+
 static void dress_foundry(const palette *p) {
   const float H = 28;
   foundry_halls();
@@ -1394,6 +1467,13 @@ static void dress_foundry(const palette *p) {
   for (int i = 0; i < 4; i++) {
     float sx = (i & 1) ? 1 : -1, sz = (i & 2) ? 1 : -1;
     trim(sx * 7, 0, sz * 7, 2.1f, 1.2f, 2.1f, K_TRIM, 0);
+    int bay = sz<0 ? (sx<0 ? 1 : 2) : (sx>0 ? 3 : 4);
+    wall_frame inner = wall_of(sz<0 ? 0 : 1,5.985f);
+    inner.cx += sx*7;
+    pier_stencil(inner,bay);
+    wall_frame court = wall_of(sx<0 ? 3 : 2,-8.025f);
+    court.cz += sz*7;
+    pier_stencil(court,bay);
     /* Steel collars, corner guards and ceramic work lights share the
      * existing material batches around the four central piers. */
     for (int j = 0; j < 3; j++)
@@ -1854,28 +1934,46 @@ static void terrace_station(int sx, int sz) {
   }
 }
 
-/* The pump house has twin extractor fans in the service bays. View them
- * from the deck below. Put the bevel and hub in the same
- * static steel batch as the window dividers. */
-static int extractor_point(const wall_frame *f, float s, float angle, float radius, float depth, float light) {
+/* One shared rotor mesh. Eight blades at 9 or 10 rpm pass a point at
+ * most 1.34 times per second. The clock stops when the match pauses. */
+enum { EXTRACTORS = 16, ROTOR_VERTS = 8*4 };
+static struct {
+  t3_vec3 center, tangent;
+  float scale;
+  float u[ROTOR_VERTS], v[ROTOR_VERTS];
+} rotor[EXTRACTORS];
+
+static int vent_material(void) { return A.id==2 ? K_GIRDER : K_METAL; }
+
+static int extractor_point(int index, float angle, float radius, float depth, float light) {
   float sn, cs;
   cw_sincos(angle,&sn,&cs);
+  t3_vec3 t = rotor[index].tangent;
+  float scale = rotor[index].scale;
   float u = sn*radius, v = cs*radius;
-  t3_vec3 p = v3(f->cx + f->tx*(s+u) + f->nx*depth, 7.5f+v, f->cz + f->tz*(s+u) + f->nz*depth);
-  int i = mb_vert(&MB[K_GIRDER],p,v3(f->nx,0,f->nz),.5f+u*.43f,.5f+v*.43f);
-  mb_color(&MB[K_GIRDER],i,light*.85f,light*.94f,light);
+  t3_vec3 n = v3(t.z,0,-t.x);
+  t3_vec3 p = v3add(rotor[index].center,v3scale(v3add(v3scale(t,u),v3scale(n,depth)),scale));
+  p.y += v*scale;
+  mesh_build *b = &MB[vent_material()];
+  int i = mb_vert(b,p,n,.5f+u*.43f,.5f+v*.43f);
+  mb_color(b,i,light*.85f,light*.94f,light);
   return i;
 }
 
-static void extractor(const wall_frame *f, float s) {
-  mesh_build *b = &MB[K_GIRDER];
-  int hub = extractor_point(f,s,0,0,.27f,1.35f);
+static void extractor(const wall_frame *f, float s, float y, float depth, float scale) {
+  if (A.rotor_count >= EXTRACTORS) return;
+  int index = A.rotor_count++;
+  rotor[index].center = v3(f->cx+f->tx*s+f->nx*depth,y,f->cz+f->tz*s+f->nz*depth);
+  rotor[index].tangent = v3(roundf(f->tx),0,roundf(f->tz));
+  rotor[index].scale = scale;
+  mesh_build *b = &MB[vent_material()];
+  int hub = extractor_point(index,0,0,.27f,1.35f);
   for (int i=0; i<=24; i++) {
     float a = i*.26179939f;
-    int k = extractor_point(f,s,a,.82f,.12f,.29f);
-    extractor_point(f,s,a,.76f,.24f,1.6f);
-    extractor_point(f,s,a,.695f,.23f,.88f);
-    extractor_point(f,s,a,.165f,.20f,.62f);
+    int k = extractor_point(index,a,.82f,.12f,.29f);
+    extractor_point(index,a,.76f,.24f,1.6f);
+    extractor_point(index,a,.695f,.23f,.88f);
+    extractor_point(index,a,.165f,.20f,.62f);
     if (i) {
       mb_tri(b,k-4,k,k+1); mb_tri(b,k-4,k+1,k-3);
       mb_tri(b,k-3,k+1,k+2); mb_tri(b,k-3,k+2,k-2);
@@ -1884,19 +1982,50 @@ static void extractor(const wall_frame *f, float s) {
   }
 }
 
-/* One shared rotor mesh. Eight blades at 9 or 10 rpm pass a point at
- * most 1.34 times per second. The clock stops when the match pauses. */
-enum { EXTRACTORS = 16, ROTOR_VERTS = 8*4 };
-static struct {
-  t3_vec3 center, tangent;
-  float u[ROTOR_VERTS], v[ROTOR_VERTS];
-} rotor[EXTRACTORS];
+/* The roof units keep the box used by movement and navigation. Recess
+ * the blade tips and the louvres inside it, with a flat tread plate on top.
+ * Face each intake towards the open deck. */
+static void foundry_cooler(float x, float y, float z, float w, float h, float d) {
+  body_box(v3(x,y+h*.5f,z),v3(w,h,d),QI);
+  grow(v3(x-w*.5f,y,z-d*.5f),v3(x+w*.5f,y+h,z+d*.5f));
+  trim(x,y,z,w,.14f,d,K_METAL,0);
+  trim(x,y+.14f,z,w-.48f,h-.24f,d-.48f,K_CLAD,0);
+  trim(x,y+h-.10f,z,w,.10f,d,K_ACCENT,0);
+  int front = fabsf(x)>fabsf(z) ? (x>0 ? 3 : 2) : (z>0 ? 1 : 0);
+  for (int face=0; face<4; face++) {
+    wall_frame f = wall_of(face,-.5f*(face<2 ? d : w));
+    f.cx += x;
+    f.cz += z;
+    float span = face<2 ? w : d;
+    on_wall(&f,0,-.25f,y+.14f,span-.20f,h-.24f,.065f,K_GRATE);
+    for (int side=-1; side<=1; side+=2)
+      on_wall(&f,side*(span*.5f-.057f),-.13f,y+.14f,.11f,h-.24f,.126f,K_METAL);
+    if (face==front) {
+      extractor(&f,0,y+h*.5f+.02f,-.232f,.81f);
+      for (int j=-3;j<=3;j++) {
+        float len = 2*sqrtf(.66f*.66f-.17f*.17f*j*j);
+        on_wall(&f,0,-.045f,y+h*.5f+.006f+.17f*j,len,.028f,.036f,K_METAL);
+      }
+      for (int side=-1;side<=1;side+=2) {
+        float u = side*.88f;
+        on_wall(&f,u,-.19f,y+.14f,.41f,h-.24f,.138f,K_CLAD);
+        on_wall(&f,u,-.06f,y+.25f,.33f,.11f,.05f,K_TRIM);
+        on_wall(&f,u,-.064f,y+1.04f,.27f,.24f,.048f,K_METAL);
+        on_wall(&f,u,-.022f,y+1.13f,.14f,.048f,.019f,K_LAMP);
+      }
+    } else {
+      for (int j=0;j<8;j++)
+        on_wall(&f,0,-.19f,y+.21f+j*.15f,span-.24f,.061f,.16f,K_CLAD);
+      on_wall(&f,0,-.12f,y+.14f,.085f,h-.24f,.114f,K_METAL);
+    }
+  }
+}
 
 void arena_vent_motion(int ticks) {
   t3_attribute *pos = A.rotor_positions;
   if (!pos) return;
   float *p = pos->array;
-  for (int i=0; i<EXTRACTORS; i++) {
+  for (int i=0; i<A.rotor_count; i++) {
     int period = i%2 ? 400 : 360;
     float sn, cs;
     cw_sincos((ticks%period)*(6.2831853f/period),&sn,&cs);
@@ -1911,9 +2040,9 @@ void arena_vent_motion(int ticks) {
   pos->version++;
 }
 
-static void terrace_rotors(t3_material *m) {
+static void vent_rotors(t3_material *m) {
   mesh_build blades = {0};
-  for (int i=0; i<EXTRACTORS; i++) {
+  for (int i=0; i<A.rotor_count; i++) {
     t3_vec3 t = rotor[i].tangent, n = v3(t.z,0,-t.x);
     for (int j=0; j<ROTOR_VERTS; j++) {
       static const float angle[] = {0,.28f,.76f,.52f}, radius[] = {.14f,.67f,.61f,.14f};
@@ -1921,8 +2050,8 @@ static void terrace_rotors(t3_material *m) {
       int q = j%4;
       float sn, cs;
       cw_sincos((j/4)*.78539816f + angle[q] + i*.37f,&sn,&cs);
-      float u = rotor[i].u[j] = sn*radius[q], v = rotor[i].v[j] = cs*radius[q];
-      t3_vec3 p = v3add(rotor[i].center,v3add(v3scale(t,u),v3scale(n,depth[q])));
+      float u = rotor[i].u[j] = sn*radius[q]*rotor[i].scale, v = rotor[i].v[j] = cs*radius[q]*rotor[i].scale;
+      t3_vec3 p = v3add(rotor[i].center,v3add(v3scale(t,u),v3scale(n,depth[q]*rotor[i].scale)));
       p.y += v;
       int k = mb_vert(&blades,p,n,.5f+u*.43f,.5f+v*.43f);
       mb_color(&blades,k,shade[q]*.85f,shade[q]*.94f,shade[q]);
@@ -1954,10 +2083,7 @@ static void terrace_windows(float half) {
       if (vent) {
         for (int side=-1; side<=1; side+=2) {
           float s = c+side*.95f;
-          int index = w*4 + (bay/3)*2 + (side>0);
-          rotor[index].center = v3(f.cx+f.tx*s,7.5f,f.cz+f.tz*s);
-          rotor[index].tangent = v3(roundf(f.tx),0,roundf(f.tz));
-          extractor(&f,s);
+          extractor(&f,s,7.5f,0,1);
           for (int j=0;j<7;j++)
             on_wall(&f,c+side*2.52f,.096f,6.74f+.231f*j,1.01f,.108f,.117f,K_GIRDER);
         }
@@ -2513,7 +2639,7 @@ static void ab_mesh(int k) {
   if (k==K_CRATE && A.id==ARENA_BATTLE && bg_have && tune("skyline",1)>.5f)
     field_sails(m);
   if (k == K_PAINT && id == 0) foundry_hoist(m);
-  if (k == K_GIRDER && A.id == 2) terrace_rotors(m);
+  if (A.rotor_count && k == vent_material()) vent_rotors(m);
   ab_sectors(b, m);
   if (k==K_LEAF && id==ARENA_BATTLE && bg_have && tune("skyline",1)>.5f) field_upland(m);
   t3_release(m);

@@ -24,6 +24,7 @@ try {
     assert.equal((await rd.cmd(`match ${arena} ${mode} 5 ${players}`)).ok, true);
     await rd.step(160);
     assert.equal(await rd.read('game.arena'), arena);
+    assert.equal(await rd.read('level.rotors'), [8,0,16,0,0][arena]);
     assert.equal(await rd.read('game.mode'), mode);
     assert.equal(await rd.read('game.players'), players);
     if (arena === 4) assert.equal(await rd.read('level.coplanar_left'), 0, 'Skyvault stair and bridge inlays');
