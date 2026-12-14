@@ -1615,10 +1615,20 @@ function build(sp) {
       - 0.34 * ss(yKn - 0.14, yAn + 0.08, y); // ankle
     const form = contour ? .082*G(y-yHip+.19,.09) + .09*G(y-yKn-.075,.058)
       - .066*G(y-yKn,.03) + .117*G(y-yKn+.134,.063) : 0;
+    if (sp.champ && y < yKn+.09) {
+      // Keep Grit's mass high on the thigh. The calf peaks behind the
+      // tibia, tapering toward the Achilles inside the boot.
+      const down = yKn-y, shin = ss(-.09,.052,down);
+      const belly = G(down-.135,.088), heel = ss(.15,.39,down);
+      const radius = k+form;
+      return [legR*lerp(radius,.656+.102*belly-.255*heel,shin),
+              legR*lerp(k+1.4*form,.72+.087*belly-.31*heel,shin)];
+    }
     const taper = sp.champ ? 1-.042*ss(yHip-.19,yHip-.066,y) : 1;
     return [legR * (k+form)*taper, legR * (k+1.4*form) * 1.04];
   };
-  const legMod = (y, sx) => (a) => 1 + 0.07 * gauss(y - (yHip - 0.16), 0.08) * gauss(wrapA(a - (FRONT - sx * 0.4)), 0.7) + 0.08 * gauss(y - (yKn - 0.11), 0.06) * gauss(wrapA(a - BACK), 0.8) + 0.04 * gauss(y - (yHip - 0.12), 0.1) * gauss(wrapA(a - (sx > 0 ? 0 : PI)), 0.6);
+  const legMod = (y, sx) => (a) => 1 +
+    (sp.champ ? G(yKn-y-.14,.09)*(.135*gauss(wrapA(a-BACK),.82)-.084*gauss(wrapA(a-FRONT),.85)) : 0) + 0.07 * gauss(y - (yHip - 0.16), 0.08) * gauss(wrapA(a - (FRONT - sx * 0.4)), 0.7) + 0.08 * gauss(y - (yKn - 0.11), 0.06) * gauss(wrapA(a - BACK), 0.8) + 0.04 * gauss(y - (yHip - 0.12), 0.1) * gauss(wrapA(a - (sx > 0 ? 0 : PI)), 0.6);
   const pantsEnd = bottom === 'trunks' ? yHip - 0.16 : bottom === 'shorts' ? yKn + 0.1 : bottom === 'none' ? yHip + 0.1 : sp.boots ? yAn + 0.2 : yAn + 0.075;
   const loose = bottom === 'gi' ? 0.022 : bottom === 'trunks' ? 0.003 : bottom === 'cargo' ? 0.02 : bottom === 'tight' ? 0.004 : bottom === 'jeans' ? 0.014 : 0.02;
   for (const sx of [1, -1]) {
@@ -1675,9 +1685,24 @@ function build(sp) {
         for (let j=0;j<3;j++) band('wrap',pantsEnd-.01-.02*j,.021,.009);
       } else if (sp.name === 'grit') {
         band('band',pantsEnd+.034,.025,.009);
-        band('harness',yKn+.092,.18,.013);
-        band('pad',yKn+.074,.143,.021,[FRONT-1.08,FRONT+1.08]);
-        band('metal',yKn+.023,.038,.028,[FRONT-.81,FRONT+.81]);
+        // Carry all three layers through the flexion zone. Sample the
+        // patella on the same rows so the insert follows the shell.
+        const guard = (mat,profile,arc) => m.loft(mat,profile.map(([dy,extra,span])=>{
+          const ring = ringL(yKn+dy,1,extra);
+          if (span) ring.arc = [FRONT-span,FRONT+span];
+          return ring;
+        }),{n:arc ? 16 : 24,arc,weights:(k,p)=>legW(p),tile:.24});
+        guard('harness',[[.102,-.003],[.102,.006],[.097,.011],[.086,.012],
+          [.074,.01],[.054,.011],[.035,.015],[.016,.021],[0,.024],
+          [-.016,.021],[-.035,.015],[-.054,.011],[-.074,.01],
+          [-.086,.012],[-.097,.011],[-.102,.006],[-.102,-.003]]);
+        const front = [FRONT-1.2,FRONT+1.2];
+        guard('pad',[[.086,.01,.64],[.079,.018,.85],[.074,.021,.95],
+          [.054,.025,1.11],[.035,.032,1.16],[.016,.043,1.18],[0,.049,1.19],
+          [-.016,.045,1.18],[-.035,.037,1.16],[-.054,.031,1.08],
+          [-.074,.022,.87],[-.082,.018,.66],[-.086,.01,.54]],front);
+        guard('metal',[[.035,.031,.47],[.026,.045,.69],[.016,.051,.75],
+          [0,.057,.76],[-.016,.053,.75],[-.026,.049,.69],[-.035,.036,.47]],front);
       } else if (sp.name === 'vex') {
         band('glove',yKn-.07,.235,.014);
         band('trim',yKn-.097,.03,.022);
@@ -1690,7 +1715,7 @@ function build(sp) {
         band('belt',pantsEnd+.009,.038,loose+.012);
         band('wrap',pantsEnd-.017,.021,loose+.016);
       }
-      if (sp.boots) {
+      if (sp.boots && !sp.champ) {
         // Roll the opening back into the calf. An exposed edge here
         // reads as a floating hoop when the shin leans forward.
         const shaft = [[.237,-.007],[.245,.003],[.244,.012],[.239,.016],
@@ -1732,9 +1757,31 @@ function build(sp) {
       const top = bolt ? .118 : boot ? yAn+.183 : tempo ? .173 : .198;
       const collar = [[.042,.057,.085,.013],[.086,.064,.096,.006],
                       [top-.022,.062,.071,0],[top,.057,.067,0]];
-      m.loft('shoe',collar.map(([y,ru,rv,z])=>({
-        c:[lx,y,z],U:X,V:Z,ru:ru*width,rv,e:2.55
-      })),{n:16,weights:(k,p)=>legW(p),tile:.27});
+      const quarter = ([y,ru,rv,z]) => ({c:[lx,y,z],U:X,V:Z,ru:ru*width,rv,e:2.55});
+      if (grit) {
+        // A single heel-to-cuff surface. Rings either side of the ankle
+        // keep the heel on the foot as the shin rolls over the laces.
+        const shaft = [[.237,-.007],[.245,.003],[.244,.012],[.239,.016],
+          [.218,.016],[.207,.012],[.175,.014],[.145,.016],[.124,.017]];
+        const heel = [[.18,.056,.074,0],[.159,.054,.073,.001],
+          [.14,.056,.078,.003],[.119,.058,.083,.004],[.098,.06,.089,.004],
+          [.083,.061,.091,.003],[.062,.058,.086,.002],[.047,.052,.08,.002]];
+        const leather = {n:20,weights:(k,p)=>legW(p),tile:.27};
+        m.loft('shoe',shaft.map(([y,ease])=>ringL(yAn+y,1.03,ease)).concat(heel.map(quarter)),leather);
+        // Two cinches and brass keepers on the outside of each boot.
+        const buckle = sx > 0 ? .27 : PI-.27;
+        for (const y of [.211,.15]) {
+          const strap = (mat,rows,arc) => m.loft(mat,rows.map(([dy,r])=>ringL(yAn+y+dy,1.03,r)),
+            {...leather,n:arc ? 8 : 20,arc});
+          strap('harness',[[.019,.012],[.016,.021],[-.016,.021],[-.019,.012]]);
+          strap('metal',[[.02,.017],[.015,.026],[-.015,.026],[-.02,.017]],
+                [buckle-.29,buckle+.29]);
+          strap('belt',[[.009,.028],[-.009,.028]],[buckle-.185,buckle+.185]);
+        }
+        m.loft('metal',[.237,.228].map(y=>ringL(yAn+y,1.03,.019)),leather);
+      } else {
+        m.loft('shoe',collar.map(quarter),{n:16,weights:(k,p)=>legW(p),tile:.27});
+      }
       // Side panels stay inside the heel at either end. The profiles
       // distinguish the slip-on, plated boots and two high tops.
       const panel = bolt ? [[-.075,.03,.048],[-.034,.064,.069],[.028,.061,.048],[.085,.036,.042]]
