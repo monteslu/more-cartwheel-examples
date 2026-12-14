@@ -206,6 +206,7 @@ void physics_init(tux_phys *p, cw_tree *tree, const course *c) {
 void physics_place(tux_phys *p, t3_vec3 pos, bool start_speed) {
   const course *c = p->course;
   t3_vec3 nml = course_normal(c, pos.x, pos.z);
+  if (cw_body3d_type(p->body) == CW_BODY_STATIC) cw_body3d_set_type(p->body, CW_BODY_DYNAMIC);
   /* init_physical_simulation: downhill along the slope at INIT_TUX_SPEED */
   t3_vec3 v = start_speed ? t3_vec3_scale(t3_vec3_normalize(tr_rotate_about(nml, (t3_vec3){ 1, 0, 0 }, -90)), INIT_TUX_SPEED) : (t3_vec3){ 0, 0, 0 };
   cw_body3d_set_transform(p->body, cw_xform3_at(pos.x, pos.y, pos.z));
@@ -313,4 +314,25 @@ void physics_after_step(tux_phys *p, float dt) {
   if (!p->orient_init) { p->orientation = target; p->orient_init = true; }
   float tc = grounded ? TUX_ORIENTATION_TIME_CONSTANT : TUX_ORIENTATION_AIRBORNE_TIME_CONSTANT;
   p->orientation = tr_slerp(p->orientation, target, fminf(dt / tc, 1));
+}
+
+void physics_stop(tux_phys *p, float elapsed, float dt) {
+  /* Disabling paddling leaves a dynamic body coasting under gravity.
+   * Brake briefly, then park on the snow within the finish area. */
+  if (cw_body3d_type(p->body) != CW_BODY_STATIC) {
+    physics_after_step(p, dt);
+    float limit = -p->course->play_length - 2.5f;
+    if (elapsed >= .45f || p->pos.z <= limit) {
+      p->pos.z = fmaxf(p->pos.z, limit);
+      p->pos.y = course_height(p->course, p->pos.x, p->pos.z) + TUX_RADIUS;
+      cw_body3d_set_velocity(p->body, (t3_vec3){0});
+      cw_body3d_set_type(p->body, CW_BODY_STATIC);
+      cw_body3d_set_transform(p->body, cw_xform3_at(p->pos.x, p->pos.y, p->pos.z));
+      p->net_force = (t3_vec3){0};
+      p->orient_init = false;
+      physics_after_step(p, dt);
+    } else {
+      cw_body3d_set_velocity(p->body, t3_vec3_scale(p->vel, expf(-9 * dt)));
+    }
+  }
 }

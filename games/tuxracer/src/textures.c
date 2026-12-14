@@ -23,11 +23,18 @@ void textures_terrain_layers(cw_terrain *t) {
  * glints, ice sheen and cloud shadows. Its hook reads nothing of the object,
  * so the terrain's patches still batch. */
 static struct {
-  float sun[4], prm[4], fx[4];
+  float sun[4], prm[4], fx[4], contact[4];
   t3_renderer *r;
   cw_res detail_res;
   t3_texture *detail; /* sky/snowdetail.png: ripple gradient, grain, cloud density (tools/make-sky.mjs) */
 } SN;
+void textures_contact(t3_vec3 center, t3_vec3 forward, float strength) {
+  float scale = strength / fmaxf(.001f, sqrtf(forward.x * forward.x + forward.z * forward.z));
+  SN.contact[0] = center.x;
+  SN.contact[1] = center.z;
+  SN.contact[2] = forward.x * scale;
+  SN.contact[3] = forward.z * scale;
+}
 void textures_snow_features(int mask) { for (int i = 0; i < 4; i++) SN.fx[i] = (mask >> i) & 1 ? 1.0f : 0.0f; }
 
 static int32_t snow_fills, snow_misses, trail_misses, trail_stamps, trail_max, trail_shifts, trail_shift_frame, trail_frames;
@@ -36,6 +43,7 @@ static void snow_fill(t3_extension_ctx *c, void *u) {
   snow_fills++;
   if (!t3_extension_set_uniform(c, "snowSun", SN.sun, 4)) snow_misses++;
   if (!t3_extension_set_uniform(c, "snowParams", SN.prm, 4)) snow_misses++;
+  if (!t3_extension_set_uniform(c, "snowContact", SN.contact, 4)) snow_misses++;
   t3_extension_set_uniform(c, "snowFx", SN.fx, 4);
   if (SN.detail) t3_extension_set_texture(c, "snowDetail", SN.detail);
   extern float textures_trail_prm_(int i);

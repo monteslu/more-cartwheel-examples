@@ -2,7 +2,8 @@
 // above the snow it draws his left sole, his right sole and his belly (debug tux.ground, mm: the lowest of each part's
 // samples against the course height under it, as drawn). The walk-in on Bunny Hill: while he walks the lower sole is on
 // the snow (-15 to +8 mm: the walk-in lifts him so a leg swung back never puts its toes into the snow), standing (keys 2.5 to 3.2 s) both soles are (-15 to
-// +15 mm); racing, paddling down the first slope, his belly is on the snow (the median -40 to +40 mm, never below -80).
+// +15 mm); racing, paddling down the first slope, his belly is on the snow (median -40 to 0 mm, never below -80).
+// Check that the walk-in looks downhill and that Tux stays parked on the results screen.
 // The looks run inside romdev (input({op:'policy'}), one request for the walk-in and one for the slide), about a dozen
 // requests a run.
 // Control: TUXRACER_TUX_LIFT=0.06 (the model drawn 6 cm up) must fail, or the check could not see a floating Tux.
@@ -28,13 +29,15 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length 
  * belly read after each held stretch (the look at frame 0 is before any; the last comes back as the run's fields). */
 function looks(P) {
   const walk = [], stand = [], belly = [];
+  let maxZ = -1;
   return (k, _h, t) => {
     const g = k['tux.ground'].map(Number), f = t.frame;
     if (P.part === 'walk') {
-      if (g[3] !== P.ST_INTRO) return { stop: true, result: { walk, stand } };
+      if (g[3] !== P.ST_INTRO) return { stop: true, result: { walk, stand, maxZ } };
+      if (f > 0) maxZ = Math.max(maxZ, Number(k['dbg.cam_r'][5]));
       if (f <= 100) walk.push(Math.min(g[0], g[1]));
       if (f >= 125 && f <= 160) stand.push([g[0], g[1]]);
-      return { result: { walk, stand } };
+      return { result: { walk, stand, maxZ } };
     }
     if (f > 0 && g[3] === P.ST_RACING) belly.push(g[2]);
     return { ports: [{ south: true }], result: { belly } };
@@ -50,15 +53,27 @@ async function run(backend, lift) {
   if (+(await rd.read('game.state')) !== ST_INTRO) await step(1200, { stopWhen: { field: 'game.state', equals: ST_INTRO, every: 10 } });
   await step(1); /* the walk-in's first tick measured */
   /* the walk-in: a look every 5 frames from its first frame, 165 frames at most, one request */
-  const w = await rd.policy(looks, { fields: ['tux.ground', 'game.state'], every: 5, maxFrames: 165 }, { part: 'walk', ST_INTRO, ST_RACING });
-  const { walk, stand } = w.result;
+  const w = await rd.policy(looks, { fields: ['tux.ground', 'game.state', 'dbg.cam_r'], every: 5, maxFrames: 165 }, { part: 'walk', ST_INTRO, ST_RACING });
+  const { walk, stand, maxZ } = w.result;
   if (+w.fields['game.state'] !== ST_RACING) await step(300, { stopWhen: { field: 'game.state', equals: ST_RACING, every: 10 } });
   /* racing: paddling down the first slope, a look every 10 frames, ten seconds, one request */
   const b = await rd.policy(looks, { fields: ['tux.ground'], every: 10, maxFrames: 600 }, { part: 'race', ST_INTRO, ST_RACING });
   const belly = b.result.belly, g = b.fields['tux.ground'].map(Number);
   if (g[3] === ST_RACING) belly.push(g[2]);
+  let parked;
+  if (!lift) {
+    await rd.seq([[{}, 1]]);
+    await cmd('tp finish 3');
+    const fields = ['game.state', 'dbg.body_r', 'tux.speed', 'phys.airborne', 'race.finish_events'];
+    const a = (await step(210, { fields })).fields;
+    const end = (await step(120, { fields })).fields;
+    const z = end['dbg.body_r'][2];
+    parked = end['game.state'] === 8 && end['race.finish_events'] === 1 && end['tux.speed'] === 0 &&
+      end['phys.airborne'] === 0 && z <= -470 && z >= -472.5 &&
+      end['dbg.body_r'].every((value, i) => value === a['dbg.body_r'][i]);
+  }
   await tool('host', { op: 'shutdown' });
-  return { walk, stand, belly };
+  return { walk, stand, belly, maxZ, parked };
 }
 
 function judge(r) {
@@ -68,13 +83,15 @@ function judge(r) {
   const s = r.stand.flat(), slo = Math.min(...s), shi = Math.max(...s);
   out.push({ name: 'standing, both soles on the snow', ok: r.stand.length >= 6 && slo >= -15 && shi <= 15, d: `${r.stand.length} looks, ${slo} to ${shi} mm` });
   const bm = median(r.belly), blo = Math.min(...r.belly);
-  out.push({ name: 'sliding, the belly on the snow', ok: r.belly.length >= 40 && bm >= -40 && bm <= 40 && blo >= -80, d: `${r.belly.length} looks, median ${bm} mm, lowest ${blo} mm` });
+  out.push({ name: 'sliding, the belly on the snow', ok: r.belly.length >= 40 && bm >= -40 && bm <= 0 && blo >= -80, d: `${r.belly.length} looks, median ${bm} mm, lowest ${blo} mm` });
   return out;
 }
 
 let fail = 0;
 for (const backend of BACKENDS) {
   const r = await run(backend, 0);
+  console.log(backend, 'walk-in camera maximum Z direction', r.maxZ, 'parked after finish', r.parked);
+  if (!(r.maxZ < 0) || !r.parked) fail++;
   for (const c of judge(r)) { console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${backend} ${c.name}: ${c.d}`); if (!c.ok) fail++; }
   if (!process.argv.includes('--no-control')) {
     const k = await run(backend, 0.06);
