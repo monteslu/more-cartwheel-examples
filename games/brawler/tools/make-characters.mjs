@@ -1754,6 +1754,11 @@ function build(sp) {
       return [legR*(k+.076*quad+.14*vastus-.108*calf+.05*shin),
         legR*(k+.172*quad+.13*vastus+.04*calf+.087*shin)];
     }
+    if (bottom === 'shorts') {
+      // Carry the knee into the shin and ease the taper into the ankle.
+      const knee = gauss(y-yKn+.017,.067), shin = ss(yKn-.115,yAn+.073,y);
+      return [legR*(k+.109*knee+.135*shin),legR*(k+.086*knee+.20*shin+.05)];
+    }
     return [legR * k * thin, legR * k * 1.04 * thin];
   };
   const legMod = (y, sx) => (a) => 1 + 0.08 * gauss(y - (yHip - 0.16), 0.08) * gauss(wrapA(a - (FRONT - sx * 0.4)), 0.7) + 0.16 * gauss(y - (yKn - 0.13), 0.07) * gauss(wrapA(a - BACK), 0.8) + 0.08 * gauss(y - yKn, 0.03) * gauss(wrapA(a - FRONT), 0.5) + 0.04 * gauss(y - (yHip - 0.12), 0.1) * gauss(wrapA(a - (sx > 0 ? 0 : PI)), 0.6);
@@ -1821,9 +1826,53 @@ function build(sp) {
     if (sp.kneepads) m.ellipsoid('pad', [lx, yKn + 0.01, legR * 0.85], 0.05, 0.06, 0.03, { weights: () => [[BI['LowerLeg' + (sx > 0 ? 'L' : 'R')], 0.5], [BI['UpperLeg' + (sx > 0 ? 'L' : 'R')], 0.5]], steps: 5, n: 14 });
     // footwear: a loft heel to toe with a thick sole, boots with a shaft
     const f = B('Foot' + (sx > 0 ? 'L' : 'R')), F = BI['Foot' + (sx > 0 ? 'L' : 'R')], fs = sp.foot ?? 1.12, wsh = (0.82 + 0.18 * W) * fs;
-    const sh = [[-0.1, 0.034, 0.03], [-0.09, 0.05, 0.06], [-0.04, 0.055, 0.072], [0.03, 0.057, 0.062], [0.1, 0.058, 0.052], [0.16, 0.052, 0.042], [0.2, 0.038, 0.032], [0.225, 0.016, 0.018]];
-    m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.022 + h * 0.5, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh, rv: h * 0.55 * fs, e: 2.6 })), { n: 18, weights: (k, P) => { const t = (hero ? .09 : .4) * ss(yAn - 0.03, yAn + 0.03, P[1]); return [[F, 1 - t], [BI['LowerLeg' + sd], t]]; }, tile: 0.3 });
-    if (!hero) m.loft('sole', [[-0.104, 0.05], [-0.06, 0.06], [0.12, 0.064], [0.2, 0.046], [0.232, 0.02]].map(([z, w]) => ({ c: [f[0], 0.014, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh * 1.06, rv: 0.016 * fs, e: 3.2 })), { n: 14, bone: F, tile: 0.3 });
+    if (sp.sneakers) {
+      // Keep the arch, ball and toe spring even on crowd rigs. Eight points
+      // around each section, with the outsole and upper on the same last.
+      const lod = m.lod;
+      m.lod = 1;
+      const last = [ // z, half width, lift, height of upper
+        [-.108,.004,.016,.048],[-.086/(fs*.82),.045,0,.098],[-.060,.055,0,.125],
+        [.004,.053,.005,.139],[.055,.056,.003,.115],[.114,.061,0,.084],
+        [.168,.057,0,.069],[.195/(fs*.82),.040,0,.057],[.230,.006,.019,.044]
+      ];
+      const layer = (mat,n,profile) => m.loft(mat,last.map(([z,w,h,top])=>{
+        const [lo,hi,k] = profile(h,top);
+        return {c:[lx,(lo+hi)/2,z*fs*.82],U:X,V:Y,ru:w*wsh*k,rv:(hi-lo)/2,e:3.6};
+      }),{bone:F,n,tile:.27});
+      const floor = yAn-.044;
+      layer('sole',8,h=>[floor+h,floor+h+.020,1.05]);
+      layer('shoe',8,(h,top)=>[h+.012,top,1]);
+      // Raised side tape and laces. Reuse the
+      // existing material groups so palette swaps need no extra draws.
+      for (const side of [-1,1]) {
+        m.loft('band',[[-.087,.045,.080,.004],[-.052,.054,.084,.013],
+          [.018,.054,.051,.011],[.094,.060,.066,.004]].map(([z,x,y,h])=>({
+          c:[lx+side*x*wsh,y,z*fs*.82],U:X,V:Y,ru:.006,rv:h
+        })),{n:4,bone:F,tile:.2});
+      }
+      for (let i=0;i<3;i++) {
+        const z=.057+i*.022;
+        m.loft('band',[-1,-.6,.6,1].map(x=>({
+          c:[lx+.045*x*wsh,.117-i*.011-.015*x*x,z*fs*.82+x*(i%2?.004:-.004)],
+          U:Y,V:Z,ru:.004,rv:.006
+        })),{n:4,bone:F,tile:.12});
+      }
+      const cuff = (mat,rows) => m.loft(mat,rows.map(([y,x,z])=>({
+        c:[lx,y,0],U:X,V:Z,ru:x,rv:z,e:2.35
+      })),{n:10,weights:(k,p)=>legW(p,sd),tile:.21});
+      cuff('shoe',[[.144,.043,.051],[.135,.058,.068],[.102,.063,.079],[.074,.052,.065]]);
+      if (bottom==='shorts') {
+        cuff('sole',[[.250,.042,.048],[.247,.05,.055],[.222,.047,.052],
+          [.164,.041,.047],[.122,.044,.05],[.09,.04,.044]]);
+        for (const y of [.241,.224]) cuff('band',[[y,.051,.056],[y-.009,.050,.055]]);
+      }
+      m.lod = lod;
+    } else {
+      const sh = [[-0.1, 0.034, 0.03], [-0.09, 0.05, 0.06], [-0.04, 0.055, 0.072], [0.03, 0.057, 0.062], [0.1, 0.058, 0.052], [0.16, 0.052, 0.042], [0.2, 0.038, 0.032], [0.225, 0.016, 0.018]];
+      m.loft('shoe', sh.map(([z, w, h]) => ({ c: [f[0], 0.022 + h * 0.5, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh, rv: h * 0.55 * fs, e: 2.6 })), { n: 18, weights: (k, P) => { const t = (hero ? .09 : .4) * ss(yAn - 0.03, yAn + 0.03, P[1]); return [[F, 1 - t], [BI['LowerLeg' + sd], t]]; }, tile: 0.3 });
+      if (!hero) m.loft('sole', [[-0.104, 0.05], [-0.06, 0.06], [0.12, 0.064], [0.2, 0.046], [0.232, 0.02]].map(([z, w]) => ({ c: [f[0], 0.014, f[2] + z * fs * 0.82], U: X, V: Y, ru: w * wsh * 1.06, rv: 0.016 * fs, e: 3.2 })), { n: 14, bone: F, tile: 0.3 });
+    }
     if (sp.boots) m.loft('shoe', ys(yAn - 0.01, sp.cuffs ? yAn + 0.1 : yAn + 0.22, 0.03).reverse().map((y) => ringL(y, 1.1, 0.016 + loose * 0.3)).concat([{ ...ringL(yAn - 0.02, 1.15, 0.02), c: [lx, yAn - 0.02, 0.01] }]), { n: 18, weights: (k, P) => legW(P, sd), tile: 0.3 });
     if (hero) {
       // Fit the pockets and knee pads to the actual trouser sections.
@@ -2071,7 +2120,7 @@ const stride = {
   walk: { step: .358, contact: .54, lift: .077 },
   run: { step: .406, contact: .36, lift: .215 },
 };
-const travelSpeed = { rook:3.5, mika:3.9, jet:3.6, dolly:3 };
+const travelSpeed = { rook:3.5, mika:3.9, jet:3.6, dolly:3, thug:2, thrower:2.3, runner:2.6 };
 
 // Place the sole in character space, then solve in the rotating pelvis
 // frame. In particular, hip yaw in a cross must not drag the rear shoe
@@ -2081,9 +2130,11 @@ function legTo(sp, p, side, s, z, lift, toe, spread, yaw, highKick = false) {
   const hw = sp.hw ?? .10;
   const height = .044*C(toe) + (toe > 0 ? .195 : -.086)*S(toe) + lift;
   const target = [s*(hw+spread),height,z];
-  const local = qrot3(qconj(pelvis),sub(target,add([0,.97,0],p.Hips.p)));
+  // Longer legs move the bind pelvis as well as both segments.
+  const ll = sp.legLen ?? 1;
+  const local = qrot3(qconj(pelvis),sub(target,add([0,.97*ll+.03*(1-ll),0],p.Hips.p)));
   const [dx,dy,dz] = sub(local,[s*hw,-.06,0]);
-  const d = Math.min(.8695,Math.hypot(dx,dy,dz));
+  const d = Math.min(.8695,Math.hypot(dx,dy,dz)/ll);
   const knee = Math.acos((d*d-.44*.44-.43*.43)/(2*.44*.43));
   const bend = Math.atan2(.43*S(knee),.44+.43*C(knee));
   if (highKick) {
@@ -2162,6 +2213,9 @@ function travelPose(sp, p, u, gait) {
 // travelling guards retain the authored stride and wind the rib cage against it.
 const styles = {
   // hip drop, front and rear reach, forearm offset, spine, shoulder turn
+  thug: [.103,.232,.251,.03,.208,.32],
+  thrower: [.075,.202,.223,.10,.155,.29],
+  runner: [.121,.285,.269,.14,.232,.48],
   rook:  [.104, .265, .29, .02, .255, .37],
   mika:  [.078, .237, .205, .13, .164, .365],
   jet:   [.133, .315, .295, .27, .29, .54],
@@ -2414,9 +2468,9 @@ function grapplePose(sp,p,name,f) {
 }
 
 function fighterPose(sp, clip, t, pose, T) {
-  if (!sp.hero) return pose;
   const name = clip.name, idle = name.startsWith('idle'), shuffle = name === 'shuffle' || name === 'sidestep';
   const walk = shuffle || name === 'walk', run = name === 'run';
+  if (!sp.hero && (!styles[sp.name] || !(idle || walk || run))) return pose;
   const [drop,lead,trail,reach,lean,turn] = styles[sp.name];
   const u = t/clip.len, w = 2*PI*u;
   // On left heel strike the right arm is forward. The hands trail the
@@ -2599,7 +2653,7 @@ function emit(sp) {
     const strike = ['kick','dashkick','stomp','land','jumpkick','finisher','hammer','throw','knee'].includes(c.name);
     const samples = pivot || stepping ? 120 : sp.hero && strike ? 60 : 30;
     // Fifty intervals put exact keys on both heel contacts and both toe-offs.
-    const n = sp.hero && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
+    const n = travelSpeed[sp.name] && stride[c.name] ? 51 : Math.max(2, Math.round(c.len * samples) + 1);
     const times = Array.from({ length: n }, (_, i) => (i / (n - 1)) * c.len);
     const poses = times.map((t) => {
       const pose = fighterPose(sp, c, t, { ...c.pose(t), ...faceHands(c.name, t / c.len, sp.hero) }, T);
@@ -2634,7 +2688,7 @@ function emit(sp) {
         chans.push({ node, path: 'translation', times, values: tv });
       }
     }
-    if (sp.hero && stride[c.name]) {
+    if (travelSpeed[sp.name] && stride[c.name]) {
       const {step, contact} = stride[c.name];
       const duration = 2*step*s / (contact*travelSpeed[sp.name]);
       for (let i=0; i<n; i++) times[i] = duration*i/(n-1);
@@ -2691,7 +2745,7 @@ export const SPECS = [
     top: 'cutoff', bottom: 'cargo', pantsFab: 'cloth', shirtFab: 'knit', kneepads: true,
     colors: { skin: 0x8a5838, shirt: 0x2f9a72, pants: 0x55583a, shoes: 0xf0d030, hair: 0xe0e0e8, accent: 0xf0d030, band: 0xf0d030, pad: 0x202020 } },
   // enemies
-  { name: 'thug', shoulders: 2.3, heads: 7.4, skull: { w: 1.02, h: 0.97, slope: 0.85, chin: 1.1, occ: 0.96 }, face: { noseW: 1.25, hook: 0.3, crook: 0.6, brow: 1.5, browThick: 0.07, eyeR: 0.16, socket: 1.25, jawAng: 1.4, chin: 1.1, jowl: 0.4, cheek: 0.8 }, paint: { age: 0.3, scars: [[-0.55, -0.05, -0.42, -0.35, 0.012, true]], tattoos: [{ kind: 'bars', x: -0.78, y: 0.12, s: 0.08 }], iris: [0.3, 0.24, 0.16] },
+  { name: 'thug', sneakers: true, shoulders: 2.3, heads: 7.4, skull: { w: 1.02, h: 0.97, slope: 0.85, chin: 1.1, occ: 0.96 }, face: { noseW: 1.25, hook: 0.3, crook: 0.6, brow: 1.5, browThick: 0.07, eyeR: 0.16, socket: 1.25, jawAng: 1.4, chin: 1.1, jowl: 0.4, cheek: 0.8 }, paint: { age: 0.3, scars: [[-0.55, -0.05, -0.42, -0.35, 0.012, true]], tattoos: [{ kind: 'bars', x: -0.78, y: 0.12, s: 0.08 }], iris: [0.3, 0.24, 0.16] },
     stubble: true, frown: true, scale: 1.02, width: 1.2, sw: 0.215, arm: 1.15, leg: 1.1, head: 1.1, jaw: 1.2, hair: 'beanie', hatFab: 'knit', hood: true,
     top: 'hoodie', shirtFab: 'cloth', bottom: 'jeans', boots: false,
     colors: { skin: 0xc0906a, shirt: 0x5a2626, pants: 0x34384a, shoes: 0x1c1c1c, hair: 0x1a1410, accent: 0x2a2a2a, hat: 0x282828, band: 0xd8d8d8 } },
@@ -2699,7 +2753,7 @@ export const SPECS = [
     war: 0xb02060, frown: true, scale: 0.97, width: 0.88, sw: 0.19, arm: 0.95, head: 1.12, hair: 'mohawk', mohawk: 1.5, pads: true, spikes: true, padMat: 'outer', wristband: true, boots: true, belt: true,
     top: 'none', outer: true, outerKind: 'vest', outerFab: 'leather', openFront: 0.55, bottom: 'tight', pantsFab: 'cloth',
     colors: { skin: 0xe0b890, shirt: 0x2a2a30, pants: 0x4a2a5a, shoes: 0x101010, hair: 0x30d0a0, accent: 0xa0a0b0, outer: 0x18181c, band: 0x101010 } },
-  { name: 'runner', shoulders: 2.05, heads: 7.65, skull: { w: 0.96, d: 0.93, occ: 0.95, slope: 0.35 }, face: { mono: 1, fold: 0, lidUp: 0.24, eyeR: 0.165, tilt: 0.1, noseProj: 0.75, cheek: 1.25, hollow: 0.5, jawAng: 0.9, chin: 0.9, socket: 0.8, brow: 0.75, browThick: 0.05, browArch: 0.015 }, paint: { iris: [0.12, 0.07, 0.04], shadow: 0.2, hairline: true },
+  { name: 'runner', sneakers: true, shoulders: 2.05, heads: 7.65, skull: { w: 0.96, d: 0.93, occ: 0.95, slope: 0.35 }, face: { mono: 1, fold: 0, lidUp: 0.24, eyeR: 0.165, tilt: 0.1, noseProj: 0.75, cheek: 1.25, hollow: 0.5, jawAng: 0.9, chin: 0.9, socket: 0.8, brow: 0.75, browThick: 0.05, browArch: 0.015 }, paint: { iris: [0.12, 0.07, 0.04], shadow: 0.2, hairline: true },
     scale: 0.95, width: 0.82, sw: 0.185, hw: 0.095, arm: 0.92, leg: 0.95, legLen: 1.04, head: 1.1, hair: 'capback', jaw: 0.9,
     top: 'longsleeve', outer: true, outerKind: 'jacket', outerFab: 'cloth', openFront: 0.12, bottom: 'joggers', pantsFab: 'cloth',
     colors: { skin: 0xb07e58, shirt: 0xe8e8e8, pants: 0x2a2e3a, shoes: 0xd04030, hair: 0x201810, accent: 0xd04030, outer: 0x2a5aa8, hat: 0xd04030, band: 0xe8e8e8 } },
@@ -2712,7 +2766,7 @@ export const SPECS = [
     top: 'cutoff', shirtFab: 'cloth', bottom: 'cargo', pantsFab: 'cloth',
     colors: { skin: 0xb07a52, shirt: 0xd0ccb8, pants: 0x4a4430, shoes: 0x201810, hair: 0x281810, accent: 0x8a2a1a, belt: 0x141010, band: 0x101010 } },
   // the ranged thrower: tall and lean, forward cap, spiky hair under it, a sleeveless vest over a tee, shorts
-  { name: 'thrower', shoulders: 2.05, heads: 7.7, skull: { w: 0.95, h: 1.04 }, face: { noseLen: 1.1, noseW: 0.95, eyeR: 0.17, brow: 0.9, cheek: 0.9, hollow: 0.3, chin: 0.9, jawAng: 0.9, mw: 0.24, lipU: 0.9 }, paint: { freckles: 0.7, stubble: 0.6, iris: [0.35, 0.5, 0.6], hairline: true, tattoos: [{ kind: 'star', x: -0.55, y: -0.2, s: 0.06, color: [0.06, 0.08, 0.18] }] },
+  { name: 'thrower', sneakers: true, shoulders: 2.05, heads: 7.7, skull: { w: 0.95, h: 1.04 }, face: { noseLen: 1.1, noseW: 0.95, eyeR: 0.17, brow: 0.9, cheek: 0.9, hollow: 0.3, chin: 0.9, jawAng: 0.9, mw: 0.24, lipU: 0.9 }, paint: { freckles: 0.7, stubble: 0.6, iris: [0.35, 0.5, 0.6], hairline: true, tattoos: [{ kind: 'star', x: -0.55, y: -0.2, s: 0.06, color: [0.06, 0.08, 0.18] }] },
     stubble: true, scale: 1.0, width: 0.86, sw: 0.19, hw: 0.095, arm: 1.02, leg: 0.98, legLen: 1.06, head: 1.1, jaw: 1.0, hair: 'cap', wristband: true,
     top: 'tee', outer: true, outerKind: 'vest', outerFab: 'cloth', openFront: 0.4, sleeves: 'short', bottom: 'shorts', pantsFab: 'cloth',
     colors: { skin: 0xd09a70, shirt: 0xe0c040, pants: 0x3a4a2a, shoes: 0x6a6a6a, hair: 0x302010, accent: 0x50a030, outer: 0x2a3a20, hat: 0x50a030, band: 0xe0c040 } },

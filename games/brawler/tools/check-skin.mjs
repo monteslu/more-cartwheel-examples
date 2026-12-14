@@ -63,6 +63,7 @@ function sample(times, vals, n, t) {
 // Check the exported animation, including interpolation between the keys.
 // Account for the model's full-stick speed during each stance phase.
 const speed = { rook: 3.5, mika: 3.9, jet: 3.6, dolly: 3 };
+const streetSpeed = { thug:2, runner:2.6, thrower:2.3 };
 const sharedPlants = { grab: 1, knee: 1, throw: 1, idle: 1, idle2: 1, idle3: 1, idle_portrait: 1, punch1: 1, punch2: 1, launcher: 1, backfist: 1, kick: 1, stomp: 1, dashkick: 1, land: 1, jumpkick: 1, sidestep: .30, shuffle: .62, walk: .54, run: .36 };
 let bad = 0;
 for (const name of names.length ? names : ALL) {
@@ -103,7 +104,8 @@ for (const name of names.length ? names : ALL) {
   }
   // Check the exported tread as well as the animation's two ground probes.
   // Sole vertices are rigid, so transform them to ankle space just once.
-  const treads = !speed[name] ? [] : ['FootL','FootR'].map(bone => {
+  const pace = speed[name] ?? streetSpeed[name];
+  const treads = !pace ? [] : ['FootL','FootR'].map(bone => {
     const id = jname.indexOf(bone), a = ibm.subarray(id*16,id*16+16), points = [];
     for (const p of prims) if (p.mat === 'cloth_sole') {
       for (let i=0; i<p.P.length/3; i++) if (p.J[4*i] === id && p.W[4*i] === 1) {
@@ -123,7 +125,7 @@ for (const name of names.length ? names : ALL) {
   }
   // stretch over every clip
   const rest = json.nodes.map((n) => ({ t: n.translation, r: n.rotation, s: n.scale }));
-  const plant = name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
+  const plant = streetSpeed[name] ? {idle:1, idle2:1, idle3:1, walk:.54, run:.36} : name === 'dolly' ? { ...sharedPlants, hammer: 1 } : { ...sharedPlants, spin: 1, finisher: 1 };
   const contacts = new Set();
   let drift = 0, gap = 0;
   const badStrides = new Set();
@@ -133,7 +135,7 @@ for (const name of names.length ? names : ALL) {
     if (CLIPS && !CLIPS.includes(an.name)) continue;
     const chans = an.channels.map((c) => ({ node: c.target.node, path: c.target.path, T: acc(an.samplers[c.sampler].input), V: acc(an.samplers[c.sampler].output) }));
     const len = Math.max(...chans.map((c) => c.T[c.T.length - 1]));
-    const check = speed[name] && plant[an.name];
+    const check = pace && plant[an.name];
     const points = [[], []];
     const kickArc = [];
     // Keep the original 12 stretch samples. Add 84 poses for foot placement.
@@ -154,7 +156,7 @@ for (const name of names.length ? names : ALL) {
         // In a closed guard the thumb crosses the middle and index
         // fingers. Measure in the hand frame, in units of thumb length.
         // Dolly's clinch and Jet's measuring hand are open between strikes.
-        if (an.name.startsWith('idle') || an.name==='punch1' || an.name==='punch2') for (const sd of ['L','R']) {
+        if (speed[name] && (an.name.startsWith('idle') || an.name==='punch1' || an.name==='punch2')) for (const sd of ['L','R']) {
           const thumb = joint('Thumb'+sd), knuckle = joint('Fing'+sd+'2');
           const [x,y,z] = thumbs[sd];
           const delta = [0,1,2].map(j=>thumb[j]*x+thumb[j+4]*y+thumb[j+8]*z+thumb[j+12]-knuckle[j+12]);
@@ -301,7 +303,7 @@ for (const name of names.length ? names : ALL) {
             const pivot = m[9] < 0 ? .195 : -.086;
             const yaw = k ? -.072 : .072;
             const scale = Math.hypot(m[0],m[1],m[2]);
-            const travel = phase*len*speed[name], sideways = an.name === 'sidestep';
+            const travel = phase*len*pace, sideways = an.name === 'sidestep';
             points[k].push([m[12] - .044*m[4] + pivot*(m[8] - scale*Math.sin(yaw)) + (sideways ? travel : 0),
               m[14] - .044*m[6] + pivot*(m[10] - scale*Math.cos(yaw)) + (sideways ? 0 : travel)]);
           }
@@ -349,7 +351,7 @@ for (const name of names.length ? names : ALL) {
         drift = Math.max(drift, Math.hypot(x-x0, z-z0));
     }
   }
-  const missing = speed[name] ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
+  const missing = pace ? Object.keys(plant).filter(clip => (!CLIPS || CLIPS.includes(clip)) && !contacts.has(clip)) : [];
   if (badStrikes.size) console.log(name, "failed strike checks", [...badStrikes]);
   if (badStrides.size) console.log(name, "missing arm swing at foot plant", [...badStrides]);
   if (contacts.size) console.log(name,'tread error', (1000*treadError).toFixed(2), 'mm');
