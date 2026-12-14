@@ -220,11 +220,16 @@ void stage_frame(const ft_game *g, float dt) {
     const ft_fighter *f = &g->f[i];
     float fx = (float)f->x / 1000.0f, fc = (float)f->facing;
     const float *base = S.rim_c[i];
-    if (showcase) { /* a portrait: the rim behind and above the far shoulder, the key high in front on the side the face turns to */
-      cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * 0.78f, 2.12f, -1.12f });
-      cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * (S.stage == 1 ? .74f : 1.46f)));
-      cw_node_set(S.rim[i], "color", i ? cw_val_color(.13f, .66f, 1, 1) : cw_val_color(1, .41f, .16f, 1));
-      if (cw_node_valid(S.key[i])) { cw_node3d_set_position(S.key[i], (t3_vec3){ fx + fc * 1.15f, 2.7f, .84f }); cw_node_set(S.key[i], "energy", cw_val_float(4.15f)); }
+    if (showcase) {
+      /* The two players share the same portrait space. Keep the coloured
+       * lights behind the hair so a mirror match reads as one skin tone. */
+      cw_node3d_set_position(S.rim[i], (t3_vec3){ fx - fc * .53f, 2.26f, -1.37f });
+      cw_node_set(S.rim[i], "energy", cw_val_float(S.rim_e[i] * (S.stage == 1 ? .23f : .97f)));
+      cw_node_set(S.rim[i], "color", i ? cw_val_color(.38f, .73f, 1, 1) : cw_val_color(1, .76f, .61f, 1));
+      if (cw_node_valid(S.key[i])) {
+        cw_node3d_set_position(S.key[i], (t3_vec3){ fx + fc * .94f, 2.54f, 1.24f });
+        cw_node_set(S.key[i], "energy", cw_val_float(3.8f));
+      }
     } else {
       /* The sign at the right of the roof throws a cool edge on the
        * shoulders. Mix by world position to keep the colours stable
@@ -253,7 +258,7 @@ void stage_frame(const ft_game *g, float dt) {
   if (cw_node_valid(S.fill)) { /* the fill: low and soft from in front, between the camera and the fighters */
     float cx = ((float)g->f[0].x + (float)g->f[1].x) * 0.0005f;
     cw_node3d_set_position(S.fill, (t3_vec3){ cx, 1.3f, 3.2f });
-    cw_node_set(S.fill, "energy", cw_val_float(showcase ? 1.2f : 0));
+    cw_node_set(S.fill, "energy", cw_val_float(showcase ? 1.85f : 0));
   }
   crowd_frame(&S.crowd, g, dt);
   stage_lights_cap();
