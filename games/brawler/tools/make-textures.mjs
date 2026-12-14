@@ -145,6 +145,35 @@ function corrugated({ color = [0.3, 0.38, 0.42], ribs = 16, seed = 5, rust = 0.5
     o.ao = 0.85 + 0.15 * s;
   };
 }
+// Four metres of pressed steel. Shallow diagonal grips catch the
+// grazing light. Stop them short of the seams and the bolt recesses.
+function factoryDeck(u, v, o) {
+  const x = u*4, z = v*4;
+  const row = Math.floor(z), col = Math.floor(x*.5);
+  const dx = Math.abs(x-2*col-1), dz = Math.abs(z-row-.5);
+  const edge = Math.min(1-dx,.5-dz);
+  const joint = smooth(.018,.004,edge);
+  const bolt = Math.hypot(dx-.934,dz-.432);
+  const seat = smooth(.036,.023,bolt), head = smooth(.019,.014,bolt);
+  const a = x*7, b = z*7;
+  const fx = a-Math.floor(a)-.5, fy = b-Math.floor(b)-.5;
+  const flip = (Math.floor(a)+Math.floor(b))%2 ? -1 : 1;
+  const tread = smooth(1,.32,Math.abs(fx+flip*fy)*1.98+Math.abs(fx-flip*fy)*5.9)
+    * smooth(.048,.11,edge)*(1-smooth(.048,.038,bolt));
+  const scuff = fbm(u,v,6,5,41), pitting = fbm(u,v,33,3,29);
+  const grit = hash2(Math.floor(u*256),Math.floor(v*256),7);
+  const oil = smooth(.55,.79,fbm(u,v,3,5,77)+.13*(pitting-.5));
+  const oxide = smooth(.51,.84,scuff+.31*(pitting-.5)+.19*smooth(.14,.015,edge));
+  const tone = .8+.21*scuff+.13*grit+.08*hash2(row,col,1);
+  setc(o,[.34,.377,.412],tone*(1-.32*oil));
+  mixc(o,[.39,.215,.113],oxide*.61);
+  mixc(o,[.64,.63,.58],.19*tread+.44*head);
+  mulc(o,1-.48*joint-.48*(seat-head));
+  o.h = .26*tread-.36*joint-.17*seat+.28*head+.007*grit;
+  o.ro = clamp(.54+.2*oxide-.24*oil+.12*(pitting-.5)-.09*tread-.16*head);
+  o.me = .74-.49*oxide-.19*oil;
+  o.ao = 1-.38*joint-.39*(seat-head);
+}
 function plate({ color = [0.3, 0.31, 0.33], seed = 6, rust = 0.4, diamonds = 8, panels = 2 }) {
   return (u, v, o) => {
     const dx = u * diamonds, dy = v * diamonds;
@@ -671,7 +700,7 @@ const jobs = {
   ground_alley: () => [bake(1024, asphalt({ base: [0.26, 0.255, 0.26], seed: 1, wet: 0.81, stripe: true })), 2.2],
   ground_docks: () => [bake(1024, asphalt({ base: [0.22, 0.24, 0.26], seed: 21, wet: 1.0 })), 2.0],
   ground_arcade: () => [bake(1024, tiles({ a: [0.1, 0.1, 0.13], b: [0.14, 0.12, 0.19], n: 4, seed: 31 })), 1.6],
-  ground_roof: () => [bake(1024, plate({ color: [0.34, 0.33, 0.33], seed: 41, rust: 0.16, diamonds: 10, panels: 2 })), 1.8],
+  ground_roof: () => [bake(768, factoryDeck), 1.12],
   pave_alley: () => [bake(512, slabs({ base: [0.55, 0.54, 0.5], seed: 2 })), 1.8],
   pave_docks: () => [bake(512, planks({ color: [0.34, 0.24, 0.15], n: 8, seed: 22, wet: 0.6, grey: 0.45 })), 2.0],
   pave_arcade: () => [bake(512, slabs({ base: [0.32, 0.3, 0.38], seed: 32, tint: [1, 0.95, 1.05] })), 1.6],

@@ -691,21 +691,30 @@ static void fixed_update(void *user, double dt) {
   publish();
 }
 #ifdef BRAWLER_AUTOPILOT
-/* BRAWLER_BENCH=1: every 120 frames one line of what the frame cost (tests/brawler-perf.mjs reads it): the draws and triangles,
+/* BRAWLER_BENCH=1: every 120 frames (2: every frame) report CPU mean
+   and peak over the window, current draws and triangles, and
    the pipeline's passes (GPU ms / CPU ms; GPU timers need CW_GPU_TIMERS=1) */
 static void bench_line(void) {
   static int on = -1, n;
-  if (on < 0) { const char *v = getenv("BRAWLER_BENCH"); on = v && atoi(v); }
-  if (!on || ++n % 120) return;
+  if (on < 0) { const char *v = getenv("BRAWLER_BENCH"); on = v ? atoi(v) : 0; }
+  if (!on) return;
+  static double total;
+  static float peak;
   cw_render3d_stats rs;
   cw_render3d_get_stats(cw_scene_app_tree(), &rs);
+  total += rs.cpu_ms;
+  if (rs.cpu_ms > peak) peak = rs.cpu_ms;
+  if (++n < (on == 2 ? 1 : 120)) return;
   int alive = 0;
   for (int i = 0; i < MAXE; i++) if (W.e[i].used && W.e[i].st != S_DEAD) alive++;
   const cw_pass_stat *ps;
   int np = cw_pipeline_pass_stats(cw_pipeline_of(cw_scene_app_tree()), &ps);
-  fprintf(stderr, "bench draws=%d tris=%d cpu3d_ms=%.2f enemies=%d stage=%d gpu_total=%.2f", rs.draw_calls, rs.triangles, rs.cpu_ms, alive, W.stage, cw_pipeline_gpu_ms(cw_pipeline_of(cw_scene_app_tree())));
+  fprintf(stderr, "bench draws=%d tris=%d cpu3d_ms=%.2f cpu3d_peak=%.2f enemies=%d stage=%d gpu_total=%.2f", rs.draw_calls, rs.triangles, total / n, peak, alive, W.stage, cw_pipeline_gpu_ms(cw_pipeline_of(cw_scene_app_tree())));
   for (int k = 0; k < np; k++)
     if (ps[k].ran && (ps[k].gpu_ms_avg > 0.02f || ps[k].cpu_ms_avg > 0.1f)) fprintf(stderr, " %s=%.2f/%.2f", ps[k].name, ps[k].gpu_ms_avg, ps[k].cpu_ms_avg);
+  total = 0;
+  peak = 0;
+  n = 0;
   fprintf(stderr, "\n");
 }
 #endif

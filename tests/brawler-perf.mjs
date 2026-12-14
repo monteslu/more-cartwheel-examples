@@ -27,16 +27,19 @@ function run(gpu, stage, frames, extra = {}) {
   else { env.CW_GPU = 'gl'; if (gl) Object.assign(env, gl.env); }
   scrubDisplay(env);
   const t0 = Date.now(), r = spawnSync('timeout', ['-s', 'KILL', '300', exe], { env, encoding: 'utf8', maxBuffer: 1 << 26 });
-  const lines = (r.stderr || '').split('\n').filter((l) => l.startsWith('bench ')).slice(2);
+  const lines = (r.stderr || '').split('\n').filter((l) => l.startsWith('bench ')).slice(env.BRAWLER_BENCH === '2' ? 240 : 2);
   const num = (l, k) => +((new RegExp(k + '=([\\d.]+)').exec(l) || [])[1]);
+  if (r.status !== 0 || !lines.length) throw new Error(`${gpu} stage ${stage} failed or no samples after 240 warm-up frames: ${r.status} ${r.stderr?.slice(-400)}`);
   const avg = (k) => lines.reduce((a, l) => a + num(l, k), 0) / Math.max(1, lines.length);
-  return { status: r.status, gpu: avg('gpu_total'), tris: avg('tris'), draws: avg('draws'), enemies: avg('enemies'), cpu3d: avg('cpu3d_ms'), wallMs: (Date.now() - t0) / frames, last: lines[lines.length - 1] || (r.stderr || '').slice(-400) };
+  const peak = Math.max(...lines.map(l => num(l, 'cpu3d_peak')));
+  if (!Number.isFinite(peak) || peak < avg('cpu3d_ms')) throw new Error('Invalid CPU timing window. Rebuild brawler_auto.');
+  return { status: r.status, gpu: avg('gpu_total'), tris: avg('tris'), draws: avg('draws'), enemies: avg('enemies'), cpu3d: avg('cpu3d_ms'), peak, wallMs: (Date.now() - t0) / frames, last: lines[lines.length - 1] || (r.stderr || '').slice(-400) };
 }
 for (const exp of arg('exp', '').split('/'))
  for (const gpu of arg('gpus', 'gl,webgpu').split(','))
   for (const st of arg('stages', '0,1,2,3').split(',')) {
     const r = run(gpu, +st, +arg('frames', 720), exp ? { BRAWLER_EXP: exp } : {});
-    console.log(`${exp || 'base'} ${gpu} stage ${st}: gpu ${r.gpu.toFixed(2)} ms, tris ${Math.round(r.tris)}, draws ${Math.round(r.draws)}, enemies ${r.enemies.toFixed(1)}, cpu3d ${r.cpu3d.toFixed(2)}, status ${r.status}`);
+    console.log(`${exp || 'base'} ${gpu} stage ${st}: gpu ${r.gpu.toFixed(2)} ms, tris ${Math.round(r.tris)}, draws ${Math.round(r.draws)}, enemies ${r.enemies.toFixed(1)}, cpu3d ${r.cpu3d.toFixed(2)} ms (peak ${r.peak.toFixed(2)} ms), status ${r.status}`);
     console.log('  ' + r.last);
     if (BOUND && !(exp === 'oldfx' ? r.gpu > BOUND : r.gpu > 0 && r.gpu <= (gpu === 'gl' ? BOUND_GL : BOUND))) { console.log(`FAIL ${exp || 'base'} ${gpu} stage ${st}: ${r.gpu.toFixed(2)} ms against ${BOUND}`); bad++; }
   }

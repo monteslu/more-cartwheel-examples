@@ -902,6 +902,35 @@ writeProp('gantries', m => {
     m.quad(mat,[x-w/2,y-h/2,z],[x+w/2,y-h/2,z],[x+w/2,y+h/2,z],[x-w/2,y+h/2,z],
       [0,0,1],[0,0],[1,0],[1,1],[0,1]);
   };
+  // Rolled rim, spokes and a spindle on the lower return pipe. The
+  // reverse face sits against the wall and is never in the camera.
+  function handwheel(x,z) {
+    const point = (a,r,d) => [x+r*Math.cos(a),.65+r*Math.sin(a),z+d];
+    const face = (mat,a,b,c,d) => m.quad(mat,a,b,c,d,[0,0,1],[0,0],[1,0],[1,1],[0,1]);
+    m.cyl('iron',[x,.65,z-.126],.092,.30,{axis:'z',n:10});
+    m.cyl('brass',[x,.65,z+.038],.055,.042,{axis:'z',n:6});
+    for (let i=0;i<20;i++) {
+      const a=i*Math.PI/10, b=(i+1)*Math.PI/10;
+      face('oxide',point(a,.29,0),point(a,.356,0),point(b,.356,0),point(b,.29,0));
+      face('brass',point(a,.329,.004),point(a,.345,.004),point(b,.345,.004),point(b,.329,.004));
+      if (i%4===0) face('oxide',point(a-.26,.07,-.009),point(a-.07,.30,-.009),
+        point(a+.07,.30,-.009),point(a+.26,.07,-.009));
+    }
+  }
+  // Enamel number plates above each hatch. A split stencil keeps
+  // adjacent bays distinct even when the far light blows out the doors.
+  function bayPlate(x,z,id) {
+    box('slate',x,2.17,z,.94,.386,.042);
+    const digits = [0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f];
+    for (const sign of [-1,1]) {
+      const u = x+sign*.118, mask = digits[sign<0 ? Math.floor(id/10)%10 : id%10];
+      for (const [bit,h] of [[0,1],[6,0],[3,-1]])
+        if (mask & (1<<bit)) bar('tube',u,2.17+.14*h,z+.024,.136,.032);
+      for (const [bit,side,h] of [[1,1,1],[2,1,-1],[4,-1,-1],[5,-1,1]])
+        if (mask & (1<<bit)) bar('tube',u+side*.085,2.17+.069*h,z+.024,.032,.106);
+      for (let j=0;j<2;j++) bar('brass',x+sign*(.34+j*.062),2.17,z+.024,.033,.255);
+    }
+  }
   box('slate',(X0+X1)/2,.065,-11.16,X1-X0,.2,10.04);
   box('slate',(X0+X1)/2,4,-23,X1-X0,8,.2);
   let end;
@@ -945,6 +974,13 @@ writeProp('gantries', m => {
         box('slate',x,y,zf+.19,.09,.15,.39);
       }
     }
+    // Fit one wheel per run away from the stairs and electrical cabinets.
+    const cabinet = hf(bi,51)>.5 ? freeBay(b,52) : -1;
+    for (let j=0;j<b.n;j++) {
+      if (j===b.door || j===cabinet) continue;
+      handwheel(x0+(j+.5)*BAY,zf+.68);
+      break;
+    }
     // Frame the existing maintenance hatches in a hood with a strip light.
     if(b.door>=0) {
       const x=x0+(b.door+.5)*BAY;
@@ -959,7 +995,15 @@ writeProp('gantries', m => {
       for(const side of [-1,1]) box('slate',x+.674*side,1.31,zf+.29,.087,2.34,.37);
       box('oxide',x,2.49,zf+.56,1.72,.115,1.02);
       bar('tube',x,2.427,zf+1.016,1.46,.047);
-      for(let i=0;i<6;i++) bar('slate',x,1.64+i*.081,zf+.197,.86,.047);
+      bayPlate(x,zf+.216,bi+1);
+      if (bi%3 === 0) {
+        // Red access panel with a narrow inspection window.
+        bar('oxide',x,1.409,zf+.189,1.18,1.084);
+        bar('slate',x,1.68,zf+.2,.79,.333);
+        for (let i=-2;i<=2;i++) bar('brass',x+i*.139,1.68,zf+.211,.112,.244);
+      } else {
+        for (let i=0;i<5;i++) bar('slate',x,1.556+i*.08,zf+.197,.86,.047);
+      }
     }
     // Match the round amber pilot lamps on the existing switch boxes.
     if (hf(bi,51)>.5) {

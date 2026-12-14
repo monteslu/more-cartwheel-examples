@@ -80,6 +80,11 @@ stress test. The full `node tests/brawler-perf.mjs` checks all four stages on GL
 the earlier effects settings as the control. On the docks, confirm the height fog pass still runs
 and that the normal gameplay pass list omits velocity and motion blur.
 
+The benchmark discards the first 240 frames. Each subsequent 120-frame window includes
+every CPU 3D render and reports its mean and peak. For a trace of individual frames use
+`BRAWLER_BENCH=2` on the native `brawler_auto` executable. CPU render time includes any
+first-use shader compilation. The 5 ms gate measures GPU time.
+
 ### Checking breakable props
 
 After rebuilding scenery with `node games/brawler/tools/make-world.mjs`, run `node tests/brawler-props.mjs`

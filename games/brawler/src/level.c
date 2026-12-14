@@ -421,7 +421,6 @@ void level_build(int stage) {
     /* the fog pass costs 0.39 ms on GL at 1080p (890M), which put every stage over the 5 ms B-PT19 budget: the Foggy
        Docks get their fog back, the other stages stay clear (density 0 skips the pass) */
     bool fogged = ((stage & 3) == 1 && !strstr(xp, "nofog")) || strstr(xp, "allfog");
-    cw_node_set(fog, "visible", cw_val_bool(fogged));
     if (!fogged) cw_node_set(fog, "density", cw_val_float(0));
     cw_node_set(fog, "volumetric", cw_val_bool(strstr(xp, "volfog") != NULL));
     cw_node_set(fog, "volumetric_distance", cw_val_float(28));
