@@ -18,11 +18,15 @@ class Mats {
     if (this.idx[name] !== undefined) return this.idx[name];
     const d = DEFS[name];
     if (!d) throw new Error('no material ' + name);
-    return (this.idx[name] = this.glb.pbr(name, TEX, d.set, d));
+    const id = this.glb.pbr(name, TEX, d.set, d);
+    if (d.decal) this.glb.materials[id].pbrMetallicRoughness.baseColorTexture =
+      { index: this.glb.tex(join(TEX, d.decal)) };
+    return (this.idx[name] = id);
   }
 }
 const lit = (c, e) => [c[0] * e, c[1] * e, c[2] * e];
 const DEFS = {
+  contact: { set: null, alphaMode: 'BLEND', decal: 'decal_blob.png' },
   ground_alley: { set: 'ground_alley' }, ground_docks: { set: 'ground_docks' }, ground_arcade: { set: 'ground_arcade' }, ground_roof: { set: 'ground_roof' },
   pave_alley: { set: 'pave_alley' }, pave_docks: { set: 'pave_docks' }, pave_arcade: { set: 'pave_arcade' }, pave_roof: { set: 'pave_roof' },
   facade_alley: { set: 'facade_tenement', emissive: [1.15, 1.15, 1.15] }, facade_docks: { set: 'facade_docks', emissive: [1.1, 1.1, 1.1] },
@@ -470,13 +474,62 @@ writeProp('stoops', m => {
         }
         for (let j=-1; j<=1; j++) {
           const px=x+.87*j, pz=z+1.45;
-          for (const [h,r,d,mat] of [[.21,.22,.07,'steel_dark'],[.53,.044,.63,'steel_dark'],[.82,.212,.093,'steel_red']])
+          // The sidewalk tops out at 17 cm. Stamp the actor falloff
+          // beneath each plinth in one transparent group for the block.
+          const q=(u,v)=>[px+u*.58,.173,pz+v*.58];
+          m.quad('contact',q(-1,1),q(1,1),q(1,-1),q(-1,-1),[0,1,0],[0,1],[1,1],[1,0],[0,0]);
+          for (const [h,r,d,mat] of [[.205,.22,.07,'steel_dark'],[.53,.044,.63,'steel_dark'],[.82,.212,.093,'steel_red']])
             m.cyl(mat,[px,h,pz],r,d,{n:10,uv:1});
+        }
+        // A foot rail, with brackets fastened through the red front.
+        m.cyl('steel_dark',[x,.43,z+1.025],.029,3.18,{axis:'x',n:8});
+        for (const dx of [-1.52,-.48,.48,1.52])
+          box('steel_dark',x+dx,.43,z+.74,.046,.052,.57);
+        // Place settings at the two outside stools. Keep the middle clear
+        // behind the player's silhouette. Heights start at the bar top.
+        for (const side of [-1,1]) {
+          const px=x+(side<0 ? -.72 : .62), pz=z+.948;
+          const pot=(mat,y,r,r1,h,caps=false) =>
+            m.cyl(mat,[px,1.198+y,pz],r,h,{r1,n:14,caps});
+          pot('steel_red',.013,.078,.078,.026);
+          pot('label',.069,.078,.158,.086);
+          pot('steel_red',.118,.158,.163,.012);
+          pot('label',.13,.163,.165,.012,true);
+          pot('steel_dark',.137,.148,.148,.004,true);
+          // Fan of bamboo chopsticks in a lacquer cup behind the bowl.
+          const cx=x+side*1.27;
+          m.cyl('steel_red',[cx,1.276,z+.83],.064,.157,{n:9});
+          for (let i=-2;i<=2;i++) {
+            const edge=(t,k)=>[cx+i*(.016+t*.024)+k,1.35+t*(.14+.021*Math.cos(i*2)),z+.83];
+            m.quad('label',edge(0,-.007),edge(0,.007),edge(1,.009),edge(1,-.009),
+              [0,0,1],[0,0],[1,0],[1,1],[0,1]);
+          }
         }
         // Indigo noren hang in short panels below the awning.
         for (let j=-2; j<=2; j++) {
-          box('steel_dark',x+j*.484,1.88,z+1.09,.46,.32,.038);
-          box('label',x+j*.484,1.752,z+1.112,.46,.02,.007);
+          // Give each panel its own fold and hem. The centre panel
+          // carries a rising sun above a rice bowl.
+          const px=x+j*.484, h=1.687+.021*Math.sin(4*j+.2);
+          const cloth=(u,v,d=0)=>[px+u*.46,h+(2.05-h)*v,
+            z+1.09+.028*Math.cos(7*u+j*.53)*(1-.65*v)+d];
+          const normal=(u,v)=>{
+            const a=7*u+j*.53, dx=.028*7*Math.sin(a)*(1-.65*v)/.46;
+            const dy=.028*.65*Math.cos(a)/(2.05-h), len=Math.hypot(dx,dy,1);
+            return [dx/len,dy/len,1/len];
+          };
+          for (let k=0;k<6;k++) {
+            const l=k/6-.5,r=l+1/6;
+            for (const [b,t,mat] of [[0,.06,'steel_dark'],[.06,.107,'label'],[.107,1,'steel_dark']])
+              m.quad(mat,cloth(l,b),cloth(r,b),cloth(r,t),cloth(l,t),
+                null,[l,b],[r,b],[r,t],[l,t],[normal(l,b),normal(r,b),normal(r,t),normal(l,t)]);
+          }
+          if (j===0) {
+            m.cyl('steel_red',[px,1.91,z+1.124],.055,.01,{axis:'z',n:16});
+            box('label',px,1.867,z+1.135,.263,.017,.012);
+            m.quad('label',[px-.045,1.795,z+1.134],[px+.045,1.795,z+1.134],
+              [px+.116,1.847,z+1.134],[px-.116,1.847,z+1.134],[0,0,1],[0,0],[1,0],[1,1],[0,1]);
+            box('label',px,1.783,z+1.135,.098,.014,.012);
+          }
         }
         box('steel_green',x,2.72,z+.39,w+.1,.81,.39);
         for (const y of [2.38,3.06]) box('label',x,y,z+.595,w+.06,.035,.04);

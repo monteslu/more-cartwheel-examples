@@ -96,6 +96,7 @@ node games/brawler/tools/make-characters.mjs rook mika jet dolly
 node games/brawler/tools/check-skin.mjs
 node games/fighter/tools/body-ratios.mjs --check games/brawler/tools/body-roles.json games/brawler/assets/models
 node tests/brawler-heads.mjs
+node tests/fighter-sockets.mjs games/brawler/assets/models/{rook,mika,jet,dolly}.glb
 ```
 
 The generator bakes the panels, seams and folds from `tools/workwear.mjs` into the four models. The skin check

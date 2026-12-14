@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { readGlb } from '../games/fighter/tools/body-ratios.mjs';
 
 const paths=process.argv.length>2 ? process.argv.slice(2) :
-  ['bolt','grit','mara','tempo','vex'].map(name=>'games/fighter/assets/models/'+name+'.glb');
+  [
+    ...['bolt','grit','mara','tempo','vex'].map(name=>'games/fighter/assets/models/'+name+'.glb'),
+    ...['rook','mika','jet','dolly'].map(name=>'games/brawler/assets/models/'+name+'.glb'),
+  ];
 for (const path of paths) check(path);
 
 function check(path) {
@@ -26,12 +29,15 @@ function check(path) {
         const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
         const u=cross(b,c),v=cross(c,a),w=cross(a,b),area=u+v+w;
         if (Math.abs(area)<1e-12 || Math.min(u/area,v/area,w/area)<-1e-5) continue;
+        // The front of the eye must survive backface culling.
+        if (!face && axis===2 && area<0) continue;
         const depth=sign*((u*pos[a+axis]+v*pos[b+axis]+w*pos[c+axis])/area-origin[axis]);
         if (face) skinDepth=Math.max(skinDepth,depth);
         else eyeDepth=Math.max(eyeDepth,depth);
       }
     }
-    assert.ok(Number.isFinite(eyeDepth) && Number.isFinite(skinDepth));
+    assert.ok(Number.isFinite(eyeDepth) && Number.isFinite(skinDepth),
+      path+' missing '+(axis===2?'pupil':'temple')+' surface at '+origin);
     return (skinDepth-eyeDepth)*1000;
   }
 
