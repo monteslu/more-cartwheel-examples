@@ -984,7 +984,7 @@ static void farm_bramble(wall_frame f, float s, float y, float height, uint32_t 
   mesh_build *m = &MB[K_LEAF];
   for (int i=0; i<7; i++) {
     float x = s+(i-3)*.132f, phase = sk_rnd(seed)*6.28f;
-    float top = height*(.57f+.43f*sk_rnd(seed));
+    float top = fabsf(height)*(.57f+.43f*sk_rnd(seed));
     for (int j=0; j<top/.115f; j++) {
       float a = j*.115f/top, bend = .14f*cw_sin(phase+a*5)+a*(.23f*cw_sin(phase+.3f)+.38f*cw_sin(4*a+s));
       float side = j%2 ? -1 : 1, r = (.11f+.085f*sk_rnd(seed))*(1-.39f*a);
@@ -995,15 +995,88 @@ static void farm_bramble(wall_frame f, float s, float y, float height, uint32_t 
       for (int k=0; k<4; k++) {
         float u = k==0 ? 0 : k==2 ? 1 : .4f;
         float along = x+bend+r*(side*u+(k==1 ? -.72f : k==3 ? .72f : 0));
-        float dy = y+top*a-r*u*1.3f;
+        float dy = y+(height<0 ? -top : top)*a-r*u*1.3f;
         float d = -.018f+reach*u+(k%2 ? .065f : 0);
         t3_vec3 p = v3(f.cx+along*f.tx+d*f.nx,dy,f.cz+along*f.tz+d*f.nz);
         int id = mb_vert(m,p,n,along,dy);
-        float c = light*(.21f+u);
+        float c = light*(.21f+u)*(height<0 ? 1.45f-.64f*a : 1);
         mb_color(m,id,(.48f+.41f*a)*c,1.21f*c,.39f*c);
       }
       mb_quad(m,v,v+1,v+2,v+3);
     }
+  }
+}
+
+/* Spalled fieldstone. The chipped corners and sloping crown catch the
+ * sun while a dark foot beds each piece in the wall or the soil. */
+static void farm_block(wall_frame f, t3_vec3 p, float width, float depth, float height, uint32_t *seed) {
+  static const float corner[8][2] = {
+    {1,.64f},{.7f,1},{-.76f,1},{-1,.59f},{-1,-.76f},{-.62f,-1},{.67f,-1},{1,-.5f}
+  };
+  mesh_build *m=&MB[K_WALL];
+  float tone=.8f+.36f*sk_rnd(seed), tilt=.5f*sk_rnd(seed)-.25f;
+  float moss=sk_rnd(seed)>.72f ? .32f : 0;
+  float u0=.39f+tilt, v0=.55f+.11f*(tone-1);
+  int top=mb_vert(m,v3(p.x,p.y+height,p.z),v3(0,1,0),u0,v0+height*.33f);
+  mb_color(m,top,tone*(1-moss),tone*.95f,tone*(.8f-moss));
+  for (int j=0;j<8;j++) {
+    float a=corner[j][0], b=corner[j][1], chip=.84f+.16f*sk_rnd(seed);
+    float u=width*.5f*a*chip, v=depth*.5f*b*chip;
+    float x=u*f.tx+v*f.nx, z=u*f.tz+v*f.nz;
+    float rise=height*(.75f+tilt*a+.12f*sk_rnd(seed));
+    for (int k=0;k<3;k++) {
+      float scale=k==2 ? .84f : k==1 ? 1 : 1.03f;
+      float dy=k==2 ? rise : k==1 ? rise*.55f : -.065f;
+      t3_vec3 n=v3norm(v3(a*f.tx+b*f.nx,k==2 ? 1.55f : .17f,a*f.tz+b*f.nz));
+      int i=mb_vert(m,v3(p.x+x*scale,p.y+dy,p.z+z*scale),n,u0+u*scale*.34f,v0+v*scale*.16f+dy*.33f);
+      float c=tone*(k==0 ? .57f : k==1 ? .95f : 1);
+      mb_color(m,i,c*(1-moss*.6f),c*.95f,c*(.82f-moss*.7f));
+    }
+  }
+  for (int j=0;j<8;j++) {
+    int a=top+1+j*3, b=top+1+((j+1)%8)*3;
+    mb_quad(m,a,a+1,b+1,b);
+    mb_quad(m,a+1,a+2,b+2,b+1);
+    mb_tri(m,top,b+2,a+2);
+  }
+}
+
+/* Read the actual broken CSG wall after the level has loaded its shapes.
+ * Avoid putting a decorative course across a window or a low parapet. */
+static void farm_crown(wall_frame f, float span, float y, float h, uint32_t seed) {
+  float s=-span*.5f+.25f;
+  while (s<span*.5f-.55f) {
+    float w=.33f+.4f*sk_rnd(&seed);
+    float along=s+.5f*w;
+    s+=w+.018f;
+    if (sk_rnd(&seed)<.22f) continue;
+    t3_vec3 p=v3(f.cx+f.tx*along-.24f*f.nx,y+h+.3f,f.cz+f.tz*along-.24f*f.nz);
+    t3_vec3 hit;
+    if (!arena_ray(p,v3(p.x,y+2.35f,p.z),&hit,NULL)) continue;
+    /* A centre hit alone can leave half a stone suspended over a
+     * notch. Check both bearings at the same height. */
+    t3_vec3 edge=v3(.43f*w*f.tx,0,.43f*w*f.tz);
+    t3_vec3 base=v3(p.x,hit.y-.03f,p.z);
+    if (!arena_ray(v3add(p,edge),v3add(base,edge),NULL,NULL) ||
+        !arena_ray(v3sub(p,edge),v3sub(base,edge),NULL,NULL)) continue;
+    float rise=.066f+.19f*sk_rnd(&seed);
+    farm_block(f,hit,w,.51f,rise,&seed);
+  }
+}
+
+/* Fallen stone fans out from the missing corner. */
+static void farm_rubble(wall_frame f, float s, uint32_t seed) {
+  for (int j=0;j<21;j++) {
+    float t=sk_rnd(&seed), a=sk_rnd(&seed)*4.8f-.8f, sn, cs;
+    cw_sincos(a,&sn,&cs);
+    float along=s+sn*t*1.45f, out=.18f+cs*t*1.55f;
+    float x=f.cx+along*f.tx+out*f.nx, z=f.cz+along*f.tz+out*f.nz;
+    float size=(.25f+.34f*sk_rnd(&seed))*(1-.67f*t);
+    wall_frame turn=f;
+    cw_sincos(f.yaw+a,&turn.nx,&turn.nz);
+    turn.tx=turn.nz; turn.tz=-turn.nx;
+    farm_block(turn,v3(x,bg_height(x,z),z),size,size*.76f,size*.48f,&seed);
+    if (j%4==0) field_tuft(x+.12f,z-.12f,.23f,&seed);
   }
 }
 
@@ -1020,6 +1093,13 @@ static void farm_ruin(float x, float y, float z, float yaw, float w, float d, fl
     float win = end ? 0 : -.28f*w, r = end ? .7f : .65f;
     /* The missing corner takes the outer jamb with it. */
     bool broken = i==2;
+    farm_crown(f,end ? d : w,y,h,seed+173u*i);
+    if (end) {
+      /* Drape the intact corner, away from the missing masonry. */
+      uint32_t ivy=seed+397u;
+      farm_bramble(f,i==1 ? -1.65f : 1.61f,y+h+.045f,-1.31f-.27f*(id%3),&ivy);
+    }
+    if (broken) farm_rubble(f,-w*.5f+.55f,seed+41u);
     farm_piece(f,win,y+.971f,-.244f,2*r+.25f,.158f,.78f,K_ACCENT,stone);
     if (end) farm_piece(f,win,y+2.242f,-.25f,2*r+.48f,.18f,.68f,K_CRATE,oak);
     for (int k=-1; k<=1; k+=2) {
