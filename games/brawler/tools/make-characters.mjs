@@ -745,10 +745,13 @@ function build(sp) {
     // Anchor the deltoid on the chest. Blend the inside of the elbow
     // over a longer span than the point on the outside of the joint.
     const d = hero ? .027 + .048 * ss(-.035, .04, P[2]) : .04;
-    // The anterior deltoid rotates with the arm. Anchor its inner edge
-    // to the clavicle and preserve a round shoulder under a raised guard.
+    // Keep the inner edge of the shoulder anchored at the clavicle.
     const cap = ss(sw-.065,sw+.04,Math.abs(P[0]));
-    const a = hero ? ss(ySh + .014 + .036*cap, ySh - .131 + .05*cap, y) : ss(ySh + .07, ySh - .05, y);
+    // Let the anterior shoulder turn with the humerus. A vertical
+    // blend alone folds the front of the arm over itself in extension.
+    const front = ss(-.068,.049,P[2])*ss(sw-.075,sw-.031,Math.abs(P[0]));
+    const a = hero ? ss(ySh + .014 + .036*cap + .066*front,
+                       ySh - .131 + .05*cap + .106*front, y) : ss(ySh + .07, ySh - .05, y);
     const b = ss(yEl + d, yEl - d, y), c = ss(yWr + .03, yWr - .02, y);
     if (hero && y > ySh-.14) {
       const support = 4*a*(1-a)*(.32+.68*cap);
@@ -1615,6 +1618,13 @@ function build(sp) {
       - 0.3 * ss(yEl - 0.07, yWr + 0.01, y); // the wrist
     if (hero) {
       const shoulder = gauss(y-ySh+.048, .060), biceps = gauss(y-ySh+.169, .057);
+      if (sp.name === 'mika') {
+        // Carry the shoulder into the upper arm without a second ridge
+        // where the deltoid and biceps overlap.
+        const elbow = gauss(y-yEl,.047), fore = gauss(y-yEl+.095,.077);
+        return [armR*(k+.089*shoulder+.103*biceps-.118*elbow+.036*fore),
+          armR*(k+.085*shoulder+.111*biceps-.091*elbow+.014*fore)];
+      }
       const elbow = gauss(y-yEl,.043), fore = gauss(y-yEl+.084,.062);
       return [armR*(k+.077*shoulder+.104*biceps-.149*elbow+.047*fore),
         armR*(k+.142*shoulder+.154*biceps-.132*elbow+.011*fore)];

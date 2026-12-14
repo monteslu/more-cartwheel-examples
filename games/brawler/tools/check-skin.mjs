@@ -142,9 +142,25 @@ for (const name of names.length ? names : ALL) {
     if (!points.length) throw new Error(name+' missing elbow probes '+side);
     const upper = joints[jname.indexOf('UpperArm'+side)];
     const shoulder = joints[jname.indexOf('Deltoid'+side)];
-    return {joint,points,upper,shoulder};
+    // Track the leading surface in upper-arm space. The helper and
+    // arm pivots can coincide even while the deltoid folds inward.
+    const candidates = [], id = jname.indexOf('UpperArm'+side);
+    const surface = name==='rook' ? 'cloth_shirt' : 'skin_skin';
+    const ax = -ibm[id*16+12], ay = -ibm[id*16+13];
+    for (const p of prims) if (p.mat===surface) {
+      for (let i=0;i<p.P.length;i+=3) {
+        const depth=p.P[i+2], down=ay-p.P[i+1];
+        if (Math.abs(p.P[i]-ax)<.022 && down>.01 && down<.065 && depth>.05)
+          candidates.push({i,depth,mesh:p});
+      }
+    }
+    // Exclude the ribcage behind the armhole on broad torsos.
+    const peak = Math.max(...candidates.map(p=>p.depth));
+    const cap = candidates.filter(p=>p.depth >= .87*peak);
+    if (cap.length<3) throw new Error(name+' missing shoulder samples '+side);
+    return {joint,points,upper,shoulder,side,cap,surface};
   }) : [];
-  let elbowRadius = 1, shoulderGap = 0;
+  let elbowRadius = 1, shoulderGap = 0, frontDepth = 1;
   // Sample the exported trousers independently of their weights. On a
   // deep bend, the kneecap should stay out in front of the hinge. The
   // middle third of the thigh should follow the femur, even in a kick.
@@ -397,7 +413,15 @@ for (const name of names.length ? names : ALL) {
           }
           Q[v * 3] = ox; Q[v * 3 + 1] = oy; Q[v * 3 + 2] = oz;
         }
-        if (p.mat==='skin_skin') for (const {joint,points} of elbows) {
+        for (const {joint,points,upper,cap,side,surface} of elbows) {
+          if (p.mat===surface && an.name===(side==='R'?'punch1':'punch2')) {
+            const m = W(upper), scale2 = m[8]**2+m[9]**2+m[10]**2;
+            for (const {i,depth,mesh} of cap) if (p===mesh) {
+              const z = (Q[i]-m[12])*m[8]+(Q[i+1]-m[13])*m[9]+(Q[i+2]-m[14])*m[10];
+              frontDepth = Math.min(frontDepth,z/(scale2*depth));
+            }
+          }
+          if (p.mat!=='skin_skin') continue;
           const arm = W(joints[joint]), scale = Math.hypot(arm[0],arm[1],arm[2]);
           for (const {i,r} of points) {
             const dist = Math.hypot(Q[i]-arm[12],Q[i+1]-arm[13],Q[i+2]-arm[14]);
@@ -458,7 +482,9 @@ for (const name of names.length ? names : ALL) {
   // Leave room for cloth motion up to 5 mm and 10% compression over the kneecap.
   const legFit = retention >= .90 && bendError <= .005;
   if (elbows.length) console.log(name,'elbow radius retained',(100*elbowRadius).toFixed(1)+'%, shoulder pivot gap',(1000*shoulderGap).toFixed(2),'mm');
-  const fail = !(elbowRadius >= .90 && shoulderGap < .0001) || !legFit || !Number.isFinite(treadError) || treadError > .002 || badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
+  if (elbows.length && (!CLIPS || CLIPS.some(c=>c==='punch1'||c==='punch2')))
+    console.log(name,'minimum forward shoulder depth during punches',(100*frontDepth).toFixed(1)+'%');
+  const fail = !(frontDepth >= .85 && elbowRadius >= .90 && shoulderGap < .0001) || !legFit || !Number.isFinite(treadError) || treadError > .002 || badStrides.size > 0 || badStrikes.size > 0 || hot.size > 0 || cross > 0 || missing.length > 0 || drift > .006 || gap > .006;
   if (contacts.size) console.log(name, 'plant drift', (1000*drift).toFixed(1), 'mm, sole error', (1000*gap).toFixed(1), 'mm');
   if (missing.length) console.log('missing clips', missing);
   if (fail) bad++;
