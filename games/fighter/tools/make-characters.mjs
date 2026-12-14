@@ -1215,26 +1215,58 @@ function build(sp) {
     m.capsule('hair', b, c, 0.042 * HS, 0.012 * HS, { weights: (t) => [[BI.HairA, 1 - t], [BI.HairB, t]], n: 12, caps: 3, ratio: 0.8, mod: (an) => 1 + 0.08 * Math.sin(an * 6) });
   }
   if (hairCut === 'highfade') {
-    // A close taper around the ears, rising to a soft square crown.
-    const fade = ys(-.42,.62,.06).map(t=>{
-      const edge = lerp(1.13,1.91,ss(-.4,.49,t));
-      return {...headRing(t,1.012,.002),arc:[BACK-edge,BACK+edge]};
-    });
-    m.loft('stubble',fade,{arc:fade[0].arc,n:34,bone:BI.Head,tile:.15});
-    const crown = [[.51,.81,.8],[.56,.92,.91],[.63,.96,.97],[.76,1.01,1.02],
-      [.91,1.055,1.04],[1.07,1.073,1.06],[1.18,1.065,1.052],[1.25,1.038,1.016],
-      [1.31,.99,.97],[1.36,.906,.90],[1.398,.77,.77],[1.414,.56,.56],[1.423,.32,.32],[1.426,.001,.001]];
-    m.loft('hair',crown.map(([t,w,d],i)=>({
-      c:add(hc,[.005*t,HY*t,-.003]),U:X,V:Z,ru:R*w,rv:RZ*d,e:2.72,
-      mod:a=>1+.022*Math.sin(19*a+i)+.016*Math.cos(11*a-i*.7)
-    })),{n:48,bone:BI.Head,tile:.19});
-    // Break the rim into tight coils. Keep the front line crisp.
-    for (let j=0;j<63;j++) {
-      const a=2*PI*j/63, t=1.27+.068*Math.sin(17*j)+.036*Math.cos(13*j);
-      const edge=v=>Math.sign(v)*Math.abs(v)**(2/2.72);
-      const p=add(hc,[.007+(1.87-.72*t)*R*edge(Math.cos(a)),HY*t,
-                      (1.86-.72*t)*RZ*edge(Math.sin(a))-.003]);
-      m.ellipsoid('hair',p,.01,.013,.01,{n:7,steps:4,bone:BI.Head});
+    // Follow the forehead into the temples and dip behind each ear.
+    // The first ring is just under the skin to seal the edge in profile.
+    const line = a => .115 + .34*ss(.20,.68,Math.sin(a)) - .36*ss(.12,.94,-Math.sin(a))
+                       + .012*Math.cos(4*a);
+    const edge = (v,e) => Math.sign(v)*Math.abs(v)**(2/e);
+    const root = (a,t,offset) => {
+      const r = headRing(t,1,offset);
+      return add(r.c,[r.ru*edge(Math.cos(a),r.e),0,r.rv*edge(Math.sin(a),r.e)]);
+    };
+    const fade = ys(0,1,.1).map(f=>({
+      ...headRing(lerp(-.4,.54,f)),
+      surface:a=>root(a,lerp(line(a)-.17+.17*ss(.1,.62,Math.sin(a)),line(a)+.035,f),
+                      lerp(-.001,.0012,ss(0,.55,f)))
+    }));
+    m.loft('stubble',fade,{n:64,bone:BI.Head,tile:.15});
+    // Blend the fitted base into a softly squared, slightly slanted high top.
+    const crown = [[.60,1.018,.99],[.72,1.024,.998],[.84,1.03,1],[.96,1.044,1.004],
+      [1.075,1.049,1.003],[1.15,1.035,.991],[1.208,.99,.948],[1.25,.91,.873],
+      [1.273,.79,.75],[1.287,.61,.59],[1.295,.425,.41],[1.3,.22,.21],[1.301,.001,.001]];
+    function top(a,t,w,d) {
+      const x=w*edge(Math.cos(a),2.52), z=d*edge(Math.sin(a),2.52);
+      const k=1+ss(.36,.94,t)*(.017*Math.sin(23*a+t*5)+.012*Math.cos(13*a-t*7)+.011*Math.cos(31*a+t*2));
+      return add(hc,[R*x*k+.004*t, HY*(t+ss(.65,1.25,t)*(.039*z+.021*x)), RZ*z*k-.004]);
+    }
+    const base = ys(0,1,.125).slice(0,-1).map(f=>({
+      ...headRing(lerp(.12,.6,f)),surface:a=>{
+        const t=lerp(line(a),.60,f), blend=ss(.04,1,f);
+        const p=root(a,t,lerp(.0025,.004,ss(0,.45,f)));
+        const q=top(a,t,1.018-.05*(.60-t),.99-.066*(.60-t));
+        // The crown is narrower than the skull at some angles. Keep
+        // the blend outside the scalp even where the curl noise dips.
+        const x=lerp(p[0],q[0],blend), z=lerp(p[2],q[2],blend);
+        const radius=(x,z)=>Math.hypot(x,z-hc[2]);
+        const k=Math.max(1,radius(p[0],p[2])/radius(x,z));
+        return [x*k,p[1],hc[2]+(z-hc[2])*k];
+      }
+    }));
+    m.loft('hair',[...base,...crown.map(([t,w,d])=>({
+      c:add(hc,[0,HY*t,0]),U:X,V:Z,ru:R*w,rv:RZ*d,surface:a=>top(a,t,w,d)
+    }))],{n:76,bone:BI.Head,
+      // Keep the grain continuous where the scalp rings meet the high top.
+      uvFn:(p,k,j,n)=>{
+        // Continue over the flat crown by radius as height stops changing.
+        const cap=k>=base.length ? Math.max(0,.99-crown[k-base.length][1])*R : 0;
+        return [3*j/n,(p[1]-hc[1]+cap)/.19];
+      }});
+    // Overlapping curls anchored just inside the rounded shoulder.
+    for (let j=0;j<85;j++) {
+      const a=2*PI*(j+.25*Math.sin(7*j))/85, i=5+(j*2%5);
+      const p=top(a,...crown[i]), r=.0068+.0018*Math.sin(j*13);
+      m.ellipsoid('hair',add(p,[-.002*Math.cos(a),-.002,-.002*Math.sin(a)]),
+                  r,r*1.2,r,{n:6,steps:4,bone:BI.Head});
     }
     const ear = headSection(head.layout,head.layout.yE-.016*HS);
     for (const s of [-1,1])
@@ -1808,7 +1840,9 @@ function materials(glb, sp) {
     G('shirt', c.shirt), G('pants', c.pants), G('outer', c.outer ?? c.accent, { doubleSided: true }),
     G('shoe', c.shoes), G('sole', [0.035, 0.035, 0.035]), G('belt', c.belt || [0.03, 0.025, 0.02]), G('buckle', [0.85, 0.75, 0.45]),
     G('glove', c.glove ?? c.accent),
-    P('hair', 'hair', { tint: c.hair, doubleSided: true }), P('stubble', 'hair', { tint: (c.roots ?? c.hair).map((x, i) => x * 0.35 + c.skin[i] * 0.45) }),
+    // Short coils share the isotropic brow fiber finish. A single strand
+    // direction across the crown would concentrate the sunset reflection.
+    P('hair', sp.hair === 'highfade' ? 'brows' : 'hair', { tint: c.hair, doubleSided: true }), P('stubble', 'hair', { tint: (c.roots ?? c.hair).map((x, i) => x * 0.35 + c.skin[i] * 0.45) }),
     P('hairCard', 'hairCard', { tint: c.hair, doubleSided: true, alphaMode: 'MASK', alphaCutoff: 0.32 }),
     G('hat', c.hat ?? c.accent), G('band', c.band ?? c.accent), G('wrap', c.wrap ?? [0.9, 0.88, 0.84], { normal: 0.8 }),
     G('harness', c.harness ?? [0.08, 0.06, 0.05]), G('mask', c.mask ?? c.accent), G('pad', c.pad ?? c.accent),
