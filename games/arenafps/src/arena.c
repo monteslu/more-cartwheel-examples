@@ -310,6 +310,8 @@ void arena_ground_check(void) {
 }
 static void foundry_console(float x, float y, float z, float yaw);
 static void field_barrier(float x,float y,float z,float yaw);
+static void field_crate(float x,float y,float z,float yaw,float s);
+static void field_drum_paint(float x,float y,float z,float yaw);
 static void solid_prop(const char *name, float x, float y0, float z, float yaw, float sx, float sy, float sz, float hx, float hy, float hz) {
   {
     static int lift = -1;
@@ -319,7 +321,9 @@ static void solid_prop(const char *name, float x, float y0, float z, float yaw, 
   }
   if (!strcmp(name,"console")) foundry_console(x,y0,z,yaw);
   else if (A.id==ARENA_BATTLE && !strcmp(name,"jersey")) field_barrier(x,y0,z,yaw);
+  else if (A.id==ARENA_BATTLE && (!strcmp(name,"crate") || !strcmp(name,"crate_s"))) field_crate(x,y0,z,yaw,hx);
   else prop(name, x, y0, z, yaw, sx, sy, sz);
+  if (A.id==ARENA_BATTLE && !strcmp(name,"barrel")) field_drum_paint(x,y0,z,yaw);
   float sn, cs;
   cw_sincos(yaw * 0.5f, &sn, &cs);
   t3_quat q = { 0, sn, 0, cs };
@@ -1341,7 +1345,7 @@ static void farm_piece(wall_frame f, float s, float y, float out, float w, float
   mb_box(&MB[mat],c,t3_quat_from_axis_angle(v3(0,1,0),f.yaw),v3(w,h,d),KM[mat].uvm,tint);
 }
 
-/* Flush paint on the two broad faces of a casting. Use one textured
+/* Flush paint on a vertical face. Use one textured
  * quad per stripe and shear it along the wall instead of rotating a box. */
 static void cast_mark(wall_frame f, float out, float x, float y, float w, float h,
                       float shear, const float tint[3]) {
@@ -1355,6 +1359,60 @@ static void cast_mark(wall_frame f, float out, float x, float y, float w, float 
     mb_color(m,k,tint[0],tint[1],tint[2]);
   }
   mb_quad(m,a,a+1,a+2,a+3);
+}
+
+/* Build both sizes of field crate inside the physics cube. Recess the
+ * planks behind the corner posts and leave the top rails at stack height. */
+static void field_crate(float x,float y,float z,float yaw,float s) {
+  const float rail[]={.69f,.46f,.27f}, seam[]={.14f,.09f,.05f};
+  const float iron[]={.35f,.34f,.31f}, ink[]={.055f,.054f,.044f}, paper[]={1,.92f,.71f};
+  const float ochre[]={1.06f,.47f,.06f}, teal[]={.08f,.37f,.36f};
+  const float *stripe=s<.8f ? ochre : teal;
+  t3_quat q=t3_quat_from_axis_angle(v3(0,1,0),yaw);
+  mb_box(&MB[K_CRATE],v3(x,y+.5f*s,z),q,v3(.88f*s,.94f*s,.88f*s),1,seam);
+  for (int i=0;i<4;i++) {
+    wall_frame f={.cx=x,.cz=z,.yaw=yaw+i*1.57079633f};
+    cw_sincos(f.yaw,&f.nx,&f.nz);
+    f.tx=f.nz; f.tz=-f.nx;
+    farm_piece(f,-.448f*s,y+.50f*s,.448f*s,.104f*s,s,.104f*s,K_CRATE,rail);
+    for (int j=0;j<5;j++) {
+      float c=.77f+.066f*((j*3+i)%5);
+      const float pine[]={c,.79f*c,.56f*c};
+      int first=MB[K_CRATE].nv;
+      farm_piece(f,(j-2)*.158f*s,y+.5f*s,.441f*s,.153f*s,.84f*s,.036f*s,K_CRATE,pine);
+      int lid=MB[K_CRATE].nv;
+      if (!i) farm_piece(f,(j-2)*.158f*s,y+.974f*s,0,.153f*s,.038f*s,.8f*s,K_CRATE,pine);
+      /* The wood tile contains five rows. Map each real board to
+       * one row, grain lengthwise, including across the lid. */
+      for (int k=first;k<MB[K_CRATE].nv;k++) {
+        float *p=MB[K_CRATE].pos+3*k;
+        float dx=p[0]-x, dz=p[2]-z;
+        float along=k>=lid ? dx*f.nx+dz*f.nz : p[1]-y;
+        MB[K_CRATE].uv[2*k]=along*.82f+.19f*j;
+        MB[K_CRATE].uv[2*k+1]=.5f+(dx*f.tx+dz*f.tz)*1.266f/s;
+      }
+    }
+    for (int j=0;j<2;j++) {
+      float h=y+(.053f+.894f*j)*s;
+      farm_piece(f,0,h,.447f*s,.792f*s,.106f*s,.102f*s,K_CRATE,rail);
+      for (int side=-1;side<=1;side+=2) {
+        cast_mark(f,.503f*s,side*.407f*s,h,.185f*s,.085f*s,0,iron);
+        cast_mark(f,.506f*s,side*.355f*s,h,.028f*s,.028f*s,0,ink);
+      }
+    }
+    t3_vec3 centre=v3(x+.475f*s*f.nx,y+.5f*s,z+.475f*s*f.nz);
+    t3_quat brace=t3_quat_multiply(t3_quat_from_axis_angle(v3(0,1,0),f.yaw),
+                                   t3_quat_from_axis_angle(v3(0,0,1),.78539816f));
+    mb_box(&MB[K_CRATE],centre,brace,v3(1.016f*s,.112f*s,.042f*s),1.35f,rail);
+    /* Paper manifest and a painted pair of slashes on opposite sides of the brace. */
+    if (!(i%2)) {
+      cast_mark(f,.464f*s,-.198f*s,y+.718f*s,.244f*s,.167f*s,0,paper);
+      for (int j=0;j<4;j++)
+        cast_mark(f,.467f*s,-.22f*s,y+(.671f+j*.032f)*s,(j==3?.154f:.117f)*s,(j==3?.024f:.012f)*s,0,ink);
+    }
+    for (int j=0;j<2;j++)
+      cast_mark(f,.463f*s,(.14f+.097f*j)*s,y+.257f*s,.066f*s,.23f*s,.096f*s,stripe);
+  }
 }
 
 /* A two-metre casting aligned with the long axis of its collision box.
@@ -2815,6 +2873,14 @@ static void sk_cyl(mesh_build *b, float x, float y0, float z, float r0, float r1
     mb_quad(b, v0, v1, v2, v3i);
   }
 }
+/* Enamel between the rolled hoops of the 24-sided drum. Leave a
+ * narrow strip of the original oxide finish above and below the band. */
+static void field_drum_paint(float x,float y,float z,float yaw) {
+  const float ivory[]={.89f,.82f,.64f}, blue[]={.063f,.24f,.30f};
+  sk_cyl(&MB[K_PAINT],x,y+.525f,z,.305f,.305f,.156f,24,yaw>1 && yaw<2 ? blue : ivory);
+  sk_cyl(&MB[K_PAINT],x,y+.705f,z,.305f,.305f,.025f,24,ivory);
+}
+
 /* A ragged skirt and a sun-facing shoulder share vertices around each
  * crown. Keep the layout RNG independent of the foliage detail. */
 static void field_crown(float x, float y, float z, float r, float h, bool fir, const float tint[3], uint32_t *seed) {
