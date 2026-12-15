@@ -134,7 +134,7 @@ static int settings_scroll;
 static const char *settings_labels[SETTINGS_ROWS]={"PITCH","GRAPHICS","FLIGHT CONTROLS","MUSIC","SOUND EFFECTS","RUMBLE","TEXT SIZE","TEXT BACKGROUND"};
 static void settings_value(int i,char *value,size_t n){
   if(i==0)snprintf(value,n,"%s",prefs.invert_pitch?"INVERTED":"NORMAL");
-  else if(i==1)snprintf(value,n,"%s",cw_quality_name(cw_quality_get()));
+  else if(i==1)snprintf(value,n,"%s",cw_quality_label());
   else if(i==2)snprintf(value,n,"%s",prefs.expert_controls?"EXPERT":"STANDARD");
   else if(i==5)snprintf(value,n,"%s",prefs.rumble_off?"OFF":"ON");
   else if(i==6)snprintf(value,n,"%s",cw_text_scale_label());
@@ -304,7 +304,8 @@ static void draw_settings_menu(void) {
   cw_r2d_rect(L.panel,cw_hex(0x071522f2));
   text(G.title_font,"SETTINGS",L.panel.x+30,L.title_y,30,amber,0,CW_ALIGN_LEFT);
   text(G.ui_font,"FLIGHT / GRAPHICS / AUDIO / TEXT",L.panel.x+31,L.sub_y,14,muted,0,CW_ALIGN_LEFT);
-  text(G.ui_font,"UP / DOWN SELECT   LEFT / RIGHT ADJUST",L.panel.x+31,L.hint_y,14,muted,0,CW_ALIGN_LEFT);
+  if(G.settings_row==1)ptext(G.ui_font,"LEFT / RIGHT PRESET   {guns} EVERY SETTING",L.panel.x+31,L.hint_y,14,muted,0,CW_ALIGN_LEFT);
+  else text(G.ui_font,"UP / DOWN SELECT   LEFT / RIGHT ADJUST",L.panel.x+31,L.hint_y,14,muted,0,CW_ALIGN_LEFT);
   char value[96];
   for(int i=settings_scroll;i<settings_scroll+L.visible;i++) {
     cw_rect box=settings_row_box(&L,i);float ty=box.y+(box.h-L.line_h)*.5f;

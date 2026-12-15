@@ -1,5 +1,5 @@
 // skyfighter's graphics row in Settings, on the cart through romdev with real pad and pointer input: every preset reached in
-// both directions on GL and on WebGPU, the word in the save kept with each step, and the choice still there after a restart.
+// both directions on GL and on WebGPU (south opens the engine's Graphics page instead), the word in the save kept with each step, and the choice still there after a restart.
 // Then a save holding Auto or a Custom word (the menu cannot choose them; the engine's word can hold them) and what the row
 // does from there. Then the desktop's own save path: the native build, on a save file, across two runs.
 //
@@ -144,7 +144,29 @@ async function suite(gpu) {
 
   report('right walks up through all four', await walk(() => tap('right'), 1));
   report('left walks down through all four', await walk(() => tap('left'), -1));
-  report('south steps up', await walk(() => tap('south'), 1));
+  { // south on the row: the engine's Graphics page (every setting on its own, the display resolution among them);
+    // east closes it back to Settings, the preset and its word as they were
+    const page = async (button) => {
+      const before = await reading();
+      await tap(button);
+      const open = (await call('wasm', { op: 'command', text: 'quality_menu' })).reply;
+      const inPage = await reading();
+      await tap('east');
+      await step(20); /* the press that closed the page is not the settings menu's for a few ticks */
+      const shut = (await call('wasm', { op: 'command', text: 'quality_menu' })).reply;
+      const s = await fields(), after = await reading();
+      return { ok: open.open === true && shut.open === false && s['mission.state'] === SETTINGS && inPage.level === before.level && after.level === before.level
+        && after.word === before.word && 'Display resolution' in (inPage.settings || {}),
+        text: `open ${open.open}, then ${shut.open}; mission.state ${s['mission.state']}; ${NAMES[before.level]} before, ${NAMES[after.level]} after, word ${before.word} then ${after.word}` };
+    };
+    const south = await page('south');
+    check('south opens the Graphics page, east closes it back to Settings', south.ok, south.text);
+    // control: the same checker after a press that opens nothing (east then leaves Settings, so open the row again)
+    const ctl = await page('up');
+    if (ctl.ok) { console.log(`FAIL control passed: the page checker took up on the row as opening the Graphics page: ${ctl.text}`); failed++; }
+    else console.log(`ok   control failed as it must, up instead of south: ${ctl.text}`);
+    await openRow();
+  }
   report('a click on the right of the row steps up', await walk(() => click(ROW.right, ROW.pointerY), 1));
   report('a click on the left of the row steps down', await walk(() => click(ROW.left, ROW.pointerY), -1));
 

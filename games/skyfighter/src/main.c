@@ -20,6 +20,7 @@
 #include "cartwheel/terrain.h"
 #include "cartwheel/noise.h"
 #include "cartwheel/quality.h"
+#include "cartwheel/quality_menu.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/math.h"
 #include "cartwheel/save.h"
@@ -1624,6 +1625,7 @@ static void init_rest_d(void) {
   follow_jet();
 }
 
+static int gfx_hold; /* fixed ticks after the Graphics page closed in which its last press is not the settings menu's */
 static void fixed_update(void *user, double dt) {
   (void)user;
   float step = (float)dt;
@@ -1635,6 +1637,11 @@ static void fixed_update(void *user, double dt) {
   cw_volumetric_fog_state clouds;cw_volumetric_fog_get_state(G.tree,&clouds);
   G.cloud_volumes=clouds.volumes;G.cloud_active=clouds.active;
   if(G.state==SETTINGS) {
+    /* the Graphics page (cartwheel/quality_menu.h), opened with the guns button on the GRAPHICS row: every setting on
+     * its own, the display resolution among them. It has the presses while it shows (render reads them), and the
+     * press that closes it is not this menu's. */
+    if(gfx_hold>0)gfx_hold--;
+    if(cw_quality_menu_is_open()){G.audio_engine=0.16f;return;}
     int pointer_direction=0;
     if(menu_ui.clicked){
       int hit=settings_pointer(menu_ui.pointer,&pointer_direction); /* the rows as drawn (menus.h), at the player's text size */
@@ -1643,6 +1650,10 @@ static void fixed_update(void *user, double dt) {
     }
     if(cw_action_just_pressed(0,G.up))G.settings_row=(G.settings_row+SETTINGS_ROWS-1)%SETTINGS_ROWS;
     if(cw_action_just_pressed(0,G.down))G.settings_row=(G.settings_row+1)%SETTINGS_ROWS;
+    if(G.settings_row==1&&cw_action_just_pressed(0,G.gun)&&!pointer_direction) {
+      if(!gfx_hold)cw_quality_menu_open();
+      G.audio_engine=0.16f;return;
+    }
     if(cw_action_just_pressed(0,G.gun)||cw_action_just_pressed(0,G.left)||cw_action_just_pressed(0,G.right)||pointer_direction) {
       int direction=pointer_direction?pointer_direction:cw_action_just_pressed(0,G.left)?-1:1;
       if(G.settings_row==0)prefs.invert_pitch=!prefs.invert_pitch;
@@ -1662,7 +1673,7 @@ static void fixed_update(void *user, double dt) {
       if(G.settings_row>=6)prefs.text_size=cw_text_scale_saved();
       cw_save_commit();
     }
-    if(cw_action_just_pressed(0,G.back)||cw_action_just_pressed(0,G.pause)||cw_action_just_pressed(0,G.settings))G.state=G.return_state;
+    if(!gfx_hold&&(cw_action_just_pressed(0,G.back)||cw_action_just_pressed(0,G.pause)||cw_action_just_pressed(0,G.settings)))G.state=G.return_state;
     G.audio_engine=0.16f;return;
   }
   if ((G.state == TITLE || G.state == PAUSED || G.state==WIN || G.state==LOST) && cw_action_just_pressed(0, G.settings)) {
@@ -2190,6 +2201,13 @@ static void prompts_as_pad(bool in_play) {
 static void render(void *user, double alpha) {
   (void)user; (void)alpha;
   prompts_as_pad(true);
+  if(cw_quality_menu_is_open()) { /* the Graphics page: its input once a frame, here; a choice is saved as it closes */
+    if(G.state!=SETTINGS)cw_quality_menu_close();
+    else {
+      cw_quality_menu_update();
+      if(!cw_quality_menu_is_open()){prefs.graphics=cw_quality_saved();cw_save_commit();gfx_hold=12;}
+    }
+  }
   cw_r2d_begin(&(cw_r2d_pass_desc){ .clear = false });
   int shown=G.state;if(menu_preview)G.state=menu_preview==3?LOST:WIN; /* the preview command: drawn as that screen, then put back */
   F.test_screen_ok=hud_project(G.enemies[0].x,G.enemies[0].y,G.enemies[0].z,(cw_vec2 *)F.test_screen); /* feel.h: where the tests look */
@@ -2205,6 +2223,7 @@ static void render(void *user, double alpha) {
   if(G.state==TITLE)draw_mission_menu();
   else if(G.state==CONTROLS)draw_controls_menu();
   else if(G.state==PAUSED)draw_action_menu();
+  else if(G.state==SETTINGS&&cw_quality_menu_is_open())cw_quality_menu_draw(&(cw_quality_menu_style){.font=G.ui_font,.accent=cw_hex(0xffb366ff)});
   else if(G.state==SETTINGS)draw_settings_menu();
   else if(mothership_menu())draw_mothership_menu();
   else if(G.state==WIN||G.state==LOST)draw_action_menu();
