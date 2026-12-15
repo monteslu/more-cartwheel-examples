@@ -35,6 +35,7 @@ export async function apply({ TSL, THREE, mat, props, sentinel, kind }) {
     props['ext.' + name] = { kind: 'vec4', value: s };
     return u;
   };
+  const contact = v4('snowContact'); // world x,z and the slide direction scaled by proximity
   const sun = v4('snowSun');
   const prm = v4('snowParams');
   const fx = v4('snowFx'); // x glints, y surface detail, z trail, w cloud shadows (each 0 or 1): the "Snow detail" lever
@@ -192,7 +193,13 @@ export async function apply({ TSL, THREE, mat, props, sentinel, kind }) {
     .mul(snowM).mul(lit).mul(sun.w).mul(cloudShade);
   const sunCol = vec3(1.0, 0.96, 0.88).mul(10); // HDR: AgX compresses it, bloom catches the brightest
 
-  mat.colorNode = vec4(col, 1);
+  // Soft contact under the belly, elongated along the slide. This stays
+  // on the terrain even when the sun shadow is offset or disabled.
+  const delta = positionWorld.xz.sub(contact.xy);
+  const along = dot(delta, contact.zw);
+  const d2 = dot(delta, delta).sub(along.mul(along).mul(0.53));
+  const shade = float(1).sub(smoothstep(0.015, 0.34, d2)).mul(dot(contact.zw, contact.zw));
+  mat.colorNode = vec4(col.mul(vec3(1).sub(vec3(.82, .78, .69).mul(shade))), 1);
   mat.roughnessNode = mix(rough, float(0.09), iceM);
   mat.normalNode = nV; // the groove's tilt (the terrain part's normal otherwise)
   mat.emissiveNode = (mat.emissiveNode ? mat.emissiveNode : TSL.materialEmissive).add(sunCol.mul(glint));

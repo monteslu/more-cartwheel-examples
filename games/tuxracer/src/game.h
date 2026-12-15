@@ -56,6 +56,7 @@ void textures_terrain_layers(cw_terrain *t); /* layers SURF_ICE, SURF_ROCK, SURF
 void textures_snow_renderer(t3_renderer *r);  /* register the "snow" shading part's hook (before the lighting marks materials) */
 void textures_snow_attach(cw_terrain *t);     /* put the part on a course's terrain */
 void textures_snow_set(t3_vec3 to_sun, float glint, float clouds, float drift, float ice, float time);
+void textures_contact(t3_vec3 center, t3_vec3 forward, float strength);
 void textures_snow_features(int mask); /* bit 0 glints, 1 surface detail, 2 trail, 3 cloud shadows */
 void textures_trail_reset(t3_vec3 at);                        /* the slide trail window around here, empty */
 void textures_trail_stamp(t3_vec3 pos, float radius, float depth); /* his belly pressed the snow here (0..1 depth) */
@@ -151,6 +152,7 @@ typedef struct tux_phys {
 void physics_init(tux_phys *p, cw_tree *tree, const course *c);
 void physics_place(tux_phys *p, t3_vec3 pos, bool start_speed); /* teleport; the original's init */
 void physics_control(tux_phys *p, float turn, bool brake, bool paddle, bool charge);
+void physics_stop(tux_phys *p, float elapsed, float dt);
 void physics_after_step(tux_phys *p, float dt); /* read the body, min speed, orientation */
 
 /* ── view.c: the camera ──────────────────────────────────────────────── */

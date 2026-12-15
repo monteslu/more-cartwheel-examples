@@ -91,7 +91,6 @@ static struct {
   t3_pmrem_generator *pmrem;
   t3_render_target *sky_env[3]; /* each cube prefiltered: the scene's image-based light */
   int env_pending;              /* condition whose environment waits for the renderer (-1 none) */
-  cw_node tux_shadow;           /* a soft contact shadow under the belly */
   float squash, squash_v;       /* landing squash (render only) */
   bool was_airborne;
   cw_node root, cam, sky, sun, moon, env, fog, post, vis, probe;
@@ -137,7 +136,7 @@ static struct {
   cw_action m_up, m_down, m_left, m_right, m_accept, m_back;
   int lever_edges;           /* the "Tree edges" graphics lever: Sharp / Smooth (MSAA 2x + alpha to coverage) */
   int lever_terrain;
-  int lever_tux_shadow, lever_snow;      /* the "Tux shadow" lever: contact decal only, or the sun's cascades too */         /* the "Terrain" lever: the tier (Very Low..High), the preset's by default */
+  int lever_tux_shadow, lever_snow;      /* the "Tux shadow" lever: contact shadow only, or the sun's cascades too */         /* the "Terrain" lever: the tier (Very Low..High), the preset's by default */
   /* the ghost (ghost.c): this run's recording, the course's best run replayed beside him (Practice) */
   tux_model ghost_tux;
   bool ghost_loaded;
@@ -349,12 +348,6 @@ static void build_world_a(void) {
   cw_node_set(G.post, "motion_blur_shutter", cw_val_float(0.4f));
   cw_node_set(G.post, "aa", cw_val_enum("NONE"));
   cw_node_set(G.post, "vignette", cw_val_bool(false)); /* the user's call: no darkened corners */
-  G.tux_shadow = add(G.root, "Decal3D", "TuxShadow");
-  cw_node_set(G.tux_shadow, "blend", cw_val_enum("MULTIPLY"));
-  cw_node_set(G.tux_shadow, "size", cw_val_vec3(1.1f, 1.1f, 1.2f));
-  cw_node_set(G.tux_shadow, "color", cw_val_color(0.45f, 0.5f, 0.62f, 0.7f));
-  cw_node_set(G.tux_shadow, "normal_fade", cw_val_float(0.5f));
-  cw_node_set(G.tux_shadow, "visible", cw_val_bool(false));
   fx_init(G.root);
   G.cam = add(G.root, "Camera3D", "Camera");
   cw_node_set(G.cam, "fov", cw_val_float(60));
@@ -726,6 +719,9 @@ static void load_race(void) {
   G.race_time = 0, G.herring = 0, G.score = 0, G.finished = G.aborted = G.won = false, G.reset_ticks = 0;
   if (G.mode == MODE_CUP) cup_need(G.race_idx, &G.herring_req, &G.time_req, &G.score_req); /* shown on the HUD from the start */
   else G.herring_req = 0, G.time_req = 0, G.score_req = 0;
+  G.squash = G.squash_v = 0;
+  G.was_airborne = false;
+  tux_set_squash(&G.tux, 0);
   G.key_time = G.nkeys ? G.keys[0].time : 0;
   G.intro_time = 0;
   view_reset(&G.view, VIEW_ABOVE);
@@ -755,13 +751,18 @@ static void start_racing(void) {
   if (cw_node_valid(G.probe)) cw_reflection_probe_update(G.probe); /* one capture of the course around the start */
 }
 
-static void measure_ground(void) {
+static float part_clearance(int part) {
   t3_vec3 pts[TUX_GROUND_PTS];
+  int n = tux_ground_points(&G.tux, part, pts, TUX_GROUND_PTS);
+  float low = INFINITY;
+  for (int i = 0; i < n; i++) low = fminf(low, pts[i].y - course_height(&G.course, pts[i].x, pts[i].z));
+  return low;
+}
+
+static void measure_ground(void) {
   for (int part = 0; part < 3; part++) {
-    int n = tux_ground_points(&G.tux, part, pts, TUX_GROUND_PTS);
-    float low = 1e9f;
-    for (int i = 0; i < n; i++) low = fminf(low, pts[i].y - course_height(&G.course, pts[i].x, pts[i].z));
-    tux_ground[part] = n ? (int32_t)lroundf(low * 1000) : INT32_MIN;
+    float low = part_clearance(part);
+    tux_ground[part] = isfinite(low) ? (int32_t)lroundf(low * 1000) : INT32_MIN;
   }
   tux_ground[3] = G.state;
 }
@@ -783,7 +784,7 @@ static void intro_tick(float dt) {
    * difference (the original walked 7 cm deep too) plus a hair so the soles sit on the snow */
   pos.y += course_height(c, pos.x, pos.z) + (0.525f - 0.455f) + 0.01f;
   t3_quat q = t3_quat_multiply(tr_quat_axis_angle((t3_vec3){ 0, 1, 0 }, TR_DEG(LERP(yaw))), tr_quat_axis_angle((t3_vec3){ 1, 0, 0 }, TR_DEG(LERP(pitch))));
-  tux_set_transform(&G.tux, (t3_vec3){ pos.x, pos.y + tux_lift(), pos.z }, q);
+  tux_set_transform(&G.tux, pos, q);
   tux_joint_reset(&G.tux, J_LSHOULDER);
   tux_joint_rotate(&G.tux, J_LSHOULDER, 'z', LERP(l_shoulder));
   tux_joint_reset(&G.tux, J_RSHOULDER);
@@ -797,23 +798,25 @@ static void intro_tick(float dt) {
   tux_joint_reset(&G.tux, J_HEAD);
   tux_joint_reset(&G.tux, J_TAIL);
 #undef LERP
+  /* Plant the lower foot through the walk and turn. Leave the hop into
+   * the slide airborne, lifting the toes or belly only if they clip. */
+  float gap = fminf(part_clearance(2), fminf(part_clearance(0), part_clearance(1)));
+  float correction = isfinite(gap) ? (G.key_time <= 3.2f ? -gap : fmaxf(0, -gap)) : 0;
+  t3_vec3 drawn = pos;
+  drawn.y += correction + tux_lift();
+  tux_set_transform(&G.tux, drawn, q);
   measure_ground();
-  { /* the keyframes swing a leg back with its toes into the snow and flop him belly first below it: lift him (drawn only) so
-     * the lowest of his soles and belly is on the snow, never in it */
-    int low = tux_ground[0] < tux_ground[1] ? tux_ground[0] : tux_ground[1];
-    if (tux_ground[2] < low) low = tux_ground[2];
-    if (low < 0) { tux_set_transform(&G.tux, (t3_vec3){ pos.x, pos.y + tux_lift() - low * 0.001f, pos.z }, q); measure_ground(); }
-  }
+  textures_contact(pos, (t3_vec3){0, 0, -1}, .78f * fmaxf(0, 1 - fmaxf(0, gap + correction)));
   G.phys.pos = pos, G.phys.vel = (t3_vec3){ 0, 0, 0 }, G.phys.speed = 0;
   cw_body3d_set_transform(G.phys.body, cw_xform3_at(pos.x, pos.y + TUX_RADIUS, pos.z));
   view_update(&G.view, &G.phys, c, dt);
-  /* the walk-in as a shot: a low camera on his face as he comes in from the side, swinging round and
-   * pulling back to settle where the behind camera starts (so the cut to racing is seamless) */
+  /* Keep the walk-in looking downhill toward the start arch. The uphill
+   * edge of the height field is only 1.5 m behind him on Bumpy Ride. */
   float total = G.keys[G.nkeys - 1].time;
   float t = total > 0 ? fminf(1, G.key_time / total) : 1;
   float e = t * t * (3 - 2 * t);
-  float phi = TR_DEG(135.0f * (1 - e)); /* from his front-left round to straight behind */
-  float r = 5.0f - 1.7f * e, h = 0.9f + 1.4f * e;
+  float phi = TR_DEG(32.0f * (1 - e));
+  float r = 2.65f + .65f * e, h = 0.65f + 1.65f * e;
   t3_vec3 eye = { pos.x + sinf(phi) * r, pos.y + h, pos.z + cosf(phi) * r };
   float gy = course_height(c, eye.x, eye.z); /* the start pad has berms: keep the eye above the ground around it too */
   for (int k = 0; k < 4; k++) { float ax = eye.x + (k & 1 ? 1.2f : -1.2f), az = eye.z + (k & 2 ? 1.2f : -1.2f); float h2 = course_height(c, ax, az); if (h2 > gy) gy = h2; }
@@ -904,6 +907,10 @@ static void race_over(bool aborted) {
   }
   save_write();
   if (!aborted) fx_finish(G.phys.pos, G.phys.vel);
+  physics_control(&G.phys, 0, false, false, false);
+  G.phys.paddling = G.phys.jumping = false;
+  G.squash = G.squash_v = 0;
+  TR.yaw = TR.pitch = 0;
   chain[0] = 0;
   hud_chain(0, 0);
   G.over_time = 0;
@@ -988,7 +995,7 @@ static void place_tux(t3_vec3 body_pos) {
   at.y += TUX_Y_CORRECTION_ON_STOMACH; /* phys_sim.c set_tux_pos: the model root rides 0.33 above it */
   /* the sculpted belly reaches 0.27 below the root: drawn 6 cm further in, it rides on the snow instead of above it (render only) */
   at = t3_vec3_add(at, t3_vec3_scale(into, TUX_BELLY_SINK));
-  at.y += tux_lift();
+
   /* the model leans a third further into turns than the physics orientation (render only: the
    * orientation itself steers the flap force, so it stays the original's) */
   float extra = (G.phys.braking ? 55.0f : 30.0f) * 0.35f * G.phys.turn_anim;
@@ -1005,18 +1012,22 @@ static void place_tux(t3_vec3 body_pos) {
   }
   tux_set_transform(&G.tux, at, lean);
   tux_set_squash(&G.tux, G.squash);
-  measure_ground();
-  /* the contact shadow: on the surface under the belly, fading as he flies */
-  bool show = G.course_loaded && G.state >= ST_INTRO && G.phys.dist_from_surface < 2.5f;
-  cw_node_set(G.tux_shadow, "visible", cw_val_bool(show));
-  if (show) {
-    t3_vec3 n = G.phys.surf_nml;
-    t3_vec3 ground = { body_pos.x, course_height(&G.course, body_pos.x, body_pos.z), body_pos.z };
-    cw_node3d_set_position(G.tux_shadow, t3_vec3_add(ground, t3_vec3_scale(n, 0.4f)));
-    cw_node3d_look_at(G.tux_shadow, t3_vec3_sub(ground, n), (t3_vec3){ 0, 0, -1 });
-    float fade = 1 - fminf(1, fmaxf(0, G.phys.dist_from_surface) / 2.5f);
-    cw_node_set(G.tux_shadow, "color", cw_val_color(0.45f, 0.5f, 0.62f, 0.7f * fade));
+  /* Match the posed belly to the actual slope, including bank and landing
+   * squash. Ease out over the first few cm of clearance on takeoff. */
+  float lift = tux_lift();
+  if (G.phys.dist_from_surface < .18f && TR.yaw == 0 && TR.pitch == 0) {
+    float contact = 1 - fminf(1, fmaxf(0, (G.phys.dist_from_surface - .06f) / .12f));
+    float gap = part_clearance(2);
+    if (isfinite(gap)) lift += contact * fmaxf(-.16f, fminf(.12f, -.032f - gap));
   }
+  if (lift != 0) {
+    at.y += lift;
+    tux_set_transform(&G.tux, at, lean);
+  }
+  measure_ground();
+  t3_vec3 forward = t3_vec3_apply_quat((t3_vec3){0, 1, 0}, G.phys.orientation);
+  float fade = fmaxf(0, 1 - fmaxf(0, G.phys.dist_from_surface) / 1.5f);
+  textures_contact(at, forward, G.tux.root && G.tux.root->visible ? fade : 0);
 }
 
 /* the menus' camera: a slow orbit over the course below the start */
@@ -1153,7 +1164,7 @@ static void settings_tick(void) {
 
 static void race_over_tick(float dt) {
   G.over_time += dt;
-  physics_after_step(&G.phys, dt);
+  physics_stop(&G.phys, G.over_time, dt);
   speed_camera(0, dt * 0.4f); /* the lens eases back slowly past the line */
   view_update(&G.view, &G.phys, &G.course, dt);
   if (G.over_time < 0.5f) return;
@@ -1201,7 +1212,7 @@ static void quality_changed(cw_quality q, void *u) {
   /* the lever's values are Very Low .. High: the terrain's quality (cartwheel/terrain.h) */
   course_set_terrain_quality(G.lever_terrain >= 0 ? CW_QUALITY_VERY_LOW + cw_gfx_get(G.lever_terrain) : -1);
   /* Tux in the sun's cascades is ~25 meshes x 3 cascades of draws a frame: a
-   * cart host pays dearly per draw, and the contact decal already grounds him */
+   * cart host pays dearly per draw, and the contact shadow already grounds him */
   tux_set_cast_shadow(&G.tux, G.lever_tux_shadow < 0 || cw_gfx_get(G.lever_tux_shadow) > 0);
 }
 

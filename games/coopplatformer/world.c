@@ -186,9 +186,14 @@ static void gen_cave(float u, float v, texel *t) {
   float cl = fbm(u, v, 9, 3, 61);
   float speck = sp > 0.9992f ? 1.0f : 0.0f;
   float vein = sstep(0.0f, 0.02f, 0.022f - fabsf(fbm(u, v, 6, 4, 63) - 0.5f)) * sstep(0.58f, 0.7f, cl);
-  t->rough = mixf(t->rough, 0.35f, vein);
-  t->er = (0.2f * vein + speck) * 0.5f, t->eg = (0.6f * vein + speck) * 0.7f, t->eb = (1.0f * vein + speck) * 0.9f;
-  t->b += 0.06f * vein;
+  float mica = sstep(.38f, .77f, cl);
+  t->rough = mixf(.80f, .46f, mica);
+  t->r *= .79f + .31f * mica;
+  t->g *= 1.02f + .33f * mica;
+  t->b *= 1.18f + .06f * vein;
+  t->er = .03f * vein + .14f * speck;
+  t->eg = .16f * vein + .42f * speck;
+  t->eb = .23f * vein + .60f * speck;
 }
 /* basalt: dark, glassy ridges with glowing seams */
 static void gen_basalt(float u, float v, texel *t) {
@@ -516,6 +521,12 @@ static void corner_col(const level *L, int bi, float vx, float vy, float *out) {
     const float humus[3] = { .27f, .125f, .10f }, ochre[3] = { 1.0f, .56f, .33f }, shale[3] = { .34f, .22f, .29f };
     for (int c = 0; c < 3; c++)
       out[c] = mixf(mixf(humus[c], ochre[c], clay), shale[c], deep) * var * dk;
+  } else if (bi == BIOME_CAVES) {
+    float d = depth + 1.6f * (wn(vx, vy * .41f, .23f, 561) - .5f);
+    float ore = sstep(.2f, 1.8f, d) * (1 - sstep(1.8f, 3.8f, d));
+    out[0] *= .77f + .48f * ore;
+    out[1] *= .55f + .63f * ore;
+    out[2] *= .47f + .32f * ore;
   }
 }
 
@@ -792,11 +803,49 @@ static void mushroom(mb *p, mb *g, float x, float y, float z, int seed, float s)
   float c0[3], c1[3];
   rgb(c0, 0.5f, 0.55f, 0.65f), rgb(c1, 0.75f, 0.8f, 0.9f);
   float h = (0.4f + 0.5f * hh(seed, 1, 30)) * s;
-  mb_cone(p, x, y, z, 0.07f * s, 0.05f * s, h, (hh(seed, 2, 30) - 0.5f) * 0.1f, 0, 6, c0, c1);
-  static const float CAP[3][3] = { { 0.3f, 1.2f, 2.2f }, { 0.4f, 2.0f, 1.2f }, { 1.6f, 0.6f, 2.0f } };
+  float lean = (hh(seed, 2, 30) - .5f) * .17f;
+  mb_cone(p, x, y, z, .07f * s, .05f * s, h, lean, 0, 6, c0, c1);
+  x += lean;
+  static const float CAP[3][3] = { { .025f, .38f, .90f }, { .04f, .74f, .48f }, { .50f, .08f, .75f } };
   const float *cc = CAP[(int)(hh(seed, 3, 30) * 3) % 3];
-  float dim[3] = { cc[0] * 0.5f, cc[1] * 0.5f, cc[2] * 0.5f };
-  mb_ellip(g, x, y + h, z, 0.28f * s, 0.16f * s, 0.28f * s, dim, cc, 10, 6);
+  float dim[3], lip[3];
+  shade(dim, cc, .14f), shade(lip, cc, 1.7f);
+  mb_ellip(g, x, y + h, z, .30f * s, .046f * s, .30f * s, dim, lip, 10, 4);
+  mb_ellip(g, x, y + h + .048f * s, z, .28f * s, .16f * s, .28f * s, cc, dim, 10, 5);
+}
+
+/* Six separate prism faces share an apex but carry different colours,
+ * like quartz with light trapped in a few internal planes. */
+static void cave_quartz(mb *g, mb *p, float x, float y, float z, int seed, float s, bool down, bool distant) {
+  static const float GEM[][3] = { { .02f, .49f, 1.25f }, { .016f, .79f, .64f }, { .47f, .14f, 1.0f } };
+  const float *gem = GEM[seed % 3];
+  float dir = down ? -1 : 1, light = distant ? .18f : 1;
+  int count = 3 + (int)(hh(seed, 0, 40) * 2);
+  mb_room(g, count * 30, count * 54);
+  for (int k = 0; k < count; ++k) {
+    float side = (float)k / (float)(count - 1) * 2 - 1;
+    float h = (.83f + .82f * hh(seed, k, 41) - .37f * fabsf(side)) * s * dir;
+    float r = (.12f + .061f * hh(seed, k, 42)) * s;
+    float bx = x + side * .26f * s, bz = z + (hh(seed, k, 43) - .5f) * .23f * s;
+    float lean = (.38f * side + .20f * (hh(seed, k, 44) - .5f)) * s;
+    for (int j = 0; j < 6; ++j) {
+      float base[3], shoulder[3], tip[3];
+      float f = (.18f + .69f * hh(seed, k * 6 + j, 45)) * light;
+      shade(base, gem, f * .08f), shade(shoulder, gem, f);
+      for (int c = 0; c < 3; ++c) tip[c] = light * (.15f + gem[c]) * (.68f + .65f * hh(seed, k, 46));
+      int v = g->nv;
+      for (int e = j; e <= j + 1; ++e) {
+        float angle = (float)(e % 6) * 1.04719755f + (float)k;
+        float dx = cosf(angle) * r, dz = sinf(angle) * r;
+        mb_vert(g, bx + dx, y, bz + dz, 0, 0, 1, base, 0, 0);
+        mb_vert(g, bx + dx * .85f + lean * .76f, y + h * .76f, bz + dz * .85f, 0, 0, 1, shoulder, 0, 0);
+      }
+      mb_vert(g, bx + lean, y + h, bz, 0, 0, 1, tip, 0, 0);
+      mb_tri_i(g, v, v + 1, v + 2), mb_tri_i(g, v + 2, v + 1, v + 3), mb_tri_i(g, v + 1, v + 4, v + 3);
+    }
+  }
+  const float rock[3] = { .13f, .19f, .28f };
+  rock_pile(p, x, y - .05f * s, z, seed, rock, .69f * s);
 }
 static void crystal_cluster(mb *g, mb *p, float x, float y, float z, int seed, float s, int hue, bool down) {
   static const float COL[4][3] = { { 0.5f, 1.6f, 3.0f }, { 0.7f, 3.0f, 1.8f }, { 2.6f, 0.7f, 3.0f }, { 3.0f, 1.4f, 0.5f } };
@@ -1152,13 +1201,13 @@ static void wall_detail(const level *L, int x0, int x1, mb *prop, mb *glow, mb *
       /* what is in the ground: bones of earlier visitors, coins nobody got, the odd thing that should not be there.
        * Only deep enough to be in solid rock, never in a row */
       if (t != T_BRICK && interior(L, x, y) && hh(x, y, 430) < 0.09f && x % 3 == (y % 3) && y > L->ground[x] - 8 && !(bi == BIOME_VOLCANO && hh(x, y, 431) < 0.4f)) buried(prop, fx + 0.5f, fy + 0.5f, zf, x * 13 + y * 7, bi, base);
-      if (bi == BIOME_CAVES && r > 0.93f) { /* a vein of glowing crystal */
-        float g0[3] = { 0.2f, 0.9f, 1.8f }, g1[3] = { 0.5f, 1.6f, 2.6f };
-        int n = 3 + (int)(hh(x, y, 414) * 4);
-        float px = fx + 0.5f, py = fy + 0.5f;
-        for (int k = 0; k < n; k++) {
-          mb_ellip(glow, px, py, zf + 0.01f, 0.06f + 0.04f * hh(x, k, 415), 0.025f, 0.02f, g0, g1, 6, 3);
-          px += 0.12f + 0.05f * hh(x, k, 416), py += (hh(x, k, 417) - 0.5f) * 0.16f;
+      if (bi == BIOME_CAVES && r > .926f && interior(L, x, y)) {
+        /* Short seams of calcite embedded in the face of the rock. */
+        const float basec[3] = { .004f, .009f, .026f }, edge[3] = { .065f, .28f, .42f };
+        float slope = hh(x, y, 414) - .5f;
+        for (int i = 0; i < 4; ++i) {
+          float dx = .14f * (float)i, h = .06f + .18f * hh(x, i + y, 415);
+          mb_cone(glow, fx + .25f + dx, fy + .41f + slope * dx, zf, .073f, .008f, h, -.06f, .024f, 4, basec, edge);
         }
       }
     }
@@ -1192,7 +1241,7 @@ static void scatter(const level *L, int x0, int x1, mb *prop, mb *glow) {
           s = 0.7f + 0.8f * hh(x, y, 113);
           if (r < 0.1f && SEAT(fx + hh(x, y, 110), (hh(x, y, 111) > 0.5f ? 1.0f : -1.0f) * (0.7f + 0.6f * hh(x, y, 112)), 0.1f * s, 0.1f * s)) mushroom(prop, glow, px, fy, pz, seed, s);
           s = 0.6f + 0.8f * hh(x, y, 115);
-          if (r > 0.1f && r < 0.26f && SEAT(fx + 0.5f, -0.9f - 0.4f * hh(x, y, 114), 0.5f * s, 0.25f + 0.2f * s)) crystal_cluster(glow, prop, px, fy, pz, seed, s, x / 40, false);
+          if (r > 0.1f && r < 0.26f && SEAT(fx + 0.5f, -0.9f - 0.4f * hh(x, y, 114), 0.5f * s, 0.25f + 0.2f * s)) cave_quartz(glow, prop, px, fy, pz, seed, s, false, false);
           if (r > 0.26f && r < 0.35f && SEAT(fx + hh(x, y, 116), -0.9f - 0.4f * hh(x, y, 117), 0.07f, 0.07f)) grass_tuft(prop, px, fy, pz, seed, 0.6f);
         } else if (bi == BIOME_RUINS) {
           if (r < 0.1f && x % 2 == 0 && SEAT(fx + 0.5f, (hh(x, y, 118) > 0.5f ? 1 : -1) * 0.9f, 0.5f, 0.44f)) rock_pile(prop, px, fy, pz, seed, STONE[2], 0.8f);
@@ -1218,7 +1267,7 @@ static void scatter(const level *L, int x0, int x1, mb *prop, mb *glow) {
         float cy = (float)y; /* the underside of the tile */
         if (bi == BIOME_CAVES) {
           if (r < 0.3f) stalactite(prop, fx + hh(x, y, 130), cy, -0.6f + 1.2f * hh(x, y, 131), seed, 0.8f + 0.8f * hh(x, y, 132));
-          if (r > 0.3f && r < 0.36f) crystal_cluster(glow, prop, fx + 0.5f, cy, -0.8f, seed, 0.6f + 0.6f * hh(x, y, 133), x / 30 + 1, true);
+          if (r > 0.3f && r < 0.36f) cave_quartz(glow, prop, fx + 0.5f, cy, -0.8f, seed, 0.6f + 0.6f * hh(x, y, 133), true, false);
         } else if (bi == BIOME_RUINS && r < 0.3f) vine(prop, fx + hh(x, y, 134), cy, 0.9f - 1.8f * hh(x, y, 135) , seed, 0.8f + 1.8f * hh(x, y, 136));
         else if (bi == BIOME_FROST && r < 0.18f && x % 2 == 0) { /* a strip light, screwed to the roof, still on */
           float h0[3] = { 0.5f, 0.52f, 0.56f }, h1[3] = { 0.7f, 0.72f, 0.76f }, l0[3] = { 1.6f, 1.7f, 1.8f };
@@ -2052,7 +2101,14 @@ void world_near_build(game *g) {
       int bi = L->biome[xi];
       if (bi == BIOME_MEADOW) {
         if (h < 0.6f) for (int k = 0; k < 5; k++) mb_cone(&m, (float)x + hh(x + 2000, k, 973), top - 0.05f, Z, 0.09f, 0.008f, 0.5f + 0.9f * hh(x + 2000, k, 974), (hh(x + 2000, k, 975) - 0.5f) * 0.5f, 0, 3, C1[bi], C1[bi]);
-      } else if (bi == BIOME_CAVES || bi == BIOME_VOLCANO) {
+      } else if (bi == BIOME_CAVES) {
+        if (h < .14f) for (int i = -1; i <= 1; i++) {
+          float s = .85f + hh(x, i, 976);
+          float ht = (.76f - .29f * fabsf((float)i)) * s;
+          mb_cone(&m, (float)x + .45f + .32f * i, top - .29f, Z, .30f * s, .12f * s, ht, .15f * i, 0, 5, C0[bi], C1[bi]);
+          mb_cone(&m, (float)x + .45f + .47f * i, top - .29f + ht, Z, .12f * s, .01f, .29f * s, .05f * i, 0, 5, C1[bi], C1[bi]);
+        }
+      } else if (bi == BIOME_VOLCANO) {
         if (h < 0.14f) mb_cone(&m, (float)x + 0.5f, top - 0.1f, Z, 0.5f + 0.4f * h * 7, 0.03f, 1.0f + 2.0f * hh(x + 2000, 7, 976), 0.2f, 0, 5, C0[bi], C1[bi]);
       } else if (bi == BIOME_RUINS) {
         if (h < 0.06f) mb_box(&m, (float)x + 0.5f, top + 0.7f, Z, 0.4f, 0.8f + 0.5f * h * 16, 0.4f, C0[bi], C1[bi]);
@@ -2190,7 +2246,7 @@ static float profile(int b, int l, float x) {
       if (l == 0) return 34.0f + 30.0f * ridge(x, 1.0f / 120.0f, 90);
       if (l == 1) return 28.0f + 22.0f * ridge(x, 1.0f / 70.0f, 91);
       if (l == 2) return 24.0f + 16.0f * ridge(x, 1.0f / 40.0f, 92);
-      return smoothg(x) + 4.0f + 3.0f * ridge(x, 1.0f / 20.0f, 93);
+      return smoothg(x) - 3.25f + 3.8f * ridge(x, 1.0f / 24.0f, 93);
     case BIOME_RUINS: {
       float fr = x / (l == 0 ? 9.0f : l == 1 ? 7.0f : l == 2 ? 11.0f : 3.0f);
       int cell = (int)floorf(fr);
@@ -2477,6 +2533,86 @@ static t3_mesh *sprite_quad(t3_texture *tex, float x, float y, float z, float w,
   return me;
 }
 
+/* Limestone flutes, with a broad foot and a narrow wet edge. Vary the
+ * taper and lean at each joint so the columns grow in uneven shelves. */
+static void dripstone(mb *b, float x, float y, float z, float radius, float height, int seed, float light) {
+  static const float H[] = { 0, .41f, .59f, .71f, .81f, .93f, 1 };
+  static const float R[] = { 2.15f, 1.6f, 1.24f, .79f, .59f, .34f, .024f };
+  const int start = b->nv;
+  mb_room(b, 42, 216);
+  float lean = (hh(seed, 1, 641) - .5f) * 2.8f;
+  for (int j = 0; j < 7; j++) {
+    float t = H[j], r = radius * R[j] * (.80f + .41f * hh(seed, j, 642));
+    float cx = x + t * lean + r * (hh(seed, j, 643) - .5f) * .36f;
+    for (int i = 0; i < 6; i++) {
+      float angle = (float)i * 1.04719755f + .17f;
+      float f = light * (.25f + .7f * hh(seed, i, 644)) * (.28f + .72f * t);
+      float rim = sstep(.78f, 1, t) * f;
+      float c[] = { .018f * f, .034f * f + .080f * rim, .11f * f + .092f * rim };
+      float w = r * (.84f + .32f * hh(seed, i + 6 * j, 645));
+      float v = t + t * (1 - t) * (hh(seed, i + 6 * j, 646) - .5f) * .23f;
+      mb_vert(b, cx + w * cosf(angle), y + height * v, z + w * sinf(angle), 0, 0, 1, c, 0, 0);
+      if (j) {
+        int a = start + 6 * (j - 1), u = a + i, v2 = a + (i + 1) % 6;
+        mb_tri_i(b, u, v2, v2 + 6), mb_tri_i(b, u, v2 + 6, u + 6);
+      }
+    }
+  }
+}
+
+/* Three depths of limestone against a cool, mineral-lit chamber. The
+ * throat follows the local route. Far columns grow out of the floor
+ * or roof, clear of the playable platforms. */
+static void cave_chamber(mb *b, int start, int end) {
+  const float indigo[3] = { .024f, .010f, .062f }, pool[3] = { .005f, .095f, .126f };
+  const float dark[3] = { .002f, .002f, .012f };
+  mb_room(b, (end - start + 1) * 4, (end - start) * 18);
+  int first = b->nv;
+  for (int x = start; x <= end; x++) {
+    float fx = (float)x, y = smoothg(fx) + 3;
+    float t = sstep(.18f, .86f, wn(fx, 1, .058f, 631));
+    float light[3], shadecol[3];
+    float shaft = .61f + .49f * wn(fx, 0, .28f, 647);
+    for (int c = 0; c < 3; ++c) light[c] = mixf(indigo[c], pool[c], t) * shaft;
+    shade(shadecol, light, .16f);
+    mb_vert(b, fx, -36, -31, 0, 0, 1, dark, 0, 0);
+    mb_vert(b, fx, y - 10, -31, 0, 0, 1, shadecol, 0, 0);
+    mb_vert(b, fx, y, -31, 0, 0, 1, light, 0, 0);
+    mb_vert(b, fx + 12, 104, -31, 0, 0, 1, dark, 0, 0);
+    if (x > start) for (int j = 0; j < 3; ++j) {
+      int a = first + (x - start - 1) * 4 + j;
+      mb_tri_i(b, a, a + 4, a + 5), mb_tri_i(b, a, a + 5, a + 1);
+    }
+  }
+  for (int row = 0; row < 2; row++) {
+    for (int x = start; x < end; x += 6 + row * 4) {
+      float fx = (float)x, y = smoothg(fx), z = (row ? -17 : -25) + hh(x, row, 632) * 2;
+      float level = row ? .21f : .52f;
+      for (int k = 0; k < 3; k++) {
+        float dx = (float)(k - 1) * 1.7f;
+        float r = .6f + hh(x, k, 634) * 2.1f;
+        float low = y - 6 + hh(x, k, 635) * 14;
+        float high = y + 4 + hh(x, k, 636) * 14;
+        if (!k && hh(x, row, 637) > .64f) low = y + 16, high = y - 8;
+        dripstone(b, fx + dx, -22, z, r, low + 22, x * 9 + k, level);
+        dripstone(b, fx + dx, 94, z, r, high - 94, x * 13 + k, level);
+      }
+      /* Isolated flecks of mineral light suspended in the haze. */
+      for (int i = 0; i < 14; i++) {
+        float px = fx + 8 * hh(x, i, 648), py = y - 6 + 20 * hh(x, i, 649);
+        float s = .018f + .044f * hh(x, i, 650);
+        const float glint[3] = { .055f, .30f, .38f };
+        mb_room(b, 3, 3);
+        int a = b->nv;
+        mb_vert(b, px - s, py - s, z + 1, 0, 0, 1, glint, 0, 0);
+        mb_vert(b, px + s, py - s, z + 1, 0, 0, 1, glint, 0, 0);
+        mb_vert(b, px, py + s, z + 1, 0, 0, 1, glint, 0, 0);
+        mb_tri_i(b, a, a + 1, a + 2);
+      }
+    }
+  }
+}
+
 void world_backdrop(game *g) {
   const level *L = &g->L;
   /* region extents and the ground envelope */
@@ -2665,27 +2801,15 @@ void world_backdrop(game *g) {
     }
     for (int x = (int)g_bx0[1]; x < (int)g_bx1[1]; x += 5 + (int)(hh(x, 1, 173) * 4)) {
       float s = 1.4f + hh(x, 3, 173);
-      if (FIND(x, 5, -8.0f - 2.0f * hh(x, 2, 173), 2.5f, 0.5f * s, 0.25f + 0.2f * s, 0.6f)) crystal_cluster(&backglow, &back, px, py, pz, x, s, x / 25, false);
+      if (FIND(x, 5, -8.0f - 2.0f * hh(x, 2, 173), 2.5f, 0.5f * s, 0.25f + 0.2f * s, 0.6f)) cave_quartz(&backglow, &back, px, py, pz, x, s, false, true);
     }
 #undef FIND
     t3_geometry *gb = mb_done(&back);
     if (gb) add_mesh(gb, g_mat[MT_PROP], 0, 0, 0, true), t3_release(gb);
+    if (g_bx0[BIOME_CAVES] < g_bx1[BIOME_CAVES])
+      cave_chamber(&backglow, (int)g_bx0[BIOME_CAVES] - 44, (int)g_bx1[BIOME_CAVES] + 44);
     gb = mb_done(&backglow);
     if (gb) add_mesh(gb, g_mat[MT_GLOW], 0, 0, 0, false), t3_release(gb);
-  }
-  /* the back wall of the caves: rock, lit by the torches */
-  {
-    mb wall = { 0 };
-    for (int b = 1; b <= 1; b++) {
-      float x0 = g_bx0[b] - 2, x1 = g_bx1[b] + 2;
-      float c[4][3], p[4][3] = { { x0, 0, -2.6f }, { x1, 0, -2.6f }, { x1, (float)WORLD_H, -2.6f }, { x0, (float)WORLD_H, -2.6f } };
-      float n[3] = { 0, 0, 1 };
-      float uv[4][2] = { { x0 / 5, 0 }, { x1 / 5, 0 }, { x1 / 5, (float)WORLD_H / 5 }, { x0 / 5, (float)WORLD_H / 5 } };
-      for (int i = 0; i < 4; i++) shade(c[i], STONE[1], 0.32f);
-      mb_quad(&wall, p, n, c, uv);
-    }
-    t3_geometry *gw = mb_done(&wall);
-    if (gw) add_mesh(gw, g_mat[MT_ROCK], 0, 0, 0, false), t3_release(gw);
   }
 }
 

@@ -69,7 +69,16 @@ bool course_load(course *c, const char *dir, cw_node parent, bool mirrored) {
   char *txt = cw_asset_load(path, &len);
   if (!txt || !parse_course_txt(c, txt)) { cw_error("course %s: missing or bad course.txt", dir); free(txt); return false; }
   free(txt);
-  int n = c->sx * c->sz;
+  /* Some imported courses end exactly on the line (Ingo's Speedway).
+   * Repeat the downhill row for one extra region if the converted map
+   * lacks a runout. Prepending rows keeps every racing sample in place. */
+  const int region = 32;
+  int extra = (c->sz - 1) * c->spacing < c->play_length + 4 ? region : 0;
+  c->sz += extra;
+  /* Continue the snow uphill past the start for the walk-in camera.
+   * Keep c->sz ending at z=0 for the surface and friction queries. */
+  int rows = c->sz + region;
+  int n = c->sx * rows;
   snprintf(path, sizeof path, "courses/%s/heights.u16", dir);
   uint16_t *h = cw_asset_load(path, &len);
   snprintf(path, sizeof path, "courses/%s/types.u8", dir);
@@ -77,12 +86,14 @@ bool course_load(course *c, const char *dir, cw_node parent, bool mirrored) {
   if (!h || !t) { cw_error("course %s: missing heights or types", dir); free(h); free(t); return false; }
   c->heights = cw_alloc((size_t)n * sizeof *c->heights, CW_MEM_GAME);
   c->types = cw_alloc((size_t)n, CW_MEM_GAME);
-  for (int j = 0; j < c->sz; j++)
+  for (int j = 0; j < rows; j++)
     for (int i = 0; i < c->sx; i++) {
       int si = mirrored ? c->sx - 1 - i : i;
-      uint16_t q = h[si + c->sx * j]; /* little-endian in the file; every host here is */
+      int row = j >= c->sz ? c->sz - 1 : j;
+      int src = si + c->sx * (row > extra ? row - extra : 0);
+      uint16_t q = h[src]; /* little-endian in the file; every host here is */
       c->heights[i + c->sx * j] = q;
-      c->types[i + c->sx * j] = t[si + c->sx * j];
+      c->types[i + c->sx * j] = t[src];
     }
   free(h);
   free(t);
@@ -92,8 +103,8 @@ bool course_load(course *c, const char *dir, cw_node parent, bool mirrored) {
   /* the Terrain3D: sample (0, 0) at (0, 0, -padded_l), rows toward +z */
   cw_node tn = cw_node_new("Terrain3D", "Course");
   cw_node_set(tn, "size_x", cw_val_int(c->sx - 1));
-  cw_node_set(tn, "size_z", cw_val_int(c->sz - 1));
-  cw_node_set(tn, "region_size", cw_val_int(32));
+  cw_node_set(tn, "size_z", cw_val_int(rows - 1));
+  cw_node_set(tn, "region_size", cw_val_int(region));
   cw_node_set(tn, "vertex_spacing", cw_val_float(c->spacing));
   cw_node_set(tn, "min_height", cw_val_float(c->min_h));
   cw_node_set(tn, "max_height", cw_val_float(c->max_h));
@@ -102,7 +113,7 @@ bool course_load(course *c, const char *dir, cw_node parent, bool mirrored) {
   cw_node_set(tn, "cast_shadow", cw_val_bool(!getenv("TUXRACER_NO_TERRAIN_SHADOW"))); /* dev: measure the terrain's shadow draws */
   cw_node_set(tn, "roughness", cw_val_float(1));
   cw_node_set(tn, "roughness", cw_val_float(1)); /* the layers' own roughness maps (the _nr tile maps) */
-  cw_node3d_set_position(tn, (t3_vec3){ padded_w * 0.5f, 0, -padded_l * 0.5f });
+  cw_node3d_set_position(tn, (t3_vec3){ padded_w * 0.5f, 0, (region * c->spacing - padded_l) * 0.5f });
   cw_node_add_child(parent, tn);
   cw_terrain *tr = cw_terrain_of(tn);
   if (!tr) { cw_error("course %s: terrain not built", dir); return false; }
@@ -110,10 +121,10 @@ bool course_load(course *c, const char *dir, cw_node parent, bool mirrored) {
   c->terrain = tr;
   cur_terrain = tr;
   cw_terrain_set_quality(tr, terrain_q);
-  cw_terrain_set_heights(tr, 0, 0, c->sx, c->sz, c->heights);
+  cw_terrain_set_heights(tr, 0, 0, c->sx, rows, c->heights);
   uint32_t *ctl = cw_frame_alloc((size_t)n * sizeof *ctl);
   for (int k = 0; k < n; k++) ctl[k] = cw_terrain_control(c->types[k], c->types[k], 0, 0, 0, false);
-  cw_terrain_set_control(tr, 0, 0, c->sx, c->sz, ctl);
+  cw_terrain_set_control(tr, 0, 0, c->sx, rows, ctl);
   textures_terrain_layers(tr);
   textures_snow_attach(tr);
   cw_terrain_sync_physics(tr);
