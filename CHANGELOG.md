@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.69.0
+
+- **Coop Platformer**: the cave's back wall sits deeper, so the crystals show behind the path, framed by layers of stalactites and stalagmites. The quartz has distinct faces, the mushroom caps glow at the rim and the mineral seams under the platforms are softer.
+- **Tux Racer**: the opening camera faces the start arch with snow rising behind the start pad. Tux's feet stay planted as he walks and his belly fits the slope as he slides, with shaded snow under him on both graphics backends and a contact shadow that fades during jumps. After the finish line he brakes and parks on the snow, and courses that end exactly at the line have room to stop.
+
 ## 0.68.0
 
 - **Every game for more than one player** says in its cart how many can play at once (the manifest's `players`), so a launcher or play.wasmcart.org can offer it to several people: four for Arena FPS, Street Toughs, Coop Platformer, Crawler, Horde, Party Pack and Pirates, two for Fighter and Jetski. Sky Fighter and Tux Racer are for one player and say nothing.
