@@ -1,0 +1,20 @@
+[
+  {
+    "name":"jetski-river",
+    "app":"jetski_auto",
+    "frames":240,
+    "startCmds":["@3 river 1.2 10 3"],
+    "controlStartCmds":["@3 river 0 10 3"],
+    "fields":["river.active","river.hash","river.current","river.steps","river.position","river.mud","river.flux_error","river.exported"],
+    "expect":{"river.active":1,"river.steps":31}
+  },
+  {
+    "name":"pirates-river",
+    "app":"pirates_auto",
+    "frames":240,
+    "startCmds":["@3 river 0.65 7 3"],
+    "controlStartCmds":["@3 river 0 7 3"],
+    "fields":["river.active","river.hash","river.current","river.steps","river.position","river.mud","river.flux_error","river.exported","pirates.pos"],
+    "expect":{"river.active":1,"river.steps":31}
+  }
+]

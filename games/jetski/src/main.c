@@ -18,6 +18,7 @@
 #include "cartwheel/scene_file.h"
 #include "cartwheel/shell.h"
 #include "game.h"
+#include "../../river.h"
 
 static float perf[7], sun_dbg[3];
 extern float g_p2_idle; /* seconds the second pad has been let go in a race */
@@ -548,6 +549,7 @@ static void init_rest(void) {
 #ifdef JETSKI_AUTOPILOT
   warp_from_env();
 #endif
+  river_init(1.2f,10);
   cw_debug_i32("race.state", &G.state);
   cw_debug_command("bind", "bind <action> <bindings>: replace an action's bindings", cmd_bind);
   cw_debug_i32("gpu.programs", &gpu_programs);
@@ -797,8 +799,14 @@ static void trace_line(void) {
 }
 
 float g_p2_idle;
+#ifdef CW_WATER_RIVER
+static float river_depth(float x,float z) { return -ground_at(x,z); }
+#endif
 int g_p2_idle_cpu = 1;
 static void fixed_update(void *user, double dt) {
+#ifdef CW_WATER_RIVER
+  if (G.land) river_tick(G.water,G.level,G.c[0].x,G.c[0].z,river_depth);
+#endif
   (void)user;
   if (!cw_shell_update()) return;
   /* the second player: their pad on seat 1. Let go for 6 s in a race and the computer rides for them (the screen
