@@ -29,6 +29,7 @@
 #include "cartwheel/scene_file.h"
 #include "cartwheel/ui.h"
 #include "cartwheel/water.h"
+#include "../../river.h"
 
 #include "coast.h"
 #define COAST_N LAGOON_N
@@ -1277,6 +1278,13 @@ static void move_ship(int i, float turn, float sail) {
   /* A stern blocked by the shore must not cancel forward escape along the
    * current heading. Resolve angular clearance before translating the hull. */
   if(!hull_clear(s->x,s->z,s->yaw))s->yaw=s->prev_yaw;
+#ifdef CW_WATER_RIVER
+  cw_river_sample current;
+  if (river_demo.active && cw_water_river_at(G.water,s->x,s->z,&current)) {
+    s->x += current.current.x * DT;
+    s->z += current.current.z * DT;
+  }
+#endif
   s->x += cw_sin(s->yaw) * s->speed * DT;
   s->z += cw_cos(s->yaw) * s->speed * DT;
   if (s->x < -42 || s->x > 42) { s->x = clampf(s->x, -42, 42); s->speed *= 0.4f; }
@@ -1402,7 +1410,13 @@ static void debug_update(void) {
   G.ripple_hash = cw_water_ripple_hash(G.water);
 }
 
+#ifdef CW_WATER_RIVER
+static float river_depth(float x,float z) { return -coast_distance(x,z)*0.65f; }
+#endif
 static void fixed_update(void *user, double dt) {
+#ifdef CW_WATER_RIVER
+  river_tick(G.water,active_map,G.ships[0].x,G.ships[0].z,river_depth);
+#endif
   (void)user; (void)dt;
   if (G.state == TITLE) {
     if(cw_action_just_pressed(0,G.map_next)) {active_map=1-active_map;build_map();for(int i=0;i<GOODS;i++)position_good(i);}
@@ -2863,6 +2877,7 @@ static void init_rest(void) {
   G.post = cw_node_get(G.world, "Post");
   apply_graphics();
   G.state = TITLE; G.mode = VOYAGE; G.joined = 1; G.humans = 1;
+  river_init(0.65f,7);
   cw_debug_command("pirates_test_route","Test reachable cargo selection from the stalled cove approach; resets match",cmd_route_test);
   cw_debug_command("pirates_placement","Inspect rendered prop support, cargo water contact and hull clearance",cmd_placement);
   cw_debug_command("pirates_test_hull","Check shore approach, rotation, reverse escape and spawn clearance on both maps; resets match",cmd_hull_test);

@@ -9,3 +9,6 @@ cw_add_app(jetski_auto SOURCES ${SRC} PACK ${CMAKE_CURRENT_SOURCE_DIR}/assets/ro
 target_compile_definitions(jetski_auto PRIVATE JETSKI_AUTOPILOT=1)
 add_dependencies(jetski_auto_pack jetski_pack)
 target_compile_options(jetski PRIVATE -Wall)
+if(CW_RIVER_SHOWCASE)
+  target_compile_definitions(jetski PRIVATE CW_RIVER_SHOWCASE=1)
+endif()

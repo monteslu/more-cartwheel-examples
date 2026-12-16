@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartwheel • River inspector</title>
+<style>
+*{box-sizing:border-box}body{background:#071924;color:#f1f8ff;font:16px/1.5 system-ui;margin:4vw auto;padding:0 4vw;max-width:1320px}
+h1{font-size:clamp(28px,5vw,56px);letter-spacing:-.05em;margin:0 0 20px} small{color:#65eadb;letter-spacing:.16em;font-weight:700}
+nav,section{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+select{font:inherit;color:white;background:#103044;border:1px solid #426a7e;padding:9px;border-radius:6px}
+article{flex:1 1 360px;min-width:0}svg,img{display:block;width:100%;border-radius:8px;background:#132c39}
+p{color:#b4cede}output{color:#86f3da;font:15px/1.6 monospace}b{color:#ffd377}img[hidden]{display:none}
+</style>
+<small>CARTWHEEL &nbsp; / &nbsp; WATER LAB</small>
+<h1>River inspector</h1>
+<nav>
+<select id="game" aria-label="Game"><option>Jet Ski</option><option>Pirates</option></select>
+<select id="run" aria-label="Run"><option>Current on</option><option>Zero discharge</option></select>
+<select id="layer" aria-label="Map layer"><option>Flow speed</option><option>Water depth</option><option>Bed change</option><option>Suspended solids</option></select>
+</nav>
+<section><article>
+<svg id="map" viewBox="0 0 640 480" role="img" aria-label="River field with current arrows and craft marker"></svg>
+<p id="legend"></p><output id="probe"></output>
+</article><article>
+<img id="shot" alt="Native game capture" hidden>
+<p id="stats"></p><p>The <b>yellow ring</b> marks the craft. Arrows show current direction. Move or tap on the map to sample the nearest recorded point. Down is +Z. The 32 × 24 samples span the whole course.</p>
+</article></section>
+<script>
+const records=/*DATA*/[];
+const el=id=>document.getElementById(id);
+const map=el('map');
+const fmt=(v,n=2)=>v.toFixed(n);
+function draw(){
+  const record=records[el('game').selectedIndex], s=record.pair[el('run').selectedIndex];
+  const mode=el('layer').selectedIndex;
+  const field=(d,u,v,b,m)=>[Math.hypot(u,v),d,b*1000,m*1000][mode];
+  const cells=Array.from({length:768},(_,i)=>s.grid.slice(i*5,i*5+5));
+  const peak=Math.max(...cells.map(c=>Math.abs(field(...c))));
+  const [w,h]=s.extent;
+  let svg='';
+  cells.forEach((c,i)=>{
+    const [depth,u,v]=c, x=i%32*20, y=Math.floor(i/32)*20;
+    const value=field(...c), t=Math.min(1,Math.abs(value)/(peak||1));
+    const hue=mode===2?(value<0?16:168):mode===3?40:214-48*t;
+    const fill=depth?'hsl('+hue+' 85% '+(17+32*t)+'%)':'#374956';
+    svg+='<rect x="'+x+'" y="'+y+'" width="20" height="20" fill="'+fill+'"/>';
+    if(mode===0 && Math.hypot(u,v)>.001){
+      const angle=Math.atan2(v*480/h,u*640/w)*180/Math.PI;
+      svg+='<path transform="translate('+(x+10)+' '+(y+10)+') rotate('+angle+')" d="M-6 0H6L2 -4M6 0L2 4" stroke="white" fill="none" opacity=".87"/>';
+    }
+  });
+  const px=(s.position[0]/w+.5)*640, py=(s.position[1]/h+.5)*480;
+  map.innerHTML=svg+'<circle cx="'+px+'" cy="'+py+'" r="9" fill="#071924" stroke="#ffcd58" stroke-width="4"/>';
+  const probe=(x,y)=>{
+    const [d,u,v,b,m]=cells[y*32+x];
+    el('probe').textContent='XZ ('+fmt(((x+.5)/32-.5)*w)+', '+fmt(((y+.5)/24-.5)*h)+') m  •  '+
+      (d?'depth '+fmt(d)+' m  •  velocity ('+fmt(u)+', '+fmt(v)+') m/s  •  bed '+fmt(1000*b,3)+' mm  •  solids '+fmt(1000*m,3)+' mm':'dry');
+  };
+  map.onpointermove=map.onpointerdown=e=>{
+    const r=map.getBoundingClientRect();
+    const bin=(v,n)=>Math.min(n-1,Math.max(0,Math.floor(v*n)));
+    probe(bin((e.clientX-r.left)/r.width,32),bin((e.clientY-r.top)/r.height,24));
+  };
+  probe(Math.max(0,Math.min(31,Math.floor(px/20))),Math.max(0,Math.min(23,Math.floor(py/20))));
+  el('legend').textContent=(mode===2?'Orange shows erosion. Teal shows deposition. Peak magnitude ':'Dark to bright • 0 to ')+fmt(peak,3)+[' m/s',' m',' mm',' mm solid equivalent'][mode]+' • Grey shows land.';
+  el('stats').textContent='Frame 240 • '+s.steps+' river steps • Hash '+s.hash+' • Discharge '+fmt(s.discharge)+' m³/s • Maximum section error '+s.flux_error.toExponential(2)+' m³/s • Exported solids '+fmt(s.exported.reduce((a,b)=>a+b),3)+' m³ • Craft position difference between runs '+fmt(record.drift,3)+' m';
+  el('shot').hidden=!s.image;
+  if(s.image) el('shot').src='data:image/png;base64,'+s.image;
+}
+document.querySelectorAll('select').forEach(element=>element.onchange=draw);
+draw();
+</script></html>
