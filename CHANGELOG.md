@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.70.2
+
+- **Jetski** and **Pirates**: a river showcase build (CW_RIVER_SHOWCASE) gives the water a current that carries the rider or the ship, with its speed set by CW_RIVER, plus tests/river.html, an offline page for looking at the water. The release carts are built without it and play as before.
+
 ## 0.70.1
 
 - **Every game**: built against Cartwheel Engine v0.129.3, which lets a debug build of a game close without stopping over the models and materials the game still holds, and compiles text drawn with a style written in the call in a debug build. Release builds and carts draw and play as before. Debug builds of Sky Fighter and Arena FPS stopped at shutdown before it.
