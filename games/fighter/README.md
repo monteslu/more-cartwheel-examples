@@ -92,6 +92,31 @@ Reverse left and right when facing left. The wide select screen shows the two st
 
 Press punch on the select screen to switch Versus to Training. It shows the last move's name and height, whether it hit, was blocked, parried or ducked, its startup, active and recovery frames, the frame advantage, the damage and combo, and your recent inputs (direction digits with P, K and G for punch, kick and block). A move list for your fighter sits on the right. Keys: F or left-stick click cycles what the dummy does (nothing, stand, block, block low, jump, block everything at the right height, play like the computer), B or right-stick click shows hitboxes (blue: hurtboxes, red: hitboxes), R resets, Tab returns to the select screen.
 
+## First hit regression
+
+Use Cartwheel Engine v0.227.0 to search for a clean opening hit. The
+scripted match starts with Bolt at 920 HP and the opponent at 950.
+The search tries walking, punching and kicking. The test replays the
+winning inputs, checks both `sim.hp[0]` and `sim.hp[1]` on every frame
+and expects the first 60 damage on frame 187. Removing the kick must
+fail the same health check with the opponent still at 950.
+
+On Linux, use a v0.227.0 engine source checkout with its dependencies
+fetched (`scripts/fetch-deps.sh` in that checkout). Run from this
+repository's root, adjusting the engine path as needed.
+
+```sh
+cmake -S ../cartwheel-engine -B build/health -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCW_PROJECT_DIR="$PWD/games/fighter" -DCW_PROGRAM_TABLE_CHECK=OFF
+cmake --build build/health --target fighter_test -j 6
+node games/fighter/tests/first-hit.mjs
+```
+
+This separate build uses CPU simulation only. It skips shader table
+validation and leaves the pinned SDK and shipping build alone. Each
+run prints a new directory under `build/health` with the search plan,
+recorded inputs, traces and no-kick control.
+
 ## Tools
 
 - `tools/framedata.mjs`: the frame data table from `assets/data/moves.txt` (`--json`, `--csv`, `--fighter id`), and a checker. The file is the one the game reads: edit a move, run the tool, play it.
