@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.70.3
+
+- Party Pack gives Loop Racers a worn racing line, Blast Ring flowing lava patterns and Raft Rush shorter wakes. Added the missing shader variants for indirect lighting in Blast Ring.
+- Crawler adds weathering around wall edges and mineral stains across the six dungeon themes.
 
 - Sky Fighter paints fields into the hills, shapes the seams of balloon panels and brightens the flight instruments.
 - Tux Racer adds deeper blue shade and warmer highlights on sunny snow. Each remaining life now draws one full penguin inside the counter.

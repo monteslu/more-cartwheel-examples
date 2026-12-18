@@ -5,6 +5,8 @@ is a maze of corridors and rooms with spawners pouring monsters out, locked door
 food, potions, treasure and a stair down. Health is the clock: it drains all the time, monsters take more, food
 gives it back. Four heroes, each with its own strengths. The design is in [DESIGN.md](DESIGN.md).
 
+The stone picks up different colours on each floor. Moss spreads from the foot of crypt walls, while the foundry has rust stains along its paving. These colours come from the floor number and world position. The wall geometry, baked lightmaps and routes stay the same.
+
 ## Playing
 
 Every player has one stick and two buttons; the game shows each player's own buttons as prompts.

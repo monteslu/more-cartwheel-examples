@@ -10,8 +10,8 @@ const only = MAIN ? process.argv.slice(2) : ['none'];
 const want = (n) => MAIN && (only.length === 0 || only.includes(n));
 
 /** per-pixel material: px(u, v, o) fills o.{r,g,b (sRGB), h, ro, me, ao, er,eg,eb (emissive sRGB)} */
-function bake(size, px) {
-  const t = new Tex(size);
+function bake(size, px, height = size) {
+  const t = new Tex(size, height);
   const o = { r: 0, g: 0, b: 0, h: 0, ro: 0.8, me: 0, ao: 1, er: 0, eg: 0, eb: 0 };
   let emi = null;
   t.each((u, v, i) => {
@@ -52,18 +52,21 @@ const mats = {
     o.ao = 0.55 + 0.45 * bevel;
     if (groove > 0.05) { o.er = 0.05 * groove; o.eg = 0.55 * groove; o.eb = 0.75 * groove; mixc(o, [0.02, 0.1, 0.12], groove * 0.7); }
   }),
-  // basalt with glowing lava veins
-  lava: () => bake(512, (u, v, o) => {
-    const [f1, f2, id] = cells(u, v, 7, 4, 0.9);
-    const vein = 1 - smooth(0.0, 0.2, f2 - f1);
-    const flow = fbm(u, v, 6, 4, 8);
-    const hot = clamp(vein * 1.2 + smooth(0.62, 0.8, flow) * 0.5);
-    const crust = 0.1 + 0.08 * id + 0.07 * fbm(u, v, 24, 3, 5);
-    set(o, [0.3, 0.2, 0.18], crust * 2.2);
-    o.h = (1 - vein) * 0.8 + fbm(u, v, 20, 3, 2) * 0.3;
-    o.ro = 0.9 - hot * 0.5;
-    o.er = hot * (1.0 + 0.4 * flow); o.eg = hot * hot * (0.45 + 0.2 * flow); o.eb = hot * hot * hot * 0.08;
-    mixc(o, [1, 0.45, 0.1], hot * 0.6);
+  // One flow field covers the whole arena. Fold the crust into long ripples
+  // with cooler islands and fine fractures rather than a regular cell network.
+  lava: () => bake(1024, (u, v, o) => {
+    const x = u + 0.11 * fbm(u, v, 5, 5, 7);
+    const y = v + 0.095 * fbm(u, v, 7, 5, 17);
+    const flow = fbm(x, y, 9, 5, 8);
+    const [d, edge, id] = cells(x, y, 47, 4, 1);
+    const cracks = 1 - smooth(0.02, 0.21, edge - d);
+    const grit = fbm(x, y, 108, 3, 13);
+    const hot = smooth(0.38, 0.84, flow + 0.24 * cracks + 0.13 * (grit - 0.65));
+    set(o, [0.17, 0.13, 0.21], 0.56 + 0.54 * id + 0.4 * grit);
+    o.h = 0.32 * grit + (1 - hot) * 0.58;
+    o.ro = 0.85 - hot * 0.56;
+    o.er = hot; o.eg = 0.56 * hot ** 3; o.eb = 0.1 * hot ** 5;
+    mixc(o, [1, 0.33, 0.04], hot * 0.65);
   }),
   // rough warm planks with grain, knots and gaps (the raft deck, paddles, dock)
   wood: () => bake(512, (u, v, o) => {
@@ -87,31 +90,36 @@ const mats = {
     mul(o, 1 - 0.5 * crack);
     o.h = (1 - crack) * 0.7 + id * 0.25 + strata * 0.1 + fbm(u, v, 30, 3, 8) * 0.2; o.ro = 0.9; o.ao = 1 - 0.5 * crack;
   }),
-  // wet sand with ripples (the lagoon floor)
-  sand: () => bake(512, (u, v, o) => {
-    const rip = 0.5 + 0.5 * Math.sin((u * 10 + fbm(u, v, 5, 3, 3) * 3 + v * 4) * 6.283);
-    const g = fbm(u, v, 12, 4, 5), grain = hash2(u * 512, v * 512, 4);
-    set(o, [0.78, 0.68, 0.46], 0.75 + 0.25 * g + 0.06 * (grain - 0.5));
-    mul(o, 0.9 + 0.1 * rip);
-    o.h = rip * 0.6 + g * 0.4; o.ro = 0.9;
+  // One seabed. The submerged channels shift direction across the pool.
+  sand: () => bake(768, (u, v, o) => {
+    const x = u + 0.072 * fbm(u, v, 8, 4, 35), y = v + 0.08 * fbm(u, v, 9, 4, 7);
+    const shelf = fbm(x, y, 13, 4, 5), silt = fbm(x, y, 94, 3, 9);
+    const grain = hash2(u * 768, v * 768, 4);
+    set(o, [0.83, 0.73, 0.5], 0.54 + 0.39 * shelf + 0.16 * silt + 0.08 * grain);
+    mixc(o, [0.17, 0.38, 0.32], 0.63 * smooth(0.53, 0.81, shelf + 0.14 * silt));
+    o.h = shelf * 0.5 + silt * 0.39 + grain * 0.11; o.ro = 0.9;
   }),
-  // grass with clumps and mown stripes
-  grass: () => bake(512, (u, v, o) => {
-    const g = fbm(u, v, 20, 4, 3), blade = hash2(u * 512, v * 512, 8);
-    const stripe = (Math.floor(v * 8) & 1) ? 1 : 0.88;
-    set(o, [0.22 + 0.1 * g, 0.5 + 0.18 * g, 0.18], (0.8 + 0.2 * blade) * stripe);
-    o.h = g * 0.5 + blade * 0.4; o.ro = 0.9;
+  // One lawn in world metres. Fescue gives way to pale dry grass at the barriers.
+  grass: () => bake(1024, (u, v, o) => {
+    const x = Math.max(0, Math.abs(u - 0.5) * 120 - 11), z = (v - 0.5) * 90;
+    const edge = Math.abs(Math.hypot(x, z) - 8) - 6.4;
+    const g = fbm(u, v, 16, 5, 3), tuft = fbm(u, v, 118, 3, 23);
+    const blade = hash2(u * 1024, v * 1024, 8);
+    const dry = smooth(0.59, 0.82, g + 0.21 * (tuft - 0.5)) + 0.6 * (1 - smooth(0, 1.3, edge + tuft - 0.5));
+    set(o, [0.12 + 0.2 * g, 0.39 + 0.24 * g, 0.23], 0.55 + 0.44 * tuft + 0.34 * blade);
+    mixc(o, [0.59, 0.61, 0.22], clamp(dry) * (0.33 + 0.52 * blade));
+    o.h = tuft * 0.35 + blade * 0.36; o.ro = 0.88;
   }),
-  // racing asphalt with a centre seam, aggregate and tyre marks
-  asphalt: () => bake(512, (u, v, o) => {
-    const g = fbm(u, v, 6, 5, 2), grain = hash2(u * 512, v * 512, 3), grain2 = hash2((u * 256) | 0, (v * 256) | 0, 9);
-    const [f1, f2] = cells(u, v, 60, 5, 1);
-    const peb = smooth(0.35, 0.1, f1) * 0.5;
-    const marks = smooth(0.4, 0.7, fbm(u * 0.2, v, 2, 4, 11)) * smooth(0.3, 0.55, fbm(u * 0.15 + 0.5, v * 3, 3, 3, 12));
-    set(o, [0.34, 0.34, 0.36], 0.7 + 0.35 * g + 0.2 * (grain - 0.5) + 0.2 * peb);
-    mul(o, 1 - marks * 0.25);
-    o.h = grain2 * 0.4 + peb * 0.6 + g * 0.3; o.ro = 0.78 - marks * 0.25; o.ao = 0.85 + 0.15 * g;
-  }),
+  // Full lap. Broad tyre lines drift into the apex on both bends.
+  asphalt: () => bake(2048, (u, v, o) => {
+    const g = fbm(u, v * 0.1, 82, 4, 2), grain = hash2(u * 2048, v * 224, 3);
+    const bend = Math.sin(4 * Math.PI * u + 0.14);
+    const line = Math.abs(v - (0.5 + 0.16 * bend + 0.07 * (g - 0.5)));
+    const wear = 1 - smooth(0.018, 0.087, Math.abs(line - 0.084));
+    const rubber = wear * (0.14 + 0.32 * g);
+    set(o, [0.33, 0.37, 0.44], 0.68 + 0.33 * g + 0.28 * grain - rubber);
+    o.h = grain * 0.14 + g * 0.12; o.ro = 0.75 - rubber; o.ao = 0.93;
+  }, 224),
   // red and white rumble kerb, striped across the length
   kerb: () => bake(256, (u, v, o) => {
     const s = (Math.floor(u * 4) & 1) ? 1 : 0, edge = smooth(0, 0.04, Math.min((u * 4) % 1, 1 - ((u * 4) % 1)));
@@ -163,4 +171,15 @@ if (MAIN && want('water')) {
   const n = t.normals(5);
   save(join(OUT, '..', 'art', 'water_n.png'), 512, 512, 3, n);
   console.log('texture water');
+}
+
+// Raft Rush has a fixed camera. Keep the broad ripple field larger than the
+// pool, and bend the fine chop around it to avoid parallel rows of glitter.
+if (MAIN && want('lagoon')) {
+  const t = bake(1024, (u, v, o) => {
+    const x = u + 0.034 * fbm(u, v, 11, 3, 22);
+    const y = v + 0.046 * fbm(u, v, 9, 3, 65);
+    o.h = 0.38 * fbm(x, y, 60, 4, 27) + 0.16 * fbm(x, y, 141, 3, 15);
+  });
+  save(join(OUT, '..', 'art', 'lagoon_n.png'), 1024, 1024, 3, t.normals(4));
 }

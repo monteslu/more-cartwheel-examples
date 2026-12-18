@@ -182,7 +182,7 @@ static bool against_wall(const maze *m, float x, float z) {
     }
   return false;
 }
-#define WALL_BAND 0.72f /* the floor's value along a wall's foot */
+#define WALL_BAND 0.61f /* the floor's value along a wall's foot */
 
 static void build_floor(mb_built *b, const maze *m) {
   float W = (float)m->w * MZ_TILE, H = (float)m->h * MZ_TILE;
@@ -198,10 +198,15 @@ static void build_floor(mb_built *b, const maze *m) {
   const float *acc = ACC[b->theme];
   for (int i = 0; i < pa->count; i++) { /* slow mottling in the tileset's tint, and its accent in patches */
     float x = pp[i * 3], z = pp[i * 3 + 2];
-    /* (quiet: the floor is the stage, never busier than what stands on it; wide, soft and a few per cent) */
-    float k = 0.95f + 0.1f * (vnoise(x / 9, z / 9, 11 + (uint32_t)m->floor) - 0.5f);
-    float a = 0.35f * CW_CLAMP((vnoise(x / 8, z / 8, 31 + (uint32_t)m->floor) - 0.5f) * 2.0f, 0.0f, 1.0f);
-    if (against_wall(m, x, z)) k *= WALL_BAND;
+    /* Floor-local weathering across the sheet seams. Moisture follows wall
+     * edges with soft mineral streaks extending out across the paving. */
+    uint32_t seed = (uint32_t)m->floor;
+    bool edge = against_wall(m, x, z);
+    float grain = vnoise(x * 0.61f, z * 0.61f, 59 + seed);
+    float stain = vnoise(x / 5 + grain, z / 8 - grain, 31 + seed);
+    float k = 0.88f + 0.28f * (vnoise(x / 9, z / 9, 11 + seed) - 0.5f) + 0.15f * (grain - 0.5f);
+    float a = 0.78f * CW_CLAMP((stain + (edge ? 0.14f : 0) - 0.38f) * 2.1f, 0.0f, 1.0f);
+    if (edge) k *= WALL_BAND;
     for (int c = 0; c < 3; c++) col[i * 3 + c] = k * tint[c] * (1.0f + a * (acc[c] - 1.0f));
   }
   t3_geometry_set_attribute(pg, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, col, pa->count, 3));
@@ -514,7 +519,16 @@ bool mazebuild_lightmap(cw_tree *t, mb_built *b, const char *bake_path, const ch
       static const int DX[4] = { 1, -1, 0, 0 }, DY[4] = { 0, 0, 1, -1 };
       for (int d = 0; d < 4; d++)
         if (!solid_tile(m, x + DX[d], y + DY[d])) sx += (float)DX[d], sz += (float)DY[d];
-      t3_instanced_mesh_set_color_at(b->wall[v], i, mazebuild_light_at(b, mz_wx(m, x) + sx * 1.3f, mz_wz(m, y) + sz * 1.3f));
+      t3_color light = mazebuild_light_at(b, mz_wx(m, x) + sx * 1.3f, mz_wz(m, y) + sz * 1.3f);
+      /* The bake belongs to the original geometry. Vary only the reflected
+       * colour, with a mineral wash spanning several blocks of the wall kit. */
+      uint32_t seed = (uint32_t)m->floor;
+      float wash = vnoise(x * 0.38f, y * 0.31f, seed + 105);
+      float value = 0.58f + 0.38f * wash + 0.24f * fhash(x, y, seed + 6);
+      light.r *= value * (0.85f + 0.23f * wash);
+      light.g *= value;
+      light.b *= value * (1.22f - 0.32f * wash);
+      t3_instanced_mesh_set_color_at(b->wall[v], i, light);
     }
     b->wall[v]->instance_color->version++;
   }

@@ -69,7 +69,7 @@ full controls).
 
 ### crawler
 
-![crawler: four heroes hold a foundry corridor as monsters pour in from both sides, each kind edged in its own colour](docs/screenshots/crawler.jpg)
+![A swarm closes in at a foundry junction on floor 41 of Crawler](docs/screenshots/crawler.jpg)
 
 A co-op maze dungeon crawler for one to four players on one shared top-down screen: 120 floors in six tilesets, each a
 maze of corridors and rooms with spawners pouring monsters out, locked doors and the keys that open them, food,

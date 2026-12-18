@@ -157,7 +157,7 @@ function pillar() {
 function lavaPlane() {
   writeMesher('lava', (m) => {
     const S = 45;
-    m.quad('lava', [-S, 0, S], [S, 0, S], [S, 0, -S], [-S, 0, -S], [0, 1, 0], [0, 0], [10, 0], [10, 10], [0, 10]);
+    m.quad('lava', [-S, 0, S], [S, 0, S], [S, 0, -S], [-S, 0, -S], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
   });
 }
 
@@ -231,7 +231,7 @@ function cliff(name, w, h, d, seed) {
   console.log(name, idx.length / 3, 'tris');
 }
 function seabed() {
-  writeMesher('seabed', (m) => { const S = 45; m.quad('sand', [-S, 0, S], [S, 0, S], [S, 0, -S], [-S, 0, -S], [0, 1, 0], [0, 0], [11, 0], [11, 11], [0, 11]); });
+  writeMesher('seabed', (m) => { const S = 45; m.quad('sand', [-S, 0, S], [S, 0, S], [S, 0, -S], [-S, 0, -S], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]); });
 }
 
 // ── Loop Racers ─────────────────────────────────────────────────────────
@@ -264,7 +264,7 @@ function track() {
         m.quad(mat, a, b, c, d, [t.nx * side, 0, t.nz * side], [s0 / uvh, y0 / uvh], [s1 / uvh, y0 / uvh], [s1 / uvh, y1 / uvh], [s0 / uvh, y1 / uvh]);
       }
     };
-    ribbon('asphalt', -TW / 2, TW / 2, 0.06, 0.06, 5, 5);
+    ribbon('asphalt', -TW / 2, TW / 2, 0.06, 0.06, TW, LTOT);
     for (const side of [-1, 1]) {
       const o0 = side * (TW / 2), o1 = side * (TW / 2 + 0.7);
       const a = Math.min(o0, o1), b = Math.max(o0, o1);
@@ -277,7 +277,7 @@ function track() {
       for (let k = 0; k < 44; k++) { const t = trackAt(k * LTOT / 44), px = t.x + t.nx * (bo + side * 0.25), pz = t.z + t.nz * (bo + side * 0.25); m.cyl('rubber', [px, 0.3, pz], 0.22, 0.6, { n: 10, uv: 0.8 }); }
     }
     // the ground: a big grass plane under everything
-    m.quad('grass', [-60, -0.05, 45], [60, -0.05, 45], [60, -0.05, -45], [-60, -0.05, -45], [0, 1, 0], [0, 0], [15, 0], [15, 11], [0, 11]);
+    m.quad('grass', [-60, -0.05, 45], [60, -0.05, 45], [60, -0.05, -45], [-60, -0.05, -45], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
     // start line: a chequered band across the road
     { const t = trackAt(0); const a = [t.x - 0.3, 0.075, t.z + TW / 2], b = [t.x + 0.3, 0.075, t.z + TW / 2], c = [t.x + 0.3, 0.075, t.z - TW / 2], d = [t.x - 0.3, 0.075, t.z - TW / 2]; m.quad('white', a, b, c, d, [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]); }
     // the grandstands beyond the far side, a roof, lamp towers

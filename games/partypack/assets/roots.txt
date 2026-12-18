@@ -110,6 +110,7 @@ art/hand_sky_n.png
 art/hand_sun.png
 art/hand_sun_a.png
 art/hand_sun_n.png
+art/lagoon_n.png
 art/pad_mint.png
 art/pad_mint_a.png
 art/pad_mint_n.png

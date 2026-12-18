@@ -7,7 +7,7 @@ msaa = 4
 tonemap = ACES_FILMIC
 exposure = 1.0
 bloom = true
-bloom_intensity = 0.12
+bloom_intensity = 0.075
 bloom_threshold = 1.0
 grade = true
 lut = "luts/raft.cube"
@@ -22,8 +22,8 @@ sun = "../Sun"
 time_of_day = 14.5
 latitude = 20
 declination = 15
-north = 20
-sun_energy = 4
+north = 152
+sun_energy = 4.8
 environment = true
 
 [node name="Sun" parent="." type="DirectionalLight3D"]
@@ -45,14 +45,19 @@ wave_count = 3
 wave0 = vec4(25, 11, 0.26, 0.5)
 wave1 = vec4(80, 6, 0.14, 0.5)
 wave2 = vec4(-30, 4, 0.05, 0.35)
-color = color(0.55, 0.85, 0.9, 1)
-deep_color = color(0.02, 0.18, 0.22, 1)
-murk = 0.5
-detail = 0.7
-normal_map = "art/water_n.png"
-normal_scale = 0.35
-reflectivity = 0.05
-roughness = 0.05
+color = color(0.38, 0.83, 0.96, 1)
+deep_color = color(0.012, 0.095, 0.21, 1)
+murk = 0.4
+detail = 1.04
+normal_map = "art/lagoon_n.png"
+normal_scale = 0.021
+caustics = 0.48
+caustic_size = 11.7
+reflectivity = 0.11
+foam_scale = 3.4
+foam_lace = 2.8
+foam_fade = 2.6
+roughness = 0.065
 distortion = 0.06
 
 [node name="Seabed" parent="." type="StaticBody3D"]

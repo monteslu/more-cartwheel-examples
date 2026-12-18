@@ -4,6 +4,8 @@ A party game for one to four players on one shared screen. Empty seats are
 filled by CPU players, so you can play alone or with friends, and every
 mini-game can be played by four CPUs on their own.
 
+Loop Racers has a continuous racing line around the oval and worn grass at the tyre barriers. Blast Ring sits over a single lava field with channels of cooling crust. Raft Rush has shorter, broken wakes so you can see buoys behind a speeding raft.
+
 ## How it plays
 
 The title, player join, pause and settings screens are the engine's game
