@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sky Fighter paints fields into the hills, shapes the seams of balloon panels and brightens the flight instruments.
 - CI installs the pinned player once and gives Arena FPS, Fighter and Jetski more time to load shaders on the first attempt.
 - Fighter has a replay test for the first kick that checks each player's health and repeats the sequence without attacking.
 

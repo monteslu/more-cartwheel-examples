@@ -36,7 +36,7 @@ static void make_district(int style) {
   int desired=style==0?180:style==1?100:style==2?170:style==3?135:style==4?680:style==5?580:style==6?150:24;
   t3_geometry *geo=t3_box_geometry_new(1,1,1,1,1,1);t3_material *bodymat=style==4?architecture[3]:style==5||style==2?architecture[2]:style==6?architecture[0]:style==7?campaign_mat(0x727e85,.4f):style==3?architecture[0]:architecture[2];
   bool gabled=style==1||style==2||style==6;t3_geometry *roofgeo=gabled?district_gable():geo;
-  d->body=district_instances(root,geo,bodymat,desired,true);d->roof=district_instances(root,roofgeo,campaign_mat(style==1?0x5c5e55:style==3?0x78614b:style==0?0x46525a:style==4?0x34434d:0xc2cdd2,.15f),desired,true);d->footing=district_instances(root,geo,campaign_mat(0x7a766d,0),desired,true);if(gabled)t3_release(roofgeo);t3_release(geo);
+  d->body=district_instances(root,geo,bodymat,desired,true);d->roof=district_instances(root,roofgeo,campaign_mat(style==1?0xac9c8f:style==3?0x78614b:style==0?0x46525a:style==4?0x34434d:0xc2cdd2,.15f),desired,true);d->footing=district_instances(root,geo,campaign_mat(0x7a766d,0),desired,true);if(gabled)t3_release(roofgeo);t3_release(geo);
   t3_material *road=campaign_mat(style==4?0x29343b:0x44494b,0);
   if(style==4||style==5){for(int i=-7;i<=7;i++){float pos=i*440;
     if(style==5&&pos>-1750&&pos<850){paved_strip(root,pos-14,pos+14,-3600,-2700,road);paved_strip(root,pos-14,pos+14,600,3600,road);}else paved_strip(root,pos-14,pos+14,-3600,3600,road);
@@ -67,6 +67,12 @@ static void make_district(int style) {
     float tint=district_rand(&seed);
     static const t3_color city_colors[]={{.28f,.48f,.66f},{.65f,.57f,.43f},{.36f,.42f,.46f},{.78f,.76f,.67f},{.25f,.48f,.47f}};
     t3_color facade=style==4?city_colors[i%5]:style==0?(t3_color){.52f+tint*.30f,.56f+tint*.25f,.56f+tint*.22f}:(t3_color){.70f+tint*.25f,.58f+tint*.34f,.43f+tint*.45f};
+    if(style==1){
+      static const t3_color wall[]={{.90f,.72f,.45f},{.78f,.19f,.10f},{.45f,.62f,.63f},{.95f,.90f,.77f}};
+      static const t3_color tile[]={{.68f,.20f,.10f},{.13f,.23f,.28f},{.34f,.32f,.28f}};
+      facade=wall[(int)(tint*3.999f)];
+      t3_instanced_mesh_set_color_at(d->roof,i,tile[(int)(tint*17)%3]);
+    }
     t3_instanced_mesh_set_color_at(d->body,i,facade);
     if(style==4||style==0)t3_instanced_mesh_set_color_at(d->roof,i,(t3_color){.65f+tint*.30f,.69f+tint*.25f,.75f+tint*.20f});
     d->solid[i].box=(t3_box3){{x-w/2,y-footing,z-depth/2},{x+w/2,y+h+roofheight,z+depth/2}};
@@ -83,7 +89,6 @@ static void make_district(int style) {
     for(int i=0;i<1400;i++){float x,z;do{x=-14000+district_rand(&seed)*28000;z=-14000+district_rand(&seed)*28000;}while(fabsf(x)<3700&&fabsf(z)<3700);float h=style==4?80+district_rand(&seed)*290:24+district_rand(&seed)*95;float sx=70+district_rand(&seed)*70,sz=70+district_rand(&seed)*70,y=ground_under(x,z,sx,sz);instance_place(far,i,x,y+h/2,z,sx,h,sz,0);if(style==4)t3_instanced_mesh_set_color_at(far,i,(t3_color){.38f+(i%3)*.08f,.49f+(i%4)*.06f,.58f+(i%5)*.05f});}
   }
   forest_make(root,style,&seed);
-  if(style==1){cw_res field_res=cw_res_load("res://textures/farm-field-v1.jpg",CW_RES_TEXTURE);t3_texture *field_map=cw_res_texture(field_res);field_map->wrap_s=field_map->wrap_t=T3_REPEAT;field_map->anisotropy=8;t3_material *field[4]={campaign_mat(0x748456,0),campaign_mat(0x9b895b,0),campaign_mat(0x627a49,0),campaign_mat(0xa39868,0)};for(int i=0;i<4;i++)t3_material_set_map(field[i],field_map);for(int i=0;i<48;i++){float z=-3000+(i/6)*760,x=-3100+(i%6)*860;paved_strip(root,x,x+420,z,z+460,field[i%4]);t3_mesh *mesh=(t3_mesh *)root->children[root->child_count-1];mesh->base.position.y=-.12f;t3_attribute *p=mesh->geometry->attributes[T3_ATTR_POSITION];float *positions=p->array,*uv=malloc(p->count*2*sizeof(float));for(int j=0;j<p->count;j++){uv[j*2]=positions[j*3]*.12f;uv[j*2+1]=positions[j*3+2]*.12f;}t3_attribute *a=t3_attribute_new(T3_FLOAT32,uv,p->count,2);t3_geometry_set_attribute(mesh->geometry,T3_ATTR_UV,a);t3_release(a);free(uv);}}
 }
 static void reset_district(int style) {
   struct district *d=&districts[style];d->alive=d->count;for(int i=0;i<d->count;i++){d->solid[i].alive=1;if(d->solid[i].custom){d->solid[i].custom->visible=true;continue;}t3_instanced_mesh_set_matrix_at(d->body,i,&d->solid[i].body);t3_instanced_mesh_set_matrix_at(d->roof,i,&d->solid[i].roof);}

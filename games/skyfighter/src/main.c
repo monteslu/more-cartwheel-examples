@@ -275,6 +275,29 @@ static float ground_under(float x,float z,float w,float d){return footprint_grou
  * The same work in the same order as one paint_landscape */
 static struct { int step, j; float *h; uint32_t *ctl; float means[6][3], linear_lut[256]; } PL;
 enum { PL_ROWS = 96 }; /* rows of the height grid a call */
+/* Irregular farm parcels. Split a valley recursively so neighboring holdings
+ * share boundaries without laying down a repeating grid of field textures. */
+static float farm_cover(float x,float z,float meadow) {
+  float u=.95f*x+.31f*z+80*sinf(.0037f*z)+22*cosf(.0083f*x),v=.95f*z-.31f*x+105*sinf(.0031f*x)+29*sinf(.0064f*z);
+  float w=12000,h=12000;
+  u+=6000;v+=6000;
+  uint32_t key=431;
+  for(int n=0;n<12;n++){
+    if(n>=8 && (key&7u)==0)break;
+    key=key*1664525u+1013904223u;
+    bool vertical=w>h*(.75f+(key&255)*.002f);
+    float *pos=vertical?&u:&v,*size=vertical?&w:&h;
+    float split=*size*(.32f+(key>>24)*.0014f);
+    if(*pos<split)*size=split;
+    else{*pos-=split;*size-=split;key^=0x7f4a7c15u;}
+  }
+  float edge=fminf(fminf(u,w-u),fminf(v,h-v));
+  float crop=((key>>8)&255)/255.f;
+  float cultivated=smooth01((cw_noise_2d(&G.noise,x*.56f-700,z*.56f+2100)+.44f)*1.8f);
+  float border=.50f+.50f*smooth01(edge/15);
+  float parcel=border*(.69f*crop+.31f*meadow);
+  return meadow*.44f+(parcel-meadow*.44f)*cultivated;
+}
 static bool paint_landscape_step(bool materials) {
   const cw_terrain_def *d=cw_terrain_get_def(G.terrain);
   int nx=d->size_x+1,nz=d->size_z+1;
@@ -299,7 +322,7 @@ static bool paint_landscape_step(bool materials) {
       /* farmland: pasture and dry meadow in patches a few hundred metres across (two octaves of noise), so the land
        * reads as fields from altitude instead of one green; rock where it is steep */
       float meadow=smooth01((cw_noise_2d(&G.noise,x*.22f+900,z*.22f)*.65f+cw_noise_2d(&G.noise,x*.7f+300,z*.7f+700)*.35f+.15f)/.75f);
-      base=3;over=slope>.6f?1:5;blend=slope>.6f?rock:meadow*.9f;
+      base=3;over=slope>.6f?1:5;blend=slope>.6f?rock:farm_cover(x,z,meadow);
     }
     if(G.map_style==2){base=4;over=1;blend=smooth01((slope-.40f)/.70f)*.67f;
       /* Wind-scoured rock seams articulate the mountain faces at flight distance. */
@@ -313,7 +336,11 @@ static bool paint_landscape_step(bool materials) {
       base=1;over=3;blend=smooth01((edge-26)/35)*.62f;
     }
     if(G.map_style==5||G.map_style==6){base=4;over=1;blend=smooth01((slope-.35f)/.8f)*.3f;}
-    ctl[j*nx+i]=cw_terrain_control(base,over,(int)(blend*255),0,0,false);
+    /* Rotate the scan at each terrain sample. The engine blends adjacent
+     * mappings across the cell using material heights. */
+    uint32_t mix=((uint32_t)i*0x85ebca6bu)^((uint32_t)j*0xc2b2ae35u);
+    mix=(mix^(mix>>16))*0x7feb352du;
+    ctl[j*nx+i]=cw_terrain_control(base,over,(int)(blend*255),G.map_style==1?mix>>28:0,0,false);
   }
   PL.j=j1;
   if(PL.j<nz)return false;
@@ -343,7 +370,7 @@ static bool paint_landscape_step(bool materials) {
     // Seasonal material tint: green vegetation and clean alpine snow.
     // Apply in the layer upload so the far-colour bake uses the same palette.
     if(i>=3)for(size_t k=0;k<alen;k+=4) {
-      const float grade[3][3]={{0.53f,0.81f,0.57f},{1.25f,1.31f,1.40f},{0.78f,0.72f,0.44f}};
+      const float grade[3][3]={{0.45f,0.88f,0.47f},{1.25f,1.31f,1.40f},{1.03f,0.90f,0.41f}};
       for(int c=0;c<3;c++)a[k+c]=(uint8_t)clampf(a[k+c]*grade[i-3][c],0,255);
     }
     if(G.map_style==3&&(i==0||i==1))for(size_t k=0;k<alen;k+=4){a[k]=(uint8_t)clampf(a[k]*1.2f,0,255);a[k+1]=(uint8_t)(a[k+1]*.63f);a[k+2]=(uint8_t)(a[k+2]*.42f);}
@@ -2007,7 +2034,7 @@ static bool mothership_menu(void); /* menus.h */
 static void hud(void) {
   memset(hud_cue,0,sizeof hud_cue);
   if(G.state==VICTORY){cw_render3d_stats stats;cw_render3d_get_stats(G.tree,&stats);G.skipped=stats.skipped;return;}
-  cw_color green=cw_hex(0xa6edbcdf),muted=cw_hex(0xadddc6a8),white=cw_hex(0xe3ece7ff);
+  cw_color green=cw_hex(0x96ffbaff),muted=cw_hex(0xc6ffedff),white=cw_hex(0xe3ece7ff);
   cw_color amber=cw_hex(0xffb366ff),red=cw_hex(0xff6655ff);
   char buf[128];cw_text_metrics m;
   /* top left: the mission, its goal and the objective, each under the last, wrapped clear of the heading readout */

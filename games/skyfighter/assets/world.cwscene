@@ -10,7 +10,7 @@ ground_color = color(0.30, 0.23, 0.15, 1)
 
 [node name="Post" parent="." type="PostProcess"]
 hdr = true
-tonemap = AGX
+tonemap = ACES_FILMIC
 exposure = 1.15
 bloom = true
 bloom_intensity = 0.045

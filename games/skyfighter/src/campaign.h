@@ -50,8 +50,13 @@ static t3_object *balloon_envelope(t3_object *root,int palette) {
       float r=52*si*powf(t,.18f)+2*powf(1-t,4);
       /* Analytic profile derivative gives smooth fabric lighting. */
       float dr=52*(co*powf(t,.18f)-.09f*si*si*powf(fmaxf(t,.00001f),-.82f))+4*si*powf(1-t,3);
+      /* Each inflated panel pulls inward at its stitched edges. The
+       * angular derivative turns the fabric normals toward each seam. */
+      float phase=i*PI*.5f,fold=.987f-.013f*cosf(phase);
+      float tangent=.26f*sinf(phase)/fold;
+      r*=fold;dr*=fold;
       int k=(j*5+i)*3;pos[k]=r*cosf(phi);pos[k+1]=44*co;pos[k+2]=r*sinf(phi);
-      t3_vec3 n=t3_vec3_normalize((t3_vec3){44*si*cosf(phi),dr,44*si*sinf(phi)});normal[k]=n.x;normal[k+1]=n.y;normal[k+2]=n.z;
+      t3_vec3 n=t3_vec3_normalize((t3_vec3){44*si*(cosf(phi)+tangent*sinf(phi)),dr,44*si*(sinf(phi)-tangent*cosf(phi))});normal[k]=n.x;normal[k+1]=n.y;normal[k+2]=n.z;
     }
     for(int j=0;j<40;j++)for(int i=0;i<4;i++){int q=j*5+i;index[at++]=q;index[at++]=q+1;index[at++]=q+5;index[at++]=q+1;index[at++]=q+6;index[at++]=q+5;}
     t3_geometry *g=t3_geometry_new();t3_attribute *p=t3_attribute_new(T3_FLOAT32,pos,41*5,3),*n=t3_attribute_new(T3_FLOAT32,normal,41*5,3),*ix=t3_attribute_new(T3_UINT32,index,at,1);
@@ -278,7 +283,7 @@ static void campaign_start(void) {
   static const struct {float hour,north,sun,ambient,hemi,haze,mie,exposure;}
   looks[]={
     {15.1f,110,4.3f,.075f,.30f,.000040f,.32f,1.08f}, /* island: clear maritime afternoon */
-    {16.0f, 65,4.4f,.065f,.30f,.000038f,.32f,1.10f}, /* fields: raking late summer light */
+    {16.0f, 65,4.4f,.065f,.34f,.000121f,.32f,1.10f}, /* fields: raking late summer light */
     { 9.2f, 85,4.5f,.065f,.36f,.000032f,.24f,1.02f}, /* alpine: cold, crystalline morning */
     {16.7f, 70,4.8f,.065f,.27f,.000045f,.42f,1.10f}, /* canyon: copper light / blue shade */
     {16.0f, 95,4.3f,.085f,.33f,.000030f,.30f,1.10f}, /* city: warm facade edges */
@@ -292,7 +297,7 @@ static void campaign_start(void) {
   cw_node_set(sky,"sun_energy",cw_val_float(looks[style].sun));
   cw_node_set(sky,"mie",cw_val_float(looks[style].mie*.45f));
   cw_node_set(sky,"rayleigh",cw_val_float(style==2||style==6?.75f:.65f));
-  cw_node_set(sky,"sky_energy",cw_val_float(1.45f));
+  cw_node_set(sky,"sky_energy",cw_val_float(style==1?2.25f:1.45f));
   cw_node_set(sky,"ground_color",cw_val_color(.12f,.24f,.38f,1));
   cw_node env=cw_node_get(root,"Coast/Environment");
   cw_node_set(env,"ambient_energy",cw_val_float(looks[style].ambient));
