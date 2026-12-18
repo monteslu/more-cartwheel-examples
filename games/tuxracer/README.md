@@ -87,7 +87,7 @@ types and the objects (trees, herring, flags, the start and finish) come from th
 
 Terrain3D with splat layers and physics height fields, a Box3D sphere for Tux with the original force
 model applied before each step, ProceduralSky with cascaded sun shadows, HeightFog, GPUParticles3D for
-the spray and snowfall, a Decal3D shadow under Tux, PostProcess with AgX, bloom, screen-space
+the spray and snowfall, a Decal3D shadow under Tux, PostProcess with ACES Filmic for sunny slopes and AgX for night and overcast conditions, bloom, screen-space
 reflections on the ice, a colour grade LUT per condition, depth of field on the menus, the walk-in and
 the results, pad rumble on tree hits, landings, pickups and rock, a rim light on the herring, skin
 shading on Tux, and the game's own shader parts composed with the engine's lighting.

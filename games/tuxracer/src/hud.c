@@ -169,8 +169,12 @@ void hud_draw(const tux_phys *p, float race_time, int herring, int lives, int he
   if (lives > 0) {
     float ly = 10 + hh + 6;
     hud_top = fmaxf(hud_top, ly + 38);
-    panel(size.x - 40 - 30 * (float)lives - 8, ly, 30 * (float)lives + 22, 38, 0.72f);
-    for (int i = 0; i < lives; i++) cw_r2d_sprite(&(cw_sprite){ .texture = tex_life, .pos = { size.x - 40 - 30 * (float)i, ly + 6 }, .size = { 26, 26 } });
+    /* tuxlife is a two-frame atlas. Only its upper tile is a live racer. */
+    float width = 30 * (float)lives + 12, left = size.x - 12 - width;
+    panel(left, ly, width, 38, 0.72f);
+    for (int i = 0; i < lives; i++) cw_r2d_sprite(&(cw_sprite){
+      .texture = tex_life, .src = { 0, 0, 32, 32 },
+      .pos = { left + 8 + 30 * (float)i, ly + 6 }, .size = { 26, 26 } });
   }
   gauge(p, size.x - 18, size.y - 18);
   hud_end();

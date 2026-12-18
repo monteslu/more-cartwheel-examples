@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Sky Fighter paints fields into the hills, shapes the seams of balloon panels and brightens the flight instruments.
+- Tux Racer adds deeper blue shade and warmer highlights on sunny snow. Each remaining life now draws one full penguin inside the counter.
 - CI installs the pinned player once and gives Arena FPS, Fighter and Jetski more time to load shaders on the first attempt.
 - Fighter has a replay test for the first kick that checks each player's health and repeats the sequence without attacking.
 

@@ -145,7 +145,7 @@ void sky_ring_set(bool sunny, bool night) {
     R.ring->base.visible = !(dbg && strstr(dbg, "noring"));
     /* by night the same range under the moon: deep blue; under an overcast: flat grey-blue */
     R.ring->materials[0]->opacity = cloudy ? .46f : 1;
-    R.ring->materials[0]->color = night ? (t3_color){ 0.085f, 0.13f, 0.24f } : cloudy ? (t3_color){ 0.5f, 0.53f, 0.6f } : (t3_color){ 0.73f, 0.84f, 1.02f };
+    R.ring->materials[0]->color = night ? (t3_color){ 0.085f, 0.13f, 0.24f } : cloudy ? (t3_color){ 0.5f, 0.53f, 0.6f } : (t3_color){ 0.53f, 0.70f, 0.91f };
   }
   if (R.clouds) R.clouds->base.visible = !night && !(dbg && strstr(dbg, "noclouds"));
   if (R.aurora) R.aurora->base.visible = night && !(dbg && strstr(dbg, "noaurora"));
