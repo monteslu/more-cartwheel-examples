@@ -275,8 +275,8 @@ typedef struct mood {
 } mood;
 static const mood MOODS[BIOMES] = {
   /* meadow: a warm afternoon, blue shade, soft haze, shafts under the trees */
-  { { 0.32f, 0.58f, 0.95f }, { 0.62f, 0.76f, 0.95f }, { 1.0f, 0.9f, 0.72f }, 3.6f, 0.4f, 1.0f, 0.94f, 0.065f, 18, 155, 0.0f,
-    -0.7f, 0.55f, { 0.55f, 0.75f, 1.0f }, 0.9f, 0.0006f, 0.9f, 0.5f, { 0.85f, 0.92f, 1.0f }, 0.012f, 0.0f },
+  { { 0.32f, 0.58f, 0.95f }, { 0.26f, 0.59f, 0.88f }, { 1.0f, 0.88f, 0.69f }, 3.5f, 0.46f, 1.0f, 0.94f, 0.05f, 23, 193, 0.0f,
+    -0.7f, 0.55f, { 0.55f, 0.75f, 1.0f }, 0.9f, 0.0006f, 0.9f, 0.5f, { 0.68f, 0.86f, 1.0f }, 0.008f, 0.0f },
   /* caves: cold dark, the torches and crystals are the light, a cyan rim */
   { { 0.04f, 0.05f, 0.1f }, { 0.04f, 0.06f, 0.13f }, { 0.4f, 0.55f, 1.0f }, 0.4f, 0.14f, 0.35f, 1.7f, 0.2f, 24, 280, 1.0f,
     -0.9f, 0.2f, { 0.25f, 0.65f, 1.0f }, 1.6f, 0.003f, 0.5f, 0.3f, { 0.3f, 0.5f, 0.9f }, 0.02f, 0.0f },
@@ -3874,8 +3874,8 @@ static void render(void *user, double alpha) {
       cx += cw_ + 6 * s;
       if (caption_over(x, y, cw_, 30 * s * k_chip)) continue; /* a sign's words are up over it: they come first */
       if (G.won && !g_card_bug && chip_y > 20 * s) continue; /* under the panels the results card would cut them in half */
-      panel(x, y, cw_, 30 * s * k_chip, 10 * s, on ? cw_rgba(0.2f, 0.45f, 0.6f, 0.9f) : cw_rgba(0.12f, 0.14f, 0.2f, 0.6f), on ? cw_rgba(0.05f, 0.12f, 0.2f, 0.9f) : cw_rgba(0.05f, 0.06f, 0.09f, 0.6f), on ? cw_rgba(0.5f, 0.9f, 1, 0.8f) : cw_rgba(0.4f, 0.4f, 0.5f, 0.3f));
-      text(AB[k], x, y + 7 * s * k_chip, 14 * s, on ? cw_rgba(0.85f, 0.98f, 1, 1) : cw_rgba(0.5f, 0.55f, 0.65f, 0.8f), CW_ALIGN_CENTER, cw_);
+      panel(x, y, cw_, 30 * s * k_chip, 10 * s, on ? cw_rgba(0.2f, 0.45f, 0.6f, 0.9f) : cw_rgba(0.12f, 0.14f, 0.2f, 0.84f), on ? cw_rgba(0.05f, 0.12f, 0.2f, 0.9f) : cw_rgba(0.05f, 0.06f, 0.09f, 0.85f), on ? cw_rgba(0.5f, 0.9f, 1, 0.8f) : cw_rgba(0.4f, 0.4f, 0.5f, 0.3f));
+      text(AB[k], x, y + 7 * s * k_chip, 14 * s, on ? cw_rgba(0.85f, 0.98f, 1, 1) : cw_rgba(0.74f, 0.80f, 0.89f, 1), CW_ALIGN_CENTER, cw_);
     }
     /* chips under the panels push the words below them down by what the chips grow (nothing at 100%, where the words
      * keep their places) */

@@ -614,6 +614,15 @@ static void tile_faces(const level *L, int x, int y, mb *bs) {
     shade(g1, tc, 1.0f), shade(g2, tc, 0.85f);
     memcpy(c[0], g1, 12), memcpy(c[1], g1, 12), memcpy(c[2], g2, 12), memcpy(c[3], g2, 12);
     float uv[4][2] = { { fx / 3, 0.0f }, { (fx + 1) / 3, 0.0f }, { (fx + 1) / 3, 1.0f }, { fx / 3, 1.0f } };
+    if (grass_top) {
+      /* Drift across both axes of the turf sample. Adjacent tile edges
+       * evaluate the same world coordinates, even across chunk borders. */
+      for (int k = 0; k < 4; k++) {
+        float u = p[k][0], v = p[k][2];
+        uv[k][0] = .291f * u + .117f * v + .087f * sinf(.83f * u + fy);
+        uv[k][1] = .137f * u - .257f * v + .123f * cosf(.57f * u - fy);
+      }
+    }
     mb_quad(tb, p, n, c, uv);
   }
   if (y > 0 && !world_solid(L, x, y - 1)) { /* underside */
@@ -773,6 +782,9 @@ static void crown(mb *p, float x, float y, float z, float r, int seed, float gol
       float d = r * (0.89f + 0.25f * hh(seed, i, 205));
       float t = (0.5f + 0.5f * h) * (1.0f + w * (hh(seed, i, 206) - 0.5f) * 0.6f);
       float col[3] = { 0.025f + (0.14f + 0.31f * gold) * t * t, 0.11f + 0.30f * t, 0.095f - 0.055f * t };
+      /* Oak, copper beech and dark teal foliage in the same grove. */
+      if (gold > 0.78f) rgb(col, 0.12f + 0.8f * t * t, 0.04f + 0.24f * t, 0.065f - 0.035f * t);
+      if (gold < 0.27f) rgb(col, 0.02f + 0.04f * t, 0.10f + 0.3f * t, 0.095f + 0.10f * t);
       mb_vert(p, x + nx * d, y + r * (0.69f * h + w * (hh(seed, i, 207) - 0.5f) * 0.34f),
               z + nz * d, nx, h, nz, col, 0, 0);
       if (j) {
@@ -790,14 +802,15 @@ static void tree(mb *p, float x, float y, float z, int seed, float s) {
   float gold = hh(seed, 3, 20), spread = s * (0.85f + 0.55f * hh(seed, 4, 20));
   mb_cone(p, x, y - 0.2f, z, 0.32f * s, 0.17f * s, h * 0.55f + 0.2f, lean, 0, 8, bark, fork);
   float ax = x + lean, ay = y + h * 0.55f;
-  for (int k = 0; k < 5; ++k) {
+  int branches = 3 + (int)(hh(seed, 6, 20) * 4);
+  for (int k = 0; k < branches; ++k) {
     float a = (float)k * 2.4f + (float)seed, dx = cosf(a) * spread, dz = sinf(a) * spread;
-    float dy = h * (0.32f + 0.29f * hh(seed, k, 22));
+    float dy = h * (0.21f + 0.54f * hh(seed, k, 22));
     mb_cone(p, ax, ay - 0.09f * s, z, 0.14f * s, 0.04f * s, dy, dx, dz, 6, fork, bark);
     crown(p, ax + dx, ay + dy, z + dz, spread * (0.84f + 0.44f * hh(seed, k, 23)), seed * 7 + k, gold);
     crown(p, ax + dx * 1.65f, ay + dy - 0.24f * s, z + dz * 1.65f, spread * 0.54f, seed * 11 + k, gold);
   }
-  crown(p, ax, ay + h * 0.66f, z, spread * 1.32f, seed, gold);
+  crown(p, ax, ay + h * 0.66f, z, spread * (0.94f + 0.57f * hh(seed, 5, 20)), seed, gold);
 }
 static void mushroom(mb *p, mb *g, float x, float y, float z, int seed, float s) {
   float c0[3], c1[3];
@@ -1163,11 +1176,15 @@ static void wall_detail(const level *L, int x0, int x1, mb *prop, mb *glow, mb *
       if (bi == BIOME_MEADOW && t != T_BRICK && y >= L->ground[x] - 5 && r > .77f) {
         float bx = fx + .35f + .3f * hh(x, y, 553), by = fy + .22f + .56f * hh(x, y, 554);
         float lo[3], hi[3];
-        shade(lo, base, .09f), shade(hi, base, .45f);
-        for (int i = 0; i < 3; i++) {
-          float size = (.10f + hh(x, y, 555 + i) * .11f) / (float)(i + 1);
-          mb_ellip(prop, bx + (i == 0 ? 0 : i == 1 ? .24f : -.25f), by + .19f * (hh(x, y, 558 + i) - .5f),
-                   zf - .012f, size, size * .59f, size * .45f, lo, hi, 6, 3);
+        shade(lo, base, .11f), shade(hi, base, .31f + .46f * hh(x, y, 564));
+        int count = 1 + (int)(hh(x, y, 565) * 4);
+        float angle = 6.28f * hh(x, y, 566);
+        for (int i = 0; i < count; i++) {
+          float size = (.073f + hh(x, y, 568 + i) * .102f) / (1 + .38f * i);
+          float offset = i ? .12f + .14f * hh(x, y, 573 + i) : 0;
+          angle += 1.37f + hh(x, y, 578 + i);
+          mb_ellip(prop, bx + offset * cosf(angle), by + offset * .62f * sinf(angle),
+                   zf - .012f, size, size * (.37f + .48f * hh(x, y, 583 + i)), size * .45f, lo, hi, 6, 3);
         }
       }
       /* strata rows (no seam is drawn any more: a thin lit seam box per tile read as a grey rail across the face); the
@@ -2779,12 +2796,16 @@ void world_backdrop(game *g) {
     for (int x = 0; x < (int)g_bx1[0] && x < WORLD_W; x += 2) {
       float tx = (float)x + hh(x, 1, 175), tz = LAYER_Z[2] + 1.5f * hh(x, 2, 175);
       if (bmask(0, tx) < 0.7f || !bd_seat(2, tx, tz, 0.18f, 0.18f, 3.0f, &py)) continue;
-      float h = 3.5f + 6.0f * hh(x, 3, 175);
+      float h = 2.6f + 7.2f * hh(x, 3, 175);
+      float spread = 0.68f + 0.62f * hh(x, 4, 175);
+      float lean = (hh(x, 5, 175) - 0.5f) * h * 0.18f;
       const float base[3] = { 0.064f, 0.125f, 0.16f }, tip[3] = { 0.06f, 0.22f, 0.21f };
-      mb_cone(&back, tx, py, tz, 0.18f, 0.09f, 0.6f * h, 0, 0, 5, base, base);
-      for (int i = 0; i < 3; ++i) {
-        float k = (float)i * 0.23f;
-        mb_cone(&back, tx, py + h * (k + 0.12f), tz, (0.22f - 0.16f * k) * h, 0.01f, h * 0.48f, 0, 0, 6, base, tip);
+      mb_cone(&back, tx, py, tz, 0.18f, 0.09f, 0.6f * h, lean * 0.6f, 0, 5, base, base);
+      int tiers = 2 + (int)(hh(x, 6, 175) * 3);
+      for (int i = 0; i < tiers; ++i) {
+        float k = (float)i * (tiers == 2 ? 0.33f : 0.52f / (float)(tiers - 1));
+        float radius = (0.22f - 0.16f * k) * h * spread;
+        mb_cone(&back, tx + lean * (k + 0.12f), py + h * (k + 0.12f), tz, radius, 0.01f, h * 0.48f, lean * 0.48f, 0, 6, base, tip);
       }
     }
     for (int x = (int)g_bx0[2]; x < (int)g_bx1[2]; x += 7 + (int)(hh(x, 1, 171) * 5)) {

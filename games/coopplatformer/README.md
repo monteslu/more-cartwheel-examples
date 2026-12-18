@@ -4,6 +4,8 @@ A co-op side-scrolling platformer for one to four players on one shared screen, 
 
 The camera pulls back to keep everyone in view; if you fall too far behind (or die while a friend is still up) you are carried to the group in a bubble. A seat whose pad has not been touched for five seconds holds nobody back: the camera follows the players who play, the idle one is carried to them in a bubble when it leaves the screen, and a player who falls with only an idle friend left goes back to the last flag with everyone, as alone. Run first and jump further: a running jump goes more than twice as far as a standing one. Three abilities open the way as you go: an air jump, wall claws and a dash. A wooden hatch drops into each secret room (Down + Jump; a jump and an air jump come back up). The cute animals are not spared. Sometimes it is only a bubble. Sometimes it is not.
 
+The meadow mixes copper and teal foliage with green trees. Branches, canopy heights and the silhouettes of distant firs vary along the route. The turf follows world coordinates across platform edges, with gravel pockets of different sizes and shapes below it. Unlocked abilities light up blue, while the dark panels keep the remaining labels readable against the sky.
+
 ## Controls
 
 | | Pad |
