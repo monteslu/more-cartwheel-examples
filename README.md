@@ -313,9 +313,11 @@ costs, and `scripts/partypack-suite.sh` runs partypack's checks in pieces.
 `main`, on pull requests and by hand (workflow_dispatch), against the pinned
 cart SDK. It builds the eleven carts and the self-playing `<game>_auto` carts
 of the nine games that have one, and runs `tests/cart-smoke.mjs`: each game's
-`_auto` cart (or its own cart where it has none) plays 60 frames in
+`_auto` cart (or its own cart where it has none) plays at least 60 frames in
 wasmcart's Node host on Mesa's software Vulkan (lavapipe, the WebGPU path),
-must exit cleanly and leave a picture that is not blank. The gates, which
+must exit cleanly and leave a picture that is not blank. With `--warmup`, Arena FPS,
+Fighter and Jetski start with 120 frames so shader loading can finish.
+A loading screen gets one retry at 300 frames. The gates, which
 compare the carts with native runs on every host, run locally on a GPU
 (`tests/gate.mjs`).
 

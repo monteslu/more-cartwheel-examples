@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- CI installs the pinned player once and gives Arena FPS, Fighter and Jetski more time to load shaders on the first attempt.
+- Fighter has a replay test for the first kick that checks each player's health and repeats the sequence without attacking.
+
 ## 0.70.2
 
 - **Jetski** and **Pirates**: a river showcase build (CW_RIVER_SHOWCASE) gives the water a current that carries the rider or the ship, with its speed set by CW_RIVER, plus tests/river.html, an offline page for looking at the water. The release carts are built without it and play as before.

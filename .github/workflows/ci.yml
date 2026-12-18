@@ -87,7 +87,11 @@ jobs:
       - name: Cart version
         run: node tests/cart-version.mjs $GAMES
       - name: Smoke test (each game's cart in wasmcart's Node host on lavapipe, WebGPU)
-        run: VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json node tests/cart-smoke.mjs --frames 60 $GAMES
+        run: |
+          npm install --prefix "$RUNNER_TEMP/player" --no-audit --no-fund --fetch-retries=2 wasmcart@0.36.2
+          export WASMCART="$RUNNER_TEMP/player/node_modules/.bin/wasmcart"
+          export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+          node tests/cart-smoke.mjs --frames 60 --warmup $GAMES
       - uses: actions/upload-artifact@v7
         if: always()
         with:

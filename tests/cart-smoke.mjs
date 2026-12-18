@@ -5,7 +5,7 @@
 // nothing, or only a clear colour, fails). CI runs it on Mesa's software
 // Vulkan (lavapipe), so the cart takes its WebGPU path.
 //
-//   node tests/cart-smoke.mjs [--frames N] [--carts <dir>] [--out <dir>] [game ...]
+//   node tests/cart-smoke.mjs [--frames N] [--warmup] [--carts <dir>] [--out <dir>] [game ...]
 //
 // WASMCART (default `npx --yes wasmcart@<pinned>`) names the player command.
 import { spawnSync } from 'node:child_process';
@@ -19,6 +19,9 @@ const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const VALUED = new Set(['--frames', '--carts', '--out']);
 const FRAMES = +opt('--frames', 60);
+// In CI these games regularly show only shader warm-up at frame 60.
+// Keep the original fivefold retry ceiling for a slower software renderer.
+const warmup = new Set(argv.includes('--warmup') ? ['arenafps', 'fighter', 'jetski'] : []);
 const CARTS = resolve(opt('--carts', join(ROOT, 'build/cart-wgpu/carts')));
 const OUT = resolve(opt('--out', join(ROOT, 'out/cart-smoke')));
 const PLAYER = (process.env.WASMCART || 'npx --yes wasmcart@0.36.2').split(' ');
@@ -75,14 +78,16 @@ for (const game of games.length ? games : ALL) {
   const cart = existsSync(auto) ? auto : join(CARTS, `${game}.wasc`), shot = join(OUT, `${game}.png`);
   if (!existsSync(cart)) { console.error(`${game}: no ${cart}`); failed++; continue; }
   const t0 = Date.now();
-  let frames = FRAMES, { problems, pic, out } = run(cart, shot, frames);
-  // a game still on its loading screen at FRAMES (since engine v0.49 the shader warm-up shows as a bar over several
+  const first = warmup.has(game) ? FRAMES * 2 : FRAMES;
+  console.log(`${game}: starting ${first} frames`);
+  let frames = first, { problems, pic, out } = run(cart, shot, frames);
+  // a game still on its loading screen on the first attempt (since engine v0.49 the shader warm-up shows as a bar over several
   // frames, and a software GPU is slow): when the picture is the only problem, one longer run; a blank game stays blank
   // (a game whose start is spread over many warm-up steps may not have reached its first 3D frame at all by then)
   if (pic && pic.n < 1000 && problems.every((p) => /^picture has only|^did not start its WebGPU pipeline/.test(p))) {
     frames = FRAMES * 5;
     ({ problems, pic, out } = run(cart, shot, frames));
-    if (!problems.length) console.log(`${game}: still loading at ${FRAMES} frames, so ran ${frames}`);
+    if (!problems.length) console.log(`${game}: still loading at ${first} frames, so ran ${frames}`);
   }
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   if (problems.length) {
