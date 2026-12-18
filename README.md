@@ -55,7 +55,7 @@ has the full controls).
 
 ### coopplatformer
 
-![coopplatformer: two players run under a rock ledge in the meadow](docs/screenshots/coopplatformer.jpg)
+![coopplatformer: four players leap across a meadow gap toward an arc of coins](docs/screenshots/coopplatformer.jpg)
 
 A co-op side-scrolling platformer for one to four players on one shared
 screen. The camera pulls back to keep everyone in view, and anyone left behind
@@ -128,7 +128,7 @@ names the buttons it uses. `games/partypack/` (its
 
 ### skyfighter
 
-![skyfighter: the F-15 over the balloons of Country Fair](docs/screenshots/skyfighter.jpg)
+![skyfighter: the F-15 banks among the balloons of Country Fair](docs/screenshots/skyfighter.jpg)
 
 Sky Fighter, an arcade jet combat game for one player. Eight missions, each
 over its own terrain with its own targets: hot-air balloons over farmland,

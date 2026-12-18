@@ -1,5 +1,7 @@
 # coopplatformer (working title)
 
+![Four players leap across a meadow gap toward an arc of coins](../../docs/screenshots/coopplatformer.jpg)
+
 A co-op side-scrolling platformer for one to four players on one shared screen, in a world owned by the Management, who would like you to know it. Five worlds of five levels each (the meadow, the caves, the ruins, a frozen head office, the crater), each with its own music and boss, and something new in every level: springs, crumbling bridges, a hedge trimmer, falling pianos, belts, presses, doors, fans, ice, and a cannon that is also your severance package.
 
 The camera pulls back to keep everyone in view; if you fall too far behind (or die while a friend is still up) you are carried to the group in a bubble. A seat whose pad has not been touched for five seconds holds nobody back: the camera follows the players who play, the idle one is carried to them in a bubble when it leaves the screen, and a player who falls with only an idle friend left goes back to the last flag with everyone, as alone. Run first and jump further: a running jump goes more than twice as far as a standing one. Three abilities open the way as you go: an air jump, wall claws and a dash. A wooden hatch drops into each secret room (Down + Jump; a jump and an air jump come back up). The cute animals are not spared. Sometimes it is only a bubble. Sometimes it is not.
