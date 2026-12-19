@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.70.4
+
+- Arena FPS clears the haze over Farmlands so the hills, windmill and distant buildings stand out.
+- Street Toughs gives Neon Arcade individual ceramic tiles that catch light from the shop signs.
+- Horde Shooter breaks up the Yard pavement with worn lane markings, cracks and puddles. Cooler shadows help the crowd stand out at dusk.
+
+The launcher and README gallery include fresh 1080p screenshots of all three stages.
+
 ## 0.70.3
 
 - Party Pack gives Loop Racers a worn racing line, Blast Ring flowing lava patterns and Raft Rush shorter wakes. Added the missing shader variants for indirect lighting in Blast Ring.
