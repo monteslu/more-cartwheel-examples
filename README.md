@@ -93,7 +93,7 @@ full controls and the move notation).
 
 ### hordeshooter
 
-![hordeshooter: the second wave pours across the yard as a blast goes off between the players](docs/screenshots/hordeshooter.jpg)
+![Two players defend the Yard against the fourth wave as a crowd closes in from the right](docs/screenshots/hordeshooter.jpg)
 
 One to four players hold a walled yard against a horde that never stops
 coming, on one shared camera that zooms out to keep everyone in view. Gems

@@ -34,8 +34,8 @@ bake_direct = true
 ; the rim: a cool light from the opposite side and low, edging every character
 [node name="Rim" parent="." type="DirectionalLight3D"]
 position = vec3(24, 9, 18)
-color = color(0.42, 0.58, 1, 1)
-energy = 1.4
+color = color(0.22, 0.65, 1, 1)
+energy = 2.0
 fog_energy = 0
 bake_direct = true
 
@@ -46,17 +46,17 @@ ambient_energy = 0.3
 sky_color = color(0.45, 0.5, 0.75, 1)
 ground_color = color(0.07, 0.06, 0.06, 1)
 hemi_energy = 0.4
-; a warm dusk haze over the yard, in every material (no full-frame fog pass)
+; a blue dusk haze over the yard, in every material (no full-frame fog pass)
 fog_mode = EXP2
-fog_color = color(0.2, 0.12, 0.06, 1)
-fog_density = 0.009
+fog_color = color(0.075, 0.12, 0.23, 1)
+fog_density = 0.006
 
 [node name="Post" parent="." type="PostProcess"]
 ; depth first: the yard is not shaded under the horde (GL; the same picture)
 depth_prepass = false
 ; heat haze and shockwaves bend the frame inside the tone curve pass: no full-frame pass of their own
 fuse_distortion = true
-tonemap = AGX
+tonemap = ACES_FILMIC
 exposure = 1.15
 bloom = true
 bloom_intensity = 0.14
@@ -71,13 +71,13 @@ ssr_intensity = 0.85
 ssr_max_distance = 30
 aa = FXAA
 grade = true
-grade_intensity = 0.9
+grade_intensity = 0.56
 lut = "grade/dusk.cube"
 vignette = true
 vignette_intensity = 0.38
 vignette_smoothness = 0.6
 grain = true
-grain_intensity = 0.035
+grain_intensity = 0.012
 
 [node name="Camera" parent="." type="Camera3D"]
 position = vec3(0, 30, 18)

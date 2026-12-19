@@ -1,5 +1,7 @@
 # Horde (working title)
 
+![Two players defend the Yard against the fourth wave](../../docs/screenshots/hordeshooter.jpg)
+
 One to four players hold a walled yard against a crowd that never stops
 coming. Everyone shares one camera, which zooms out to keep every living
 player on screen.
@@ -196,13 +198,13 @@ code; see CREDITS.
   the low sun, and the soldiers' lamps, muzzle flashes, blasts and fires show on the
   floor as pools of light. Puddles reflect a baked reflection cube and glint where a
   floodlight or a soldier's lamp would reflect in them; the damp asphalt catches each
-  lamp as a soft streak. Light shaft cards under the floodlights, a warm haze in every
+  lamp as a soft streak. Light shaft cards under the floodlights, a blue haze in every
   material, bloom and a dusk colour grade (`tools/gen-lut.mjs`). The crowd is
   Lambert-shaded (it is small on screen and thousands strong); the soldiers keep the
   full PBR model. The yard always draws at the full output size.
 - Players stand out: a team-coloured ring, a light that rides over each
   soldier, a faint team glow on the plate and a P1 to P4 tag over each head;
-  the horde is darker and cooler than the floor.
+  warm highlights keep the crowd visible against the cool asphalt.
 - Blasts use the engine's explosion kit (Explosion3D): fire and smoke
   flipbooks blended along baked motion vectors, sparks that bounce, debris
   chunks trailing smoke, embers, heat haze and a ground shockwave that bend the

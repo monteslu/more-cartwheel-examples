@@ -306,26 +306,34 @@ bool pbr_warm(int kind, bool finish) { /* finish: the textures made too (else tr
   for (int y = PW.y; y < y1; y++)
     for (int x = 0; x < N; x++) {
       float u = (float)x / N, v = (float)y / N, ht, c0, c1, c2, rough;
-      float n = fbm(u, v, 4, 5, 10u + (uint32_t)kind * 31u), g = h01((uint32_t)x + 5000u * (uint32_t)kind, (uint32_t)y);
+      float n = fbm(u, v, kind == TX_GROUND ? 32 : 4, 5, 10u + (uint32_t)kind * 31u), g = h01((uint32_t)x + 5000u * (uint32_t)kind, (uint32_t)y);
       switch (kind) {
       case TX_GROUND: { /* wet asphalt yard: slabs with joints, repair patches, cracks, oil, puddles, a painted dashed lane */
-        const int S = N / 4;
-        int sx = x % S, sy = y % S, cx = x / S, cy = y / S;
-        float slab = h01((uint32_t)(cx * 7 + 1), (uint32_t)(cy * 13 + 5));
-        float joint = (sx < 4 || sy < 4) ? 1.0f : 0.0f;
-        float crack = fbm(u + 0.3f * n, v, 8, 3, 99u);
-        crack = (crack > 0.485f && crack < 0.51f) ? 1.0f : 0.0f;
-        float stain = fbm(u, v, 3, 3, 123u);
-        stain = stain > 0.58f ? CW_MIN((stain - 0.58f) * 6.0f, 1.0f) : 0.0f;
-        float pd = fbm(u + 0.06f * n, v, 5, 4, 555u);
-        float puddle = pd > 0.6f ? CW_MIN((pd - 0.6f) * 14.0f, 1.0f) : 0.0f;
+        /* One continuous survey of the yard. Offset the transverse cuts at
+         * each expansion joint and keep the two traffic lanes distinct. */
+        int row = y / 37;
+        int tx = x + (int)(h01((uint32_t)row, 5) * 43);
+        float slab = h01((uint32_t)(tx / 43), (uint32_t)row);
+        float joint = (tx % 43 == 0 || y % 37 == 0) ? 0.46f : 0;
+        float crack = fbm(u + 0.032f * n, v, 53, 3, 99u);
+        crack = (crack > 0.485f && crack < 0.526f && n > 0.49f) ? 0.85f : 0;
+        float stain = fbm(u, v, 29, 3, 123u);
+        stain = CW_CLAMP((stain - 0.54f) * 6, 0, 1);
+        float pd = fbm(u + 0.018f * n, v, 37, 4, 555u);
+        float puddle = CW_CLAMP((pd - 0.55f) * 12, 0, 1);
         float patch = slab > 0.8f ? 1.0f : 0.0f;
-        float paint = 0.0f;
-        if (cy == 1 && sy > S / 2 - 7 && sy < S / 2 + 7 && ((x / 56) & 1) == 0 && n > 0.3f) paint = 1.0f - 0.7f * h01((uint32_t)x, (uint32_t)(y / 3)); /* worn dashes */
+        int dx = x - N / 2, dy = y - N / 2;
+        bool stripe = (abs(dy + 62) < 2 && dx < 140 && (x % 33 < 17)) ||
+                      (abs(dx - 84) < 2 && dy > -38 && y % 26 < 13);
+        bool bay = abs(abs(dx) - 32) <= 1 && abs(dy) < 25 && abs(dy) > 9;
+        float paint = (stripe || bay) && n > .29f ? 1 - .64f * g : 0;
         ht = 0.5f + 0.22f * n + 0.05f * g - 0.5f * joint - 0.2f * crack - 0.05f * patch;
         ht = ht + (0.5f - ht) * puddle * 0.9f;
         float k = 0.3f + 0.1f * n + 0.03f * g + 0.05f * (slab - 0.5f) - 0.12f * joint - 0.1f * crack - 0.08f * stain - 0.06f * puddle - 0.03f * patch;
-        c0 = k * 1.04f, c1 = k * 0.99f, c2 = k * 0.94f;
+        /* Cold oil and sky in the wet patches against sodium light. */
+        c0 = k * (.95f - .11f * puddle);
+        c1 = k * (1.11f + .14f * puddle);
+        c2 = k * (1.24f + .24f * puddle);
         c0 += 0.62f * paint * 0.9f, c1 += 0.5f * paint * 0.9f, c2 += 0.06f * paint;
         rough = 0.86f - 0.5f * stain - 0.1f * joint - 0.8f * puddle + 0.1f * g * 0.5f;
         if (paint > 0.0f) rough = 0.8f;
@@ -408,7 +416,7 @@ bool pbr_warm(int kind, bool finish) { /* finish: the textures made too (else tr
         const float LX = -0.889f, LY = 0.212f, LZ = 0.405f;
         float nx = -dx / l, ny = 1.0f / l, nz = -dy / l;
         float sh = (nx * LX + ny * LY + nz * LZ) / LY;
-        lit = 1.0f + (CW_CLAMP(sh, 0.3f, 2.2f) - 1.0f) * 0.45f;
+        lit = 1.0f + (CW_CLAMP(sh, 0.3f, 2.2f) - 1.0f) * 0.15f;
       }
       for (int k = 0; k < 3; k++) a8[i + k] = (uint8_t)(CW_CLAMP(alb[(y * N + x) * 3 + k] * lit, 0, 1) * 255.0f);
       a8[i + 3] = 255;
@@ -455,6 +463,9 @@ static void pbr_apply(t3_material *m, int kind, float repeat, float normal_scale
       c->anisotropy = 8;
       c->color_space = i == 0 ? T3_SRGB_COLOR_SPACE : T3_NO_COLOR_SPACE;
       c->repeat = (t3_vec2){ repeat, repeat };
+      /* Centre the painted sheet over the playable yard with a six-metre
+       * border. Leave the lightmap UVs untouched. */
+      if (kind == TX_GROUND) c->offset = (t3_vec2){ .5f * (1 - repeat), .5f * (1 - repeat) };
     }
     t3_material_set_texture(m, slots[i], c);
     if (repeat != 1 && hit < 0 && nrc < RC) rc[nrc].t[i] = t3_retain(c);
@@ -838,6 +849,9 @@ static void crowd_kind_load(int k, const char *file) {
      * its look in its baked vertex colours; the players keep the full PBR model */
     t3_material *m = t3_mesh_lambert_material_new(0xffffff);
     m->vertex_colors = true;
+    /* A faint ember in the shadowed side keeps the smallest attackers
+     * legible on dark pavement. Underground uses a separate material. */
+    m->emissive = (t3_color){ .064f, .009f, .003f };
     (void)rough, (void)rep_;
     for (int f = 0; f < V.bt[k]; f++) {
       t3_retain(V.ch[k].geo[0][f]);
@@ -1000,7 +1014,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
       float m = 0.72f + 0.6f * fbm(x / GS + 0.5f, z / GS + 0.5f, 6, 4, 4242u);
       float rim = CW_CLAMP((CW_MAX(fabsf(x), fabsf(z)) - (HALF - 6.0f)) / 8.0f, 0.0f, 1.0f);
       m *= 1.0f - 0.35f * rim;
-      col[i * 3] = m * 1.0f, col[i * 3 + 1] = m * 0.97f, col[i * 3 + 2] = m * 0.93f;
+      col[i * 3] = m, col[i * 3 + 1] = m, col[i * 3 + 2] = m * 1.05f;
     }
     t3_geometry_set_attribute(pg, T3_ATTR_COLOR, t3_attribute_new(T3_FLOAT32, col, pa->count, 3));
     free(col);
@@ -1009,7 +1023,7 @@ bool view_init_step(cw_node root, int *done, int *total) {
    * of the scenery are in its lightmap, and it draws unlit from it (view_lightmap) */
   t3_material *gm = t3_mesh_standard_material_new(0xffffff);
   gm->vertex_colors = true;
-  pbr_apply(gm, TX_GROUND, GS / 19.0f, 1.2f);
+  pbr_apply(gm, TX_GROUND, GS / (2 * HALF + 12), 1.2f);
   t3_mesh *gmesh = t3_mesh_new(pg, gm);
   cw_node gn = cw_node_new("MeshInstance3D", "Ground");
   cw_node_add_child(V.root, gn);
@@ -1763,7 +1777,7 @@ void view_sync(const sim *s, float time) {
       { { 1, 1, 1 }, { 1, 0.94f, 0.9f }, { 1, 1, 1 }, { 0.95f, 0.92f, 0.9f }, { 1, 0.96f, 0.92f }, { 1, 1, 1 } },   /* hellhound */
     };
     const float *hide = HIDE[k][hash2((uint32_t)i, 77u) % 6];
-    float tint = V_floor > 0 ? 0.85f + 0.2f * h01((uint32_t)i, 5) : k >= EK_SKITTER ? 1.25f + 0.2f * h01((uint32_t)i, 5) : 0.39f + 0.2f * h01((uint32_t)i, 5); /* the floors' own creatures keep their authored colours */
+    float tint = V_floor > 0 ? 0.85f + 0.2f * h01((uint32_t)i, 5) : k >= EK_SKITTER ? 1.25f + 0.2f * h01((uint32_t)i, 5) : 1.02f + 0.38f * h01((uint32_t)i, 5); /* the floors' own creatures keep their authored colours */
     /* the hides over the greyed baked colours: the variety stays */
     t3_color c = (t3_color){ tint * (0.35f * hide[0] + 0.65f * 0.8f), tint * (0.35f * hide[1] + 0.65f * 0.8f), tint * (0.35f * hide[2] + 0.65f * 0.86f) };
     c = (t3_color){ c.r + (3.0f - c.r) * hg, c.g + (2.2f - c.g) * hg, c.b + (1.8f - c.b) * hg };
@@ -1928,10 +1942,16 @@ void view_sync(const sim *s, float time) {
       put(V.barrel, nba, o->x, 0, o->y, 0, 1, 1, 1);
       t3_instanced_mesh_set_color_at(V.barrel, nba++, ground_light(o->x, o->y));
       break;
-    case OK_WALL:
-      put(V.wall, nw, o->x, 1.1f, o->y, 0, 1, 1, 1);
-      { t3_color gl = ground_light(o->x, o->y); t3_instanced_mesh_set_color_at(V.wall, nw++, (t3_color){ sh * gl.r, sh * 0.95f * gl.g, sh * 0.9f * gl.b }); }
+    case OK_WALL: {
+      /* Square footprints allow quarter turns without moving the cover. */
+      float age = h01((uint32_t)i, 441);
+      float wash = sh * (.60f + .40f * age);
+      t3_color gl = ground_light(o->x, o->y);
+      float yaw = (float)(hash2((uint32_t)i, 73) & 3) * 1.57079633f;
+      put(V.wall, nw, o->x, 1.1f, o->y, yaw, 1, 1, 1);
+      t3_instanced_mesh_set_color_at(V.wall, nw++, (t3_color){ wash * gl.r, wash * gl.g, wash * (1.37f - .55f * age) * gl.b });
       break;
+    }
     default:
       if (np < 16) put(V.pillar, np++, o->x, 2.25f, o->y, 0, 1, 1, 1);
     }
