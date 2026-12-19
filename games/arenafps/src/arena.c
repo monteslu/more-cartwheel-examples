@@ -732,9 +732,9 @@ static void field_ground(void) {
     float dry = field_dry(x,z);
     float shade = .86f+.17f*cw_sin(.43f*z-.17f*x)+.14f*cw_sin(x+1.74f*z);
     shade *= 1-.22f*turf*cw_clampf((.53f-dry)*4,0,1);
-    mb_color(b,a, shade*(turf*(.14f+.88f*dry)+.48f*dirt+.94f*gravel),
-                  shade*(turf*(.53f+.32f*dry)+.26f*dirt+.82f*gravel),
-                  shade*(turf*(.155f+.056f*dry)+.14f*dirt+.69f*gravel));
+    mb_color(b,a, shade*(turf*(.08f+.79f*dry)+.48f*dirt+.94f*gravel),
+                  shade*(turf*(.69f+.23f*dry)+.26f*dirt+.82f*gravel),
+                  shade*(turf*(.18f+.026f*dry)+.14f*dirt+.69f*gravel));
     float exposed = field_exposure(x,z,BG_H[k],n.y)*turf;
     float *c=b->col+3*a;
     c[0]+=exposed*(.48f*shade-c[0]);
@@ -829,7 +829,7 @@ static void field_blades(float x, float z, float height, uint32_t *seed, bool fl
         t3_vec3 tip = v3add(root,v3((wind+cs*spread-sn*bend)*h,h*rise,(sn*spread+cs*bend)*h));
         int d = mb_vert(b,tip,n,.42f,.48f);
         float light = .94f+.82f*bend;
-        mb_color(b,d,light*(.91f+dry*2.8f),light*(1.97f+dry*.44f),light*(.7f+dry*1.04f));
+        mb_color(b,d,light*(.62f+dry*2.46f),light*(2.22f+dry*.27f),light*(.7f+dry*1.04f));
         if (!j && i==3 && h>.36f) {
           /* In tall clumps the wind catches a longer blade above the
            * neighbours. Keep its lower half upright, then roll the tip. */
@@ -3698,7 +3698,7 @@ static const mood MOODS[ARENAS] = {
   /* TERRACES: dusk, a low red sun, violet haze, the lamps coming on over wet slate */
   { 17.5f, 10, 250, 3.6f, 1.0f, 1.2f, 1.1f, 0.34f, 0.0055f, 0.1f, 0.6f, { 0.2f, 0.16f, 0.24f, 1 }, 0.04f, 0.29f, 1.6f, 1, "luts/terraces.cube", 0.15f, 1 },
   /* FARMLANDS: late morning over open country, a light haze that pales the far hills */
-  { 8.4f, 18, 60, 4.3f, 1.12f, 0.7f, 1.0f, 0.32f, 0.00285f, 0.023f, 0.4f, { 0.43f, 0.55f, 0.69f, 1 }, -0.15f, 0.25f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
+  { 8.4f, 18, 60, 4.5f, 1.32f, 0.34f, 1.26f, 0.28f, 0.00205f, 0.023f, 0.27f, { 0.25f, 0.47f, 0.76f, 1 }, -0.14f, 0.17f, 1.8f, 0, "luts/courtyard.cube", 0.3f, 0 },
   { 16.4f, 18, 24, 4.3f, 1.12f, .7f, 1, .34f, .004f, .05f, .4f, { .55f, .6f, .66f, 1 }, -.15f, .25f, 1.8f, 0, "luts/courtyard.cube", .3f, 0 },
 };
 
@@ -3710,8 +3710,8 @@ void arena_mood(int id, cw_node env, cw_node sun, cw_node sky, cw_node fog, cw_n
   cw_node_set(env, "ground_color", cw_val_color(p->floor.r * 0.5f, p->floor.g * 0.5f, p->floor.b * 0.5f, 1));
   cw_node_set(env, "ambient_energy", cw_val_float(tune("ambient", m->ambient)));
   /* Blue skylight keeps the shaded stone and steel distinct from the warm pools of light. */
-  cw_node_set(env, "ambient_color", id == 0 ? cw_val_color(.46f,.73f,1,1) : (id == 1 || id == ARENA_SKYVAULT) ? cw_val_color(.54f,.76f,1,1) : cw_val_color(1,1,1,1));
-  cw_node_set(env, "hemi_energy", cw_val_float(id == 0 ? .72f : id == 1 ? .47f : id == ARENA_SKYVAULT ? .36f : 0));
+  cw_node_set(env, "ambient_color", id == 0 ? cw_val_color(.46f,.73f,1,1) : (id == 1 || id == ARENA_BATTLE || id == ARENA_SKYVAULT) ? cw_val_color(.54f,.76f,1,1) : cw_val_color(1,1,1,1));
+  cw_node_set(env, "hemi_energy", cw_val_float(id == 0 ? .72f : id == 1 ? .47f : id == ARENA_SKYVAULT ? .36f : id == ARENA_BATTLE ? .26f : 0));
   cw_node_set(sky, "time_of_day", cw_val_float(tune("tod", m->tod)));
   cw_node_set(sky, "declination", cw_val_float(m->decl));
   cw_node_set(sky, "north", cw_val_float(m->north));
@@ -4773,7 +4773,7 @@ static void skyline(int id) {
   memset(&SK, 0, sizeof SK);
   SK.id = id;
   SK.sun_az = atan2f(sun.x, sun.z);
-  if (id == 1 || id == ARENA_SKYVAULT) SK.k = tune("hzk", 1 / 194.0f), SK.hscale = 168, SK.fmax = tune("hzmax", 0.85f); /* morning: the far ridges pale toward the sky */
+  if (id == 1 || id == ARENA_BATTLE || id == ARENA_SKYVAULT) SK.k = tune("hzk", 1 / 194.0f), SK.hscale = 168, SK.fmax = tune("hzmax", 0.85f); /* morning: the far ridges pale toward the sky */
   else SK.k = tune("hzk", 1 / 200.0f), SK.hscale = 110, SK.fmax = tune("hzmax", 0.6f); /* dusk: the towers toward the sunset stay dark against it */
   if (id == ARENA_SKYVAULT) {
     sk_ground(sk_gorge, true);

@@ -49,9 +49,9 @@ static const theme THEMES[4] = {
   { "Neon Arcade", "luts/arcade.cube",
     { 0.04f, 0.02f, 0.08f }, { 0.4f, 0.28f, 0.7f }, { 0.08f, 0.05f, 0.12f }, 0.5f,
     { 0.5f, -0.74f, -0.39f }, { 0.96f, 0.46f, 0.78f }, 2.95f,
-    { 0.31f, 0.77f, 1.0f }, 0.69f, { 0.2f, 0.9f, 1.0f }, 2.1f,
+    { 0.68f, 0.82f, 1.0f }, 0.79f, { 0.05f, 0.85f, 1.0f }, 2.8f,
     { 0.12f, 0.06f, 0.2f }, 0.015f, 0.05f,
-    { 0.4f, 0.9f, 1.0f }, 1.4f, 0.22f, 0.18f, 1.2f,
+    { 0.4f, 0.9f, 1.0f }, 1.4f, 0.04f, 0.135f, 1.4f,
     { { -6, 3.2f, -2.6f, { 1.0f, 0.15f, 0.6f }, 85, 11 }, { 6, 3.2f, -2.6f, { 0.1f, 0.85f, 1.0f }, 85, 11 }, /* above the far lane, not in the crowd: walking under them blew bodies out white */ { 0, 1.6f, 4.2f, { 0.7f, 0.3f, 1.0f }, 30, 9 } } },
   { "Factory Roof", "luts/factory.cube",
     { 0.14f, 0.07f, 0.05f }, { 0.7f, 0.42f, 0.3f }, { 0.2f, 0.12f, 0.08f }, 0.55f,
@@ -391,6 +391,7 @@ void level_build(int stage) {
   cw_node_set(fog, "density", cw_val_float(th->fog_density));
   cw_node_set(fog, "height_falloff", cw_val_float(th->fog_fall));
   cw_node post = cw_node_get(tree_root(), "Post");
+  cw_node_set(post, "tonemap", cw_val_enum((stage & 3) == 2 ? "ACES_FILMIC" : "AGX"));
   cw_node_set(post, "lut", cw_val_string(th->lut));
   cw_node_set(post, "exposure_ev", cw_val_float(th->exposure + 0.25f));
   cw_node_set(post, "bloom_intensity", cw_val_float(th->bloom));

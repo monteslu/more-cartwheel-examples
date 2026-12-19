@@ -1,5 +1,7 @@
 # arenafps (working title)
 
+![A blue squad firing toward Crossroads below the Farmlands windmill](../../docs/screenshots/arenafps.jpg)
+
 A first-person arena shooter for one to four players on one screen (split screen, one pad per player), with
 bots that find their way over a navigation mesh, jump pads, ledge jumps and drops from the roofs included
 (the level tool writes the jumps and drops as navigation links; the pads add their own).

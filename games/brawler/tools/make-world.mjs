@@ -127,7 +127,7 @@ function layout(stage, th) {
 
 function street(m, th, stage) {
   // roadway, kerb, pavement
-  m.box('g', [(X0 + X1) / 2, -0.15, 1.2], [X1 - X0, 0.3, 9.2], { uv: 4 });
+  m.box('g', [(X0 + X1) / 2, -0.15, 1.2], [X1 - X0, 0.3, 9.2], { uv: stage === 2 ? 20 : 4 });
   m.box('p', [(X0 + X1) / 2, 0.085, -3.575], [X1 - X0, 0.17, 0.35], { uv: 1 });
   m.box('p', [(X0 + X1) / 2, 0.085, -4.95], [X1 - X0, 0.17, 2.4], { uv: 2 });
   // kerb every few metres: a dark joint line is in the texture; add a drain grate and manholes

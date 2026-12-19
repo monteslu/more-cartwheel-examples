@@ -214,22 +214,21 @@ function planks({ color = [0.42, 0.28, 0.16], n = 6, seed = 7, wet = 0, grey = 0
     o.ao = 1 - gap * 0.6;
   };
 }
-function tiles({ a = [0.08, 0.08, 0.1], b = [0.12, 0.1, 0.16], n = 4, seed = 8, inlay = [0.5, 0.2, 0.7] }) {
-  return (u, v, o) => {
-    const sx = u * n, sy = v * n, fx = sx - Math.floor(sx), fy = sy - Math.floor(sy);
-    const chk = (Math.floor(sx) + Math.floor(sy)) & 1;
-    const e = Math.min(fx, 1 - fx, fy, 1 - fy);
-    const grout = 1 - smooth(0.01, 0.03, e);
-    const g = fbm(u, v, 8, 5, seed), scuff = smooth(0.5, 0.8, fbm(u * 2, v * 9, 8, 4, seed + 2));
-    setc(o, chk ? a : b, 0.85 + 0.5 * g);
-    const diag = Math.abs((fx - fy) * 0.7);
-    mixc(o, inlay, (1 - smooth(0.0, 0.02, Math.abs(diag - 0.2) - 0.0)) * 0.4 * (hash2(Math.floor(sx), Math.floor(sy), seed) > 0.7 ? 1 : 0));
-    mixc(o, [0.04, 0.04, 0.05], grout * 0.9);
-    mulc(o, 1 - scuff * 0.2);
-    o.h = -grout * 0.8 + g * 0.06;
-    o.ro = clamp(0.1 + grout * 0.5 + scuff * 0.35 + 0.1 * g, 0.05, 1);
-    o.ao = 1 - grout * 0.5;
-  };
+// A street-width run of midnight ceramic. Each slab has a different
+// polish and edge wear. The shop lights supply the moving reflections.
+function arcadeFloor(u, v, o) {
+  const sx = u * 20, sy = v * 20, ix = Math.floor(sx), iy = Math.floor(sy);
+  const fx = sx - ix, fy = sy - iy, cut = hash2(ix, iy, 31);
+  const e = Math.min(fx, 1 - fx, fy, 1 - fy);
+  const grit = fbm(u, v, 208, 3, 19);
+  const grout = 1 - smooth(0.006, 0.035, e + (grit - 0.5) * 0.02);
+  const glaze = fbm(u, v, 17, 4, 68);
+  const scuff = smooth(0.50, 0.78, fbm(u * 2, v * 7, 44, 3, 51));
+  setc(o, [0.09 + cut * 0.055, 0.115, 0.18], 0.58 + 0.57 * glaze + 0.24 * grit);
+  mixc(o, [0.04, 0.05, 0.075], grout * 0.90);
+  o.h = -grout * 0.24 + glaze * 0.07 + grit * 0.003;
+  o.ro = clamp(0.085 + cut * 0.09 + grout * 0.47 + scuff * 0.21 + grit * 0.06, 0.05, 1);
+  o.ao = 1 - grout * 0.52;
 }
 /** a building face: a wall with a 4 x 4 grid of windows, lit or dark, frames, sills, glass. style picks wall and look */
 function facade({ wall, cells: nc = 4, seed = 9, lit = 0.5, lamps = [[1, 0.78, 0.45], [1, 0.62, 0.3], [0.7, 0.85, 1]], glass = [0.04, 0.06, 0.09], frame = [0.18, 0.17, 0.17], win = [0.2, 0.16, 0.8, 0.84], neon = false, bars = false, slit = false, blinds = false }) {
@@ -699,7 +698,7 @@ const jobs = {
   // street grounds, one per stage
   ground_alley: () => [bake(1024, asphalt({ base: [0.26, 0.255, 0.26], seed: 1, wet: 0.81, stripe: true })), 2.2],
   ground_docks: () => [bake(1024, asphalt({ base: [0.22, 0.24, 0.26], seed: 21, wet: 1.0 })), 2.0],
-  ground_arcade: () => [bake(1024, tiles({ a: [0.1, 0.1, 0.13], b: [0.14, 0.12, 0.19], n: 4, seed: 31 })), 1.6],
+  ground_arcade: () => [bake(1024, arcadeFloor), 1.6],
   ground_roof: () => [bake(768, factoryDeck), 1.12],
   pave_alley: () => [bake(512, slabs({ base: [0.55, 0.54, 0.5], seed: 2 })), 1.8],
   pave_docks: () => [bake(512, planks({ color: [0.34, 0.24, 0.15], n: 8, seed: 22, wet: 0.6, grey: 0.45 })), 2.0],
