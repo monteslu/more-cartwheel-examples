@@ -3,6 +3,9 @@
 A wave racing game in five places, each with its own water, land and light. Six riders race three laps. The water is the
 track: it moves, its swells throw you into the air, and on each course it changes as the race goes on.
 
+The camera cuts from the title demonstration to the starting grid so
+you can see your craft as soon as the countdown begins.
+
 Crater Atoll starts in a lagoon. The usual choppy weather sends swells across
 the starting straight. Water settles near the ramp faces and on the sheltered
 northern return. Choose Calm for a smoother ride. The wave height under the

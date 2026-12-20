@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.70.12
+
+- Jetski starts the countdown behind the racer. The camera could pass
+  through ramp supports on the way from the title screen to the grid,
+  hiding the rider and hull. Race handling and wave physics are unchanged.
+
 ## 0.70.11
 
 This release includes the changes from the unpublished 0.70.9 and 0.70.10 builds.
