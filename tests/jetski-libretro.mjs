@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
-const [frontend, core, cart = 'build/cart-wgpu/carts/jetski.wasc'] = process.argv.slice(2);
+const [frontend, core, cart = 'build/cart-wgpu/carts/jetski.wasc'] = process.argv.slice(2).filter(a => a !== '--title-only');
 const frames = [555, 580, 610, 611, 612, 613, 614, 615, 650, 690, 730, 770];
 const size = process.env.JETSKI_SIZE || '1920x1080';
 const dir = resolve('out/gate/jetski-libretro',size);

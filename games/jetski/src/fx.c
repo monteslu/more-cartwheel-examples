@@ -452,8 +452,14 @@ void fx_tick(float dt) {
      * at the bow, from walking pace up (a hull at rest has none: the water at its side shows the hull through it); the
      * collar layer is round the first player, so others' fall outside it */
     if (g_waterline && (g_spray_soft ? touch : !c->air && c->wet > 0.15f) && v > 1.0f)
-      for (int r = -1; r <= 1; r++)
-        cw_water_collar(G.water, c->x + sy * 0.85f * (float)r, c->z + cy * 0.85f * (float)r, 0.5f, c->vx, c->vz, 0.9f * fminf(1.0f, (v - 1.0f) / 6.0f) * (g_spray_soft ? ct : 1.0f));
+      for (int r = -1; r <= 1; r++) {
+        /* Once planing, the stand-up's raked bow clears the surface. Move the
+         * bubbling contact patch aft instead of drawing foam ahead of the ski. */
+        float plane = g_craft == CRAFT_STAND ? c->plane : 0;
+        float along = (0.85f - plane * 0.38f) * (float)r - 0.32f * plane;
+        float strength = (0.9f - plane * 0.36f) * fminf(1.0f, (v - 1.0f) / 6.0f) * (g_spray_soft ? ct : 1.0f);
+        cw_water_collar(G.water, c->x + sy * along, c->z + cy * along, 0.5f - 0.11f * plane, c->vx, c->vz, strength);
+      }
     /* a ring on the water at each buoy passed cleanly: the water keeps the score */
     if (c->ok_tick > 0 && c->human) {
       const float *b = BUOY_AT(c->ok_tick - 1);

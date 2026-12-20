@@ -1531,7 +1531,7 @@ static void stand_screen(t3_vec3 cp, t3_vec3 lp, float fov, float a) {
   t3_vec3 at = { lerpf(c->px, c->x, a), lerpf(c->py, c->y, a), lerpf(c->pz, c->z, a) };
   #define W(px_, py_, pz_) cpt(q, at, px_, py_, pz_)
   /* the craft's outline: bow, the hood, the sides and the stern; the rider's: head, neck, hips, feet */
-  static const float OUTLINE[8][3] = { { 0, 0.7f, 1.08f }, { 0, 0.98f, 0.5f }, { 0.36f, 0.58f, 0.1f }, { -0.36f, 0.58f, 0.1f }, { 0.35f, 0.55f, -0.95f }, { -0.35f, 0.55f, -0.95f }, { 0.3f, 0.3f, 0.5f }, { -0.3f, 0.3f, 0.5f } };
+  static const float OUTLINE[8][3] = { { 0, 0.65f, 1.26f }, { 0, 0.91f, 0.5f }, { 0.36f, 0.58f, 0.1f }, { -0.36f, 0.58f, 0.1f }, { 0.35f, 0.55f, -0.95f }, { -0.35f, 0.55f, -0.95f }, { 0.3f, 0.3f, 0.5f }, { -0.3f, 0.3f, 0.5f } };
   float x0 = 9, x1 = -9, y0 = 9, y1 = -9, sx, sy, dz;
   for (int i = 0; i < 8; i++) if (to_screen(W(OUTLINE[i][0], OUTLINE[i][1] + STAND_LIFT, OUTLINE[i][2]), cp, f, r, u, k, &sx, &sy, &dz)) x0 = fminf(x0, sx), x1 = fmaxf(x1, sx), y0 = fminf(y0, sy), y1 = fmaxf(y1, sy);
   float craft_area = x1 > x0 ? (x1 - x0) * (y1 - y0) : 0;
@@ -1562,9 +1562,9 @@ static void stand_screen(t3_vec3 cp, t3_vec3 lp, float fov, float a) {
     if (!hidden) seen += 1.0f / 7.0f;
     if (s == 2) g_screen[5] = k * 540.0f / fmaxf(dz, 0.1f);
   }
-  /* the number plate's numeral (tools/standup-model.mjs PLATE_*: from 0.98 m at z -0.07, 0.3 m up a 40 degree face; the numeral is its middle 78 %) */
+  /* the number plate's numeral (tools/standup-model.mjs PLATE_*: from 0.71 m at z -0.145, 0.3 m up a 39 degree face; the numeral is its middle 78 %) */
   { float s0y, s1y, d0;
-    if (to_screen(W(0, STAND_LIFT + 0.981f + 0.3f * 0.11f * 0.643f, -0.07f + 0.3f * 0.11f * 0.766f), cp, f, r, u, k, &sx, &s0y, &d0) && to_screen(W(0, STAND_LIFT + 0.981f + 0.3f * 0.89f * 0.643f, -0.07f + 0.3f * 0.89f * 0.766f), cp, f, r, u, k, &sx, &s1y, &d0)) g_screen[6] = fabsf(s1y - s0y) * 540.0f; }
+    if (to_screen(W(0, STAND_LIFT + 0.71f + 0.3f * 0.11f * 0.62932f, -0.145f + 0.3f * 0.11f * 0.77715f), cp, f, r, u, k, &sx, &s0y, &d0) && to_screen(W(0, STAND_LIFT + 0.71f + 0.3f * 0.89f * 0.62932f, -0.145f + 0.3f * 0.89f * 0.77715f), cp, f, r, u, k, &sx, &s1y, &d0)) g_screen[6] = fabsf(s1y - s0y) * 540.0f; }
   #undef W
   float ratio = craft_area / rider_area;
   g_screen[3] = ratio, g_screen[4] = seen;

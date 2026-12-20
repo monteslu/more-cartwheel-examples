@@ -39,7 +39,7 @@ mkdirSync(OUT, { recursive: true });
 // that does not show it at the chosen time is run again, up to TRIES times
 const TRIES = 8;
 const SHOTS = [
-  { name: 'shot-1', course: 0, clock: 7.19, place: 1 }, // leading the race
+  { name: 'shot-1', craft: 1, course: 0, clock: 6.52, place: 1 }, // leading the race
   { name: 'shot-2', course: 2 }, // riders approaching the turn
   { name: 'shot-3', course: 3, clock: 7.19 },
   { name: 'shot-4', course: 4, place: 2 }, // a rival ahead
@@ -172,6 +172,7 @@ if (!EXPLORE && SHOTS.some((s) => want(s.name))) {
   await command('quality high'); // keep the wake and reflections consistent throughout the gallery
   await command('sw radio_gap 1e10'); // the race radio quiet (longer than radio.c's never-spoken 1e9): its subtitles would cover the top of the picture
   for (const s of SHOTS.filter((v) => want(v.name))) {
+    await command(`craft ${s.craft ?? 0}`);
     let f;
     for (let t = 1; ; t++) {
       f = await raceTo(s.course, +(arg('clock') || s.clock || SHOT_CLOCK), live);

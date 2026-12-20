@@ -108,6 +108,8 @@ controls and the power-up list).
 
 ![Two Jetski riders approaching a right turn in Red Reach with sunlight reflected off the sandstone walls](docs/screenshots/jetski.jpg)
 
+Try the [stand-up race craft](games/jetski/README.md#the-craft) for tight turns, submarines and pole stands. Your choice applies to the entire field.
+
 Ride the swell out of Crater Atoll’s lagoon in Jetski. Cycle between the chase camera, the rider’s view and a wider view with the left shoulder. The same waves lift the craft and wash over the hull on every graphics preset. Six riders race three laps through five places: a volcanic atoll at sunset, a
 granite fjord whose falling tide opens a shortcut, a river in a red canyon whose current carries you, a port at night with a tanker under way, and an open-sea
 squall whose swell keeps building. Swells throw you into the air and big

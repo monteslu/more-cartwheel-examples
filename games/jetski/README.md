@@ -111,10 +111,12 @@ The other five race against you, each on their own ratings.
 
 ## The craft
 
+![Stand-up race craft accelerating across the lagoon at Crater Atoll](../../docs/screenshots/jetski-standup.jpg)
+
 The menu's Craft row picks what everyone rides, you and the computer racers alike, and the game remembers it.
 
 - Sit-down: a runabout you sit astride. Stable at any speed, the faster of the two on a straight, wider in a turn. In the air: barrel roll, back and front flips, a kick out.
-- Stand-up: a short, chunky hull you ride on your feet in an open tray at the back, hands on a long handlepole hinged at the bow that rides up and down with you, your number on its hood. It sits low and rocks at a standstill (you kneel in the tray until it moves) and only planes at speed; it tops out lower but answers at once and turns far tighter, carved by leaning; a hard slide or a crooked landing throws you off sooner. Tricks of its own: on the water at speed the trick button drives the nose under for a submarine and the kick button puts you up on the hood for a pole stand; in the air a barrel roll, a back flip, a flat spin (stick forward) and a superman (kick), all quicker to turn than on a sit-down.
+- Stand-up: plant your feet on the padded tray and lean forward over the hinged handlepole. Look for your number on the low engine cover and both sides of the hull. It sits low and rocks at a standstill (you kneel in the tray until it moves) and only planes at speed; it tops out lower but answers at once and turns far tighter, carved by leaning; a hard slide or a crooked landing throws you off sooner. Tricks of its own: on the water at speed the trick button drives the nose under for a submarine and the kick button puts you up on the hood for a pole stand; in the air a barrel roll, a back flip, a flat spin (stick forward) and a superman (kick), all quicker to turn than on a sit-down.
 
 | Pad | Stand-up only |
 |---|---|
@@ -167,6 +169,19 @@ height data stay identical for a visual change.
 - The palms, pines and shrubs lean and sway in the weather's wind on the GPU (the engine's foliage wind, `src/view.c`): a breath in a calm, a sway in a chop, a hard lean with gusts running through the grove in a storm.
 
 `jetski_auto` is the same game with a computer rider, for gates and screenshots.
+
+### Checking the stand-up
+
+From the repository root, run `node tests/jetski-profile.mjs --gl` or
+`--webgpu` with a development cart and romdev on a GPU worker. The test saves
+four views of the moving craft and a chase frame in `out/gate/jetski-profile`.
+
+For a release cart, run `REQUIRE_WEBGPU=1 WASMCART_WGPU_VALIDATION=1 node tests/jetski-libretro.mjs /path/to/lr_frontend /path/to/wasmcart_libretro.so /path/to/jetski.wasc`
+with the core's Dawn library alongside it. Add `--title-only` for the saved
+start alone. The test creates its own save and checks the stern below the
+rider at frames 120 and 180. Loading a saved Stand-up selection used to leave
+the meshes hidden because their cached detail level already matched.
+Switching craft in the menu before checking the demo masks that bug.
 
 ## Tools on the CPU
 

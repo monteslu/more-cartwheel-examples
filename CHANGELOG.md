@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.70.9
+
+- Jetski restores every stand-up hull when loading a saved craft selection.
+  The title demo and races could show riders floating above their wakes.
+  Existing saves work without resetting the game or changing graphics settings.
+- Rebuilt the stand-up with a longer bow, lower engine cover, padded tray,
+  side numbers and a detailed jet pump. Riders stagger their feet and lean
+  into the pole. Steering, acceleration and wave physics are unchanged.
+- Added a libretro regression test that saves Free roam with Stand-up selected,
+  starts a fresh process and checks the rendered hull on GL and WebGPU.
+
 ## 0.70.8
 
 - Include alpha-tested depth shaders for Fighter’s hair and Tux Racer’s
