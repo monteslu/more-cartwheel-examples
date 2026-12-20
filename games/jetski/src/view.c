@@ -1526,6 +1526,13 @@ static bool visor_view(int seat, float a, t3_vec3 *eye, t3_vec3 *target) {
   *target = (t3_vec3){ eye->x + sy*10, eye->y - 1.55f + 2.4f*sinf(pitch), eye->z + cy*10 };
   return true;
 }
+/* Keep the chase sightline past the rider to both grips as the tray settles.
+ * Fixed review cameras and the podium keep their world-space positions. */
+static float chase_draft(int seat) {
+  if (g_peek_on || g_podium_on || (seat == 0 && g_cam_side > 0) ||
+      (G.state != RACE_GRID && G.state != RACE_ON)) return 0.0f;
+  return stand_draft(&G.c[seat]);
+}
 static void stand_screen(t3_vec3 cp, t3_vec3 lp, float fov, float a) {
   const craft *c = &G.c[0];
   if (g_craft != CRAFT_STAND || G.state != RACE_ON || g_peek_on || c->spill > 0 || c->dive_t > 0 || c->finish > 0) return;
@@ -1773,11 +1780,14 @@ void view_sync(double alpha) {
     cw_node3d_set_rotation(gate_n, (t3_vec3){ 0, cw_atan2(dx, dz), 0 });
   }
   t3_vec3 cp = { lerpf(G.cam_prev[0], G.cam[0], a), lerpf(G.cam_prev[1], G.cam[1], a), lerpf(G.cam_prev[2], G.cam[2], a) };
+  float draft = chase_draft(0);
+  cp.y -= draft;
   /* never drawn under the sea: the first tick of a course can place the camera by the last course's tide. A held debug camera may go where it is told */
   { float h = cw_water_height_at(G.water, cp.x, cp.z, G.wt);
     if (g_cam_cut && !g_peek_on && G.state != RACE_ATTRACT && cp.y < h + 0.8f) cp.y = h + 0.8f;
     if (G.state != RACE_ATTRACT && cp.y < h) g_cam_drawn_under++; }
   t3_vec3 lp = { lerpf(G.look_prev[0], G.look[0], a), lerpf(G.look_prev[1], G.look[1], a), lerpf(G.look_prev[2], G.look[2], a) };
+  lp.y -= draft;
   bool visor = visor_view(0, a, &cp, &lp);
   cw_node3d_set_position(G.clouds, (t3_vec3){ cp.x, 0, cp.z });
   {
@@ -1825,6 +1835,9 @@ void view_sync(double alpha) {
       cam_swap(&cam_p2);
       t3_vec3 c2 = { lerpf(G.cam_prev[0], G.cam[0], a), lerpf(G.cam_prev[1], G.cam[1], a), lerpf(G.cam_prev[2], G.cam[2], a) };
       t3_vec3 l2 = { lerpf(G.look_prev[0], G.look[0], a), lerpf(G.look_prev[1], G.look[1], a), lerpf(G.look_prev[2], G.look[2], a) };
+      float draft2 = chase_draft(1);
+      c2.y -= draft2;
+      l2.y -= draft2;
       { float h = cw_water_height_at(G.water, c2.x, c2.z, G.wt); if (g_cam_cut && c2.y < h + 0.8f) c2.y = h + 0.8f; }
       bool visor2 = visor_view(1, a, &c2, &l2);
       float roll = visor2 ? 0.0f : lerpf(G.cam_roll_prev, G.cam_roll, a), fx = l2.x - c2.x, fz = l2.z - c2.z, fl = sqrtf(fx * fx + fz * fz);
