@@ -187,3 +187,11 @@ standard+map+rep+senv+ds+l2000+xplain
 standard+map+rep+shadow+senv+ds+l2000+s100+xplain
 # surveyed (tools/programs.mjs): 1 state(s) the runs drew
 depth+instbig+xterrainlow_plain
+standard+map+rep+senv+l2000+xplain_waterline
+standard+map+rep+senv+l2000+xwaterline
+standard+map+rep+shadow+senv+l2000+s100+xplain_waterline
+standard+map+rep+shadow+senv+l2000+s100+xwaterline
+standard+map+senv+atest+l2000+xplain_waterline
+standard+map+senv+atest+l2000+xwaterline
+standard+map+shadow+senv+atest+l2000+s100+xplain_waterline
+standard+map+shadow+senv+atest+l2000+s100+xwaterline

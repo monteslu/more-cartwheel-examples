@@ -12,7 +12,7 @@ const rd = async (n) => { const v = await call('wasm', { op: 'read', name: n });
 const cmd = (t) => call('wasm', { op: 'command', text: t });
 await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jetski-cam', version: '1' } });
 await fetch(U, { method: 'POST', headers: { ...H, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
-await call('loadMedia', { platform: 'wasmcart', path: join(ROOT, 'build/cart-wgpu/carts/jetski.wasc'), gpuPower: 'low-power', ...(process.argv.includes('--gl') ? { wgpu: false } : {}) });
+await call('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: join(ROOT, 'build/cart-wgpu/carts/jetski.wasc'), gpuPower: 'low-power', ...(process.argv.includes('--gl') ? { wgpu: false } : {}) });
 await call('frame', { op: 'step', frames: 20 });
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };

@@ -18,23 +18,49 @@
 //   9. a smooth championship: the rivals' pace rises day by day, by small steps. Control: the first day three times
 //      does not rise.
 //  10. grounding: every rock and slab the weather adds stands on the bed on every course. Control: lifted 0.6 m.
+//  11. the starting lagoon has a metre of relief in the usual weather. Control: the same ride in Calm.
 //   node tests/jetski-weather.mjs [--gl] [--webgpu] [--only <n,...>]
 import { join } from 'node:path';
 import { client, ROOT, BACKENDS, arg } from './lib/jetski-romdev.mjs';
 
 const R = client('jetski-weather'), CART = join(ROOT, arg('--cart', 'build/cart-wgpu/carts/jetski.wasc'));
-const ONLY = arg('--only', '1,2,3,4,5,6,7,8,9,10').split(',').map(Number);
+const ONLY = arg('--only', '1,2,3,4,5,6,7,8,9,10,11').split(',').map(Number);
 const f2 = (v) => Number(v).toFixed(2);
 const TH = 'south';
 
 async function fresh(backend, setup) {
   await R.load(CART, backend);
   await R.run(30);
+  // Cart loads can restore the mode from a previous menu test. A solo
+  // time trial parks every rival off course, invalidating pack measurements.
+  const pack = setup.includes('race') && !setup.some(c => c.startsWith('mode '));
+  if (pack) {
+    await R.cmd('mode 0');
+    await R.cmd('sw players 1');
+    await R.cmd('craft 0');
+  }
   for (const c of setup) await R.cmd(c);
+}
+
+async function checkPack(backend) {
+  const mode = await R.rd('race.mode'), players = await R.rd('race.players'), rival = await R.rd('p1.dist');
+  R.check(backend + ' championship has active rivals', mode === 0 && players === 1 && rival > 0,
+    JSON.stringify({ mode, players, rival }));
 }
 
 for (const backend of BACKENDS) {
   console.log(`== ${backend}`);
+  if (ONLY.includes(11)) {
+    // Stay inside the lagoon. A check after teleporting to open sea misses a flat start.
+    const opening = async (w) => {
+      await fresh(backend, ['course 0', `weather ${w}`, 'race', 'sw autosteer 1', 'no_dq 1', 'wxsw event 0']);
+      await R.run(810, [[0, 810, TH]]);
+      return (await R.rd('wx.wave_max')) - (await R.rd('wx.wave_min'));
+    };
+    const usual = await opening(-1), calm = await opening(0);
+    R.check(`${backend} Crater Atoll opening swell`, usual >= 1, `${f2(usual)} m`);
+    R.check(`${backend} control: Calm stays sheltered`, calm < 1, `${f2(calm)} m`);
+  }
   if (ONLY.includes(1)) {
     const ride = async (w) => {
       await fresh(backend, ['course 0', `weather ${w}`, 'race', 'sw autosteer 1', 'no_dq 1', 'wxsw event 0']);
@@ -74,6 +100,7 @@ for (const backend of BACKENDS) {
     const lap = async (w, extra) => {
       await fresh(backend, ['course 0', `weather ${w}`, 'race', 'sw autosteer 1', 'no_dq 1', 'wxsw event 0', ...extra]);
       await R.run(6600, [[0, 6600, TH]]);
+      await checkPack(backend);
       return { ai: await R.rd('wx.ai_route'), me: await R.rd('wx.route_through'), hits: await R.rd('wx.ai_shut_hits'), shoals: await R.rd('wx.ai_shoal_hits'), misses: await R.rd('ai.misses'), stuck: await R.rd('ai.stuck') };
     };
     const st = await lap(2, []), ca = await lap(0, []), ctl = await lap(2, ['wxsw route_force 0']);
@@ -89,6 +116,7 @@ for (const backend of BACKENDS) {
       await R.run(1500, [[0, 1500, TH]]);
       if (amp > 0) await R.shot(join(R.OUT, `${backend}-event.png`));
       await R.run(1800, [[0, 1800, TH]]);
+      await checkPack(backend);
       return { hits: await R.rd('wx.event_hits'), surf: await R.rd('wx.event_surf'), warn: await R.rd('hud.waves') };
     };
     const e = await ev(1.7), c = await ev(0);
@@ -145,20 +173,24 @@ for (const backend of BACKENDS) {
     R.check(`${backend} control: nag 0 answers each in full`, !(c.misses >= 4 && c.sounds <= 2), JSON.stringify(c));
   }
   if (ONLY.includes(8)) {
-    /* the same rough moments, each a rider's mistake, with the new odds and the old: landings out of line from a drop
-       (nose down or up by more and more), a long slide at full lock, and a barrel roll pressed late on a hop */
+    // A fall changes the distance travelled before the next drop. Put both
+    // riders back on the same line for every pitch, with the same wave clock.
     const moments = async (old) => {
       await fresh(backend, ['course 4', 'weather 0', 'race', 'no_dq 1', 'wxsw event 0', `wxsw spill_old ${old}`]);
       await R.run(240, [[0, 240, TH]]);
-      const by = {};
-      const count = async (kind, f) => { const a = await R.rd('p0.spills'); await f(); by[kind] = (by[kind] || 0) + (await R.rd('p0.spills')) - a; };
-      /* hops landed with the nose dipped well under the water's line (it comes up a little in the air): the rougher
-         ones throw on the old odds, the roughest on both */
-      for (const pitch of [-1.35, -1.4, -1.45, -1.5, -1.55, -1.6, -1.65, -1.7, -1.8, -1.9, -2.0, -2.1]) await count('landing', async () => { await R.cmd(`drop ${pitch} 1.2 24`); await R.run(150, [[0, 150, TH]]); });
-      return { spills: await R.rd('p0.spills'), by };
+      const falls = [];
+      for (const pitch of [-1.35, -1.4, -1.45, -1.5, -1.55, -1.6, -1.65, -1.7, -1.8, -1.9, -2.0, -2.1]) {
+        await R.cmd('go 150');
+        await R.run(12, [[0, 12, TH]]);
+        const before = await R.rd('p0.spills');
+        await R.cmd(`drop ${pitch} 1.2 24`);
+        await R.run(150, [[0, 150, TH]]);
+        falls.push((await R.rd('p0.spills')) - before);
+      }
+      return { spills: falls.reduce((sum, n) => sum + n, 0), falls };
     };
     const n = await moments(0), o = await moments(1);
-    R.check(`${backend} the rider is not thrown off too easily`, n.spills <= o.spills - 3, `thrown ${n.spills} times in 12 rough moments (${JSON.stringify(n.by)}); with the old odds (the control, which must throw more) ${o.spills} (${JSON.stringify(o.by)})`);
+    R.check(`${backend} the rider is not thrown off too easily`, n.spills <= o.spills - 3, `thrown ${n.spills} times in 12 rough moments (${JSON.stringify(n.falls)}); with the old odds (the control, which must throw more) ${o.spills} (${JSON.stringify(o.falls)})`);
   }
   if (ONLY.includes(9)) {
     const paceOn = async (days) => {

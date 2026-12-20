@@ -303,6 +303,8 @@ extern float g_peek[6];
 /* rider.c */
 extern float rider_torso[RACERS];
 extern float rider_foot_side[RACERS]; /* how far out to the side the further foot is, metres from the craft's middle */
+extern int32_t ride_view[2];
+extern t3_vec3 rider_eye[RACERS];
 extern float rider_pole[RACERS], rider_scale[RACERS][2], rider_foot_gap[RACERS], rider_hands_gap[RACERS], rider_stand[RACERS], g_stand_hips;
 extern float rider_pts[RACERS][6][3], g_pose[8], g_screen[7]; /* the stand-up pose gate's measures (rider.c, view.c) */
 extern int g_stand_old;

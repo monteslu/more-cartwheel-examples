@@ -1,7 +1,8 @@
-// The big ramps and the ways down, by real input on a software GL. A big ramp gives far more air than a normal one on the same course, and lands clean (control: a normal ramp fails the big bound). Stick and
+// The big ramps and the ways down, by real input in CPU simulation. A big ramp gives far more air than a normal one on the same course, and lands clean (control: a normal ramp fails the big bound). Stick and
 // button in the air: a back flip, a front flip, a kick out, each paid; a flip not finished in time throws the rider. Ways down: nose down along the line of travel pierces the water, goes under, keeps its speed;
 // tail first, or dropping straight down, is a wipeout; a normal landing keeps its speed. Control: dive 0, the piercing fall does not go under. Shallow water: the hull stays clear of the bed.
 //   node tests/jetski-bigramp.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -13,7 +14,7 @@ mkdirSync(OUT, { recursive: true });
 function run(cmds, ticks, script = [{ frame: cmds.split(';').length + 3, buttons: [TH] }], SIMX = 12) {
   const state = join(OUT, 's.json'), input = join(OUT, 'i.json');
   writeFileSync(input, JSON.stringify(script));
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', String(Math.ceil(ticks / (SIMX + 1)) + 4), '--input', input, '--state', state, '--shot', join(OUT, 's.png'), '--start-cmds', cmds, '--exe', join(ROOT, 'build/native/games/jetski/jetski')],
+  const r = spawnSync('node', [TOOL, '--host', 'native', '--app', 'jetski', '--frames', String(Math.ceil(ticks / (SIMX + 1)) + 4), '--input', input, '--state', state, ...simulationArgs(join(OUT, 's.png')), '--start-cmds', cmds, '--exe', join(ROOT, 'build/native/games/jetski/jetski')],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', JETSKI_SIMX: String(SIMX), SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '100000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-300), r.stderr.slice(-400)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

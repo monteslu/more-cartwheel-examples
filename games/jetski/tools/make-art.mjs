@@ -84,7 +84,7 @@ const command = async (text) => {
 };
 const shot = (path, extra = {}) => call('frame', { op: 'screenshot', path, ...extra });
 async function load(size, env) {
-  const r = await call('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', preferredSize: size, ...(env ? { firstCommand: `env ${env}` } : {}) });
+  const r = await call('loadMedia', { platform: 'wasmcart', path: CART, isolatedSave: true, gpuPower: 'low-power', preferredSize: size, ...(env ? { firstCommand: `env ${env}` } : {}) });
   if (r.fbWidth !== size.width || r.fbHeight !== size.height) throw new Error(`the cart came up ${r.fbWidth}x${r.fbHeight}, not ${size.width}x${size.height}`);
   await call('frame', { op: 'step', frames: 120 });
 }

@@ -1,8 +1,9 @@
-// A newcomer mashing the trick button, by real input on a software GL. The computer steers the human seat (sw autosteer 1) round a whole lap of
+// A newcomer mashing the trick button, by real input in CPU simulation. The computer steers the human seat (sw autosteer 1) round a whole lap of
 // Crater Atoll on its biggest sea at Hard while the pad presses the trick button every other frame: every swell hop gets a press. A press on a hop too
 // short to finish a trick is a style move (a hand off the bar), never a wipeout. Control: trick_guard 0, the old rule, the same lap and the same presses
 // must come down mid-trick. A ramp still takes a full trick: the same mash up a ramp turns one, lands it and throws nobody.
 //   node tests/jetski-trick-mash.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -14,7 +15,7 @@ const SIMX = 3;
 function run(cmds, frames, script) {
   const state = join(OUT, 's.json'), input = join(OUT, 'i.json');
   writeFileSync(input, JSON.stringify(script));
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--shot', join(OUT, 's.png'), '--start-cmds', cmds, '--exe', join(ROOT, 'build/native/games/jetski/jetski')],
+  const r = spawnSync('node', [TOOL, '--host', 'native', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, ...simulationArgs(join(OUT, 's.png')), '--start-cmds', cmds, '--exe', join(ROOT, 'build/native/games/jetski/jetski')],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', JETSKI_SIMX: String(SIMX), SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '600000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-300), r.stderr.slice(-400)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

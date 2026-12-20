@@ -1,8 +1,9 @@
-// Stunt rings, on the CPU with a software GL: in stunt mode a ring stands over each ramp's jump, at the peak of the arc a
+// Stunt rings, in fixed-clock CPU simulation: in stunt mode a ring stands over each ramp's jump, at the peak of the arc a
 // rider's usual speed off its lip takes, and flying through one pays 600 into the combo. The seat lined up with a ramp
 // (ramp_try) flies through its ring, on two ramps of Crater Atoll (the second and third). Control: wxsw rings 0 (no rings) passes none.
 // Medals: bronze, silver and gold at 10000, 25000 and 45000 points on every course, on the results and by the best.
 //   node tests/jetski-rings.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -13,7 +14,7 @@ mkdirSync(OUT, { recursive: true });
 function run(cmds, frames, tag) {
   const state = join(OUT, 's.json'), input = join(OUT, 'i.json');
   writeFileSync(input, JSON.stringify([{ frame: 2, buttons: ['south'] }]));
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--shot', join(OUT, tag + '.png'), '--start-cmds', cmds, '--exe', EXE],
+  const r = spawnSync('node', [TOOL, '--host', 'native', ...simulationArgs(join(OUT, tag + '.png')), '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--start-cmds', cmds, '--exe', EXE],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '400000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-400), r.stderr.slice(-600)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

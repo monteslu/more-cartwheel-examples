@@ -1,10 +1,11 @@
-// The sit-down's draft, on the CPU with a software GL (open water, a small swell): where the water stands on the craft
+// The sit-down's draft, in fixed-clock CPU simulation (open water, a small swell): where the water stands on the craft
 // model at rest and at full speed (p0.keel: the water's height over the craft's origin, eased over half a second; in
 // craft.glb the flat bottom is at -0.2 and the footwells' floor about +0.27, tools/make-craft.py; the first hull's at +0.13). On the
 // plane the hull runs on its bottom: the water between the keel and 15 cm under the footwells (-0.2 to -0.02), so the
 // rider's boots never touch it; at rest it settles deeper (the deep-water feel) but the footwells stay dry, the water
 // between -0.05 and +0.08. Control: sw sit_lift 0 (the old float, the footwells under the water at speed) must fail.
 //   node tests/jetski-draft.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -15,7 +16,7 @@ mkdirSync(OUT, { recursive: true });
 function run(cmds, frames, script) {
   const state = join(OUT, 's.json'), input = join(OUT, 'i.json');
   writeFileSync(input, JSON.stringify(script));
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--start-cmds', cmds, '--exe', EXE],
+  const r = spawnSync('node', [TOOL, '--host', 'native', ...simulationArgs(), '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--start-cmds', cmds, '--exe', EXE],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '400000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-400), r.stderr.slice(-600)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

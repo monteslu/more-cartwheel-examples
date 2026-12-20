@@ -2,6 +2,7 @@
 // where the course's own line puts them, its rectangle a small share of the picture, and only a part of that rectangle changed by it, so the water reads through (spray keeps moving in a held moment, so nothing is judged outside the rectangle).
 // Controls: dots drawn 60 m off and a map three times the size must fail.
 //   node tests/jetski-minimap.mjs [--gl] [--webgpu] [--cart <path>]
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -58,6 +59,10 @@ let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 async function moment(c, level, s, tag, map, mode = 0) {
   await cmd(`mode ${mode}`); await cmd(`course ${level}`); await cmd(`map ${map}`); await cmd('buoy_shot 1 1 0'); await cmd('race'); await cmd(`go ${s}`);
+  // Startup commands run on successive ticks. South also opens the forecast
+  // from the title screen, so apply throttle only after the race has started.
+  await call('frame', { op: 'step', frames: 10 });
+  if (Number(await rd('menu.page')) !== 0) throw new Error(tag + ': race did not close the menu');
   await call('input', { op: 'set', ports: [{ south: true }] });
   await call('frame', { op: 'step', frames: 40 });
   await cmd('buoy_shot 1 1 1');
@@ -73,8 +78,8 @@ async function moment(c, level, s, tag, map, mode = 0) {
   return { R, err: Math.hypot(me[0] - dots[0], me[1] - dots[1]), errBuoy: Math.hypot(bu[0] - nx[0], bu[1] - nx[1]), ...coverage(`${OUT}/${tag}-on.png`, `${OUT}/${tag}-off.png`, R) };
 }
 for (const backend of BACKENDS) {
-  await call('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  await call('frame', { op: 'step', frames: 30 });
+  await call('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
+  await waitForJetski(call);
   /* the map against the same picture without it: the lens drops (which refract the map under them) and the thick spray (whose
      particles fly on between the two pictures) are off, as the old thin spray was, so what changes is the map */
   await cmd('sw lens 0'); await cmd('sw spray_thick 0');

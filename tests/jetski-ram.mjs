@@ -1,6 +1,7 @@
 // A hard hit from another craft can put a rider down; a rub never does. At top speed, at several moments of the sea: a rival into the human's flank, head on, and side by side.
 // Decided by a hash of the moment, so each repeat of one setup is the same. A whole race is counted too: it must stay a race. Control: ram 0, no one goes down however hard the hit.
 //   node tests/jetski-ram.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -10,7 +11,7 @@ mkdirSync(OUT, { recursive: true });
 writeFileSync(join(OUT, 'i.json'), '[]');
 function run(app, cmds, ticks, simx) {
   const state = join(OUT, 's.json');
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', app, '--frames', String(Math.ceil(ticks / (simx + 1)) + 4), '--input', join(OUT, 'i.json'), '--state', state, '--shot', join(OUT, 's.png'), '--start-cmds', cmds, '--exe', join(ROOT, 'build/native/games/jetski', app)],
+  const r = spawnSync('node', [TOOL, '--host', 'native', '--app', app, '--frames', String(Math.ceil(ticks / (simx + 1)) + 4), '--input', join(OUT, 'i.json'), '--state', state, ...simulationArgs(join(OUT, 's.png')), '--start-cmds', cmds, '--exe', join(ROOT, 'build/native/games/jetski', app)],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', JETSKI_SIMX: String(simx), SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '280000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-300), r.stderr.slice(-400)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

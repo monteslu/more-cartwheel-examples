@@ -8,6 +8,7 @@
 // CONTROL, which must fail: the same frames with a quarter of the screen brightened on every other 6 frames (5 Hz).
 //   [JETSKI_CRAFT=1] node tests/jetski-flash.mjs [--cart <path>]      draws the frames into out/jetski-flash, then measures
 //   node tests/jetski-flash.mjs --dir <d>           measures f<n>.png frames already in d
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -81,9 +82,9 @@ let dir = arg('--dir', null);
 if (!dir) {
   dir = join(ROOT, 'out/jetski-flash');
   mkdirSync(dir, { recursive: true });
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power' });
+  const l = await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, gpuPower: 'low-power' });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await tool('frame', { op: 'step', frames: 30 });
+  await waitForJetski(tool);
   /* JETSKI_CRAFT=1: the whole field on stand-ups */
   for (const c of ['course 2', `craft ${process.env.JETSKI_CRAFT || 0}`, 'no_dq 1', 'race']) await tool('wasm', { op: 'command', text: c });
   let n = 0;

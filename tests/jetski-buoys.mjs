@@ -63,7 +63,7 @@ await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json
 let fail = 0, ctlFail = 0, ctlAll = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 for (const backend of BACKENDS) {
-  await call('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
+  await call('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
   await call('frame', { op: 'step', frames: 30 });
   for (const cid of COURSE_IDS) {
     const c = readCourse(cid), level = COURSE_IDS.indexOf(cid);

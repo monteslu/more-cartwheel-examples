@@ -3,6 +3,30 @@
 A wave racing game in five places, each with its own water, land and light. Six riders race three laps. The water is the
 track: it moves, its swells throw you into the air, and on each course it changes as the race goes on.
 
+Crater Atoll starts in a lagoon. The usual choppy weather sends swells across
+the starting straight. Water settles near the ramp faces and on the sheltered
+northern return. Choose Calm for a smoother ride. The wave height under the
+craft drives both the ride and the visible surface. All five graphics presets
+show the submerged hull and legs. Very Low, Low and Medium save GPU time by
+rendering the underwater view at lower resolution.
+
+Press the left shoulder button to cycle from chase to rider-eye to wide chase.
+Each player can switch independently in split screen.
+
+| Rider-eye on Crater Atoll | Wide chase in the fjord |
+| --- | --- |
+| [![Rider-eye](art/shot-6.jpg)](art/shot-6.jpg) | [![Wide chase](art/shot-7.jpg)](art/shot-7.jpg) |
+
+[![A waterfront hut on Crater Atoll](../../docs/screenshots/jetski-hut.jpg)](../../docs/screenshots/jetski-hut.jpg)
+
+The close-up uses the in-game inspection camera. Look for timber braces,
+shutters and the layered thatch along the eaves.
+
+With the playable cart built, run `node games/jetski/tools/make-views.mjs`
+through romdev. Review the camera sequence and close-ups in
+`out/gate/new-views`. Copy `shot-6.jpg` and `shot-7.jpg` into `games/jetski/art`
+and `jetski-hut.jpg` into `docs/screenshots` after review.
+
 Status: five courses in three weathers, two craft, a computer racer field, one or two players. The menu offers four modes:
 
 - Championship: a week of racing, one course a day, points by place. The week's forecast shows each day's weather before it starts, and each day you pick which of the courses left to race, so you can save a course for the day whose sea suits it. The first day races at the pace the courses always had, and the rivals get a little quicker each day after. Each race after the first lines up by the last one's finish, the winner at the front; the grid says where you start. Every race ends on the podium: a judges' pier beside the finish where the first three park on its tiers with their arms up, before the results.
@@ -28,6 +52,13 @@ The computer riders take an open way and keep off a shut one and off rocks that 
 
 Once a race each course sends a set of big waves through the pack: a cliff falling into the atoll's sea, rock breaking off the fjord wall, a flash flood down the river, a ship's wake rolling into the port, a rogue set on the open sea. The waves are in the water itself: a band of the sea where the swell stands up to 1.7 m higher moves across the course, and every craft rides it. The screen warns that it is coming, the minimap shows the band, and the pad rumbles under it; the camera never shakes.
 
+## Camera views
+
+The original chase view is the default. Cycle to the view through your
+rider’s visor, then a wider chase view, then back to the original. Each
+player controls their own camera. During a trick, dive or spill, the
+visor view cuts back outside until the rider recovers.
+
 ## How to ride
 
 | Pad | |
@@ -37,6 +68,7 @@ Once a race each course sends a set of big waves through the pack: a cliff falli
 | South face button, right trigger | Throttle |
 | West face button | In the air: a barrel roll, a back flip with the stick pulled back, a front flip with it pushed forward |
 | North face button | In the air: kick a foot out |
+| Left shoulder | Cycle between chase, rider-eye and wide chase views |
 | Right shoulder | Fire a turbo, when you have one |
 
 The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.
@@ -61,8 +93,9 @@ The menu's Steering assist lets the computer steer the racing line while the sti
 always wins. Close shaves past a mark, ten clean marks in a row and a slipstream behind a rival each pay into your turbo
 or your speed.
 
-Schools of gold fish swim with their backs in the surface beside the line, and now and then one flips and rings the water. A craft that comes close scatters them, half the
-school leaps clear one after another, and they gather again behind it. Gulls rest on the beaches near the line, or on the water where there is no beach, lift off as the racers pass, wheel overhead and come back
+Schools of amber fish feed beside the racing line. Near a player, each fish follows the wave beneath it.
+Their backs flash above the surface at different times. They scatter when a craft approaches, leap clear
+one after another and regroup behind it. Gulls rest on the beaches near the line, or on the water where there is no beach, lift off as the racers pass, wheel overhead and come back
 down (`sw life 0` takes them all away). None of them is in the way or changes the race.
 
 ## The riders
@@ -136,3 +169,19 @@ height data stay identical for a visual change.
 
 `tools/shot-cpu.sh`, `tools/run-cpu.sh`, `tools/sim-check.mjs` and `tools/programs-cpu.sh` run on a software rasteriser, for
 work when the GPU is busy: a frame, a whole race as a text trace, what the race did, and the program table.
+
+From the repository root, run `node tests/jetski-ramps.mjs` to check
+ramp clearance, jumps, landings and computer riders without a graphics
+device. The ramps, ramp-reach, races, landing-fair, ram, bigramp,
+trick-mash, steer, deep, draft, cast, rivals, trick-value and rings checks use the engine's fixed-clock CPU simulation. They
+retain the same inputs, frame counts and gameplay assertions. Set
+`JETSKI_RENDER_CHECKS=1` on a graphics test host to repeat them with
+software GL and save final frames where the check requests them. Use the dedicated
+rendered checks for rider poses, camera framing, water and HUD behavior.
+
+
+The air check runs through romdev with a fixed 60 Hz clock and seed.
+It samples recovery 150 ticks after the first resurfacing. Brief hops
+on later waves do not restart that interval. A second full jump or a
+sample on the wrong tick fails the check. The kick and no-kick pictures
+use their own shorter 30-tick follow-up.

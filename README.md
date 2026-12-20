@@ -108,11 +108,11 @@ controls and the power-up list).
 
 ![Two Jetski riders approaching a right turn in Red Reach with sunlight reflected off the sandstone walls](docs/screenshots/jetski.jpg)
 
-jetski, a wave racing game where the water is the track. Six riders race three laps through five places: a volcanic atoll at sunset, a
+Ride the swell out of Crater Atoll’s lagoon in Jetski. Cycle between the chase camera, the rider’s view and a wider view with the left shoulder. The same waves lift the craft and wash over the hull on every graphics preset. Six riders race three laps through five places: a volcanic atoll at sunset, a
 granite fjord whose falling tide opens a shortcut, a river in a red canyon whose current carries you, a port at night with a tanker under way, and an open-sea
 squall whose swell keeps building. Swells throw you into the air and big
 steel ramps throw you further, long enough for a flip or a kick, with a few bigger ones for more air still. Come down nose first and you dive under and come back up. Every buoy you pass on the correct side raises your top speed: each stands tall over the water with an arrow pointing the way past, and an arrow on screen always shows where the next one is. The whole field rides one kind of craft, picked on the menu: a sit-down runabout, stable and fast on the straights, or a stand-up, ridden on your feet behind a hinged handlepole, slower but quick and tight in the turns, easy to fall off, with tricks of its own (a submarine, a pole stand, a flat spin, a superman).
-Every course runs calm, choppy or in a storm: the weather sets the waves and the wind, a calm shows rocks a rough sea covers, and each course has one way that only some seas open. Once a race a set of big waves rolls through the pack. A championship week with a forecast for each day (you pick which course to race on which day), a time trial, a stunt mode scored on chained tricks, and free roam; one player and computer racers for now. See [its README](games/jetski/README.md).
+Every course runs calm, choppy or in a storm: the weather sets the waves and the wind, a calm shows rocks a rough sea covers, and each course has one way that only some seas open. Once a race a set of big waves rolls through the pack. Race a championship alone or with a second player in split screen. The forecast lets you choose which course to race each day. You can also try a time trial, chain tricks in stunt mode or explore in free roam. [See the cameras, waterfront and controls](games/jetski/README.md).
 
 ### partypack
 

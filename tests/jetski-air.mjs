@@ -9,6 +9,7 @@
 // ranged requests: the run-up looks every 6 frames for the flight to start, the stick from then on is one input sequence
 // timed from the flight's first tick, and the measures are read once at the end. The request count is printed.
 //   node tests/jetski-air.mjs [--gl] [--webgpu] [--cart <path>]
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -45,7 +46,7 @@ const cmd = (text) => tool('wasm', { op: 'command', text }), step = (frames) => 
 const hold = (list) => tool('input', { op: 'sequence', steps: list.filter(([, n]) => n > 0).map(([p, frames]) => ({ input: { ports: [p] }, frames })) });
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
-const load = async (backend) => { const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) }); if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); } await step(20); };
+const load = async (backend) => { const l = await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, deterministicSeed: 1, deterministicStepMs: 1000 / 60, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) }); if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); } await waitForJetski(tool); };
 const GAS = { south: true };
 const F = ['fly.tick', 'fly.flights', 'race.tick', 'p0.air_time', 'fly.land_tick', 'fly.down_ticks'];
 /**
@@ -60,23 +61,21 @@ async function ride(course, ramp, stick, until, { pre = '', shotAir = -1, shot =
   if (pre) await cmd(pre);
   await cmd('race'); await step(4); await cmd(`ramp ${ramp} 50`);
   const n0 = +(await rdAll(['fly.flights']))['fly.flights'];
-  let s = null;
-  // the run-up from 50 m short of the ramp takes 4 to 5 s: its first 200 frames in one stretch, then a look every 12
-  // frames for a stick that starts 12 ticks into the flight (it is never missed), every 6 for one held from its start
-  const look = until === 'land' ? LOOK : FROM;
+  // Keep the polling cadence on the host and return the state at the stop.
+  const advance = async (pad, frames, field, atLeast, every) => {
+    const r = await tool('input', { op: 'sequence', steps: [{ input: { ports: [pad] }, frames }],
+      fields: F, stopWhen: { field, atLeast, every } });
+    if (!r.stopped) throw new Error('Ramp ' + ramp + ' never reached ' + field + ' >= ' + atLeast);
+    return r.fields;
+  };
   await hold([[GAS, 200]]);
-  for (let f = 200; f < 1000; f += look) {
-    await hold([[GAS, look]]);
-    s = await rdAll(F);
-    if (+s['fly.flights'] > n0) break;
-  }
-  if (!(+s['fly.flights'] > n0)) return { flew: false };
+  let s = await advance(GAS, 804, 'fly.flights', n0 + 1, until === 'land' ? LOOK : FROM);
   // the stick from the flight's first tick: the ticks the run-up's look already ran had the gas alone
   let k = +s['race.tick'] - +s['fly.tick'];
   const pad = (i) => ({ ...GAS, ...stick(i) });
   if (until === 'land') {
     // held while it flies: a look every 6 frames for the tick it is down, then the gas alone
-    for (let f = 0; f < 1000 && !+s['fly.land_tick']; f += LOOK, k += LOOK) { await hold([[pad(k), LOOK]]); s = await rdAll(F); }
+    s = await advance(pad(k), 1002, 'fly.land_tick', 1, LOOK);
   } else {
     // the stick's whole timeline in one request, each run of the same pad held as one step
     const list = [];
@@ -90,17 +89,17 @@ async function ride(course, ramp, stick, until, { pre = '', shotAir = -1, shot =
     if (air < shotAir) await hold([[GAS, Math.ceil((shotAir - air) * 60 - 1e-6)]]);
     await tool('frame', { op: 'stepAndShot', frames: 1, path: shot });
   }
-  // back on top for `after` ticks: once down, the ticks still to go in one stretch; still up, a look every 10 frames
-  for (let f = 0; f < 1500;) {
-    s = await rdAll(F);
-    const down = +s['fly.land_tick'] ? +s['fly.down_ticks'] : -1;
-    if (down >= after) break;
-    const n = down >= 0 ? after - down : 10;
-    await hold([[GAS, n]]);
-    f += n;
-  }
+  // Measure at a fixed time after the first resurfacing. A small wave can
+  // reset down_ticks even at cruising speed, long after the dive is over.
+  if (!+s['fly.land_tick'] || !+s['fly.down_ticks'])
+    s = await advance(GAS, 1500, 'fly.down_ticks', 1, 1);
+  const down = +s['fly.down_ticks'];
+  const target = +s['race.tick'] - down + after;
+  if (down < after) await hold([[GAS, after - down]]);
+  const m = await rdAll(['fly.flights', 'fly.tick', 'fly.land_tick', 'race.tick', 'fly.low', 'fly.foot', 'fly.turn_pitch', 'fly.turn_roll', 'p0.air_max', 'p0.spills', 'p0.dives', 'p0.dive_max', 'p0.dive_under', 'p0.tricks', 'p0.kicks', 'p0.land_keep', 'cam.under_ticks', 'p0.speed', 'p0.pos', 'p0.surf', 'fly.down_ticks']);
+  if (+m['fly.flights'] !== n0 + 1 || +m['race.tick'] !== target)
+    throw new Error('Wrong flight or measurement tick (expected ' + target + ') on ramp ' + ramp + ' from ' + n0 + ': ' + JSON.stringify(m));
   await hold([[{}, 1]]);
-  const m = await rdAll(['fly.low', 'fly.foot', 'fly.turn_pitch', 'fly.turn_roll', 'p0.air_max', 'p0.spills', 'p0.dives', 'p0.dive_max', 'p0.dive_under', 'p0.tricks', 'p0.kicks', 'p0.land_keep', 'cam.under_ticks', 'p0.speed', 'p0.pos', 'p0.surf', 'fly.down_ticks']);
   return { flew: true, min: +m['fly.low'], foot: +m['fly.foot'], turnP: +m['fly.turn_pitch'], turnR: +m['fly.turn_roll'], air: +m['p0.air_max'], spills: +m['p0.spills'], dives: +m['p0.dives'], depth: +m['p0.dive_max'], underS: +m['p0.dive_under'], tricks: +m['p0.tricks'], kicks: +m['p0.kicks'], keep: +m['p0.land_keep'], camUnder: +m['cam.under_ticks'], spdEnd: +m['p0.speed'], endH: m['p0.pos'][1] - +m['p0.surf'], down: +m['fly.down_ticks'] };
 }
 const f2 = (v) => (+v).toFixed(2);

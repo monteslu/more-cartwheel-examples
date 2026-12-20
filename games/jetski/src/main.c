@@ -26,7 +26,8 @@ extern int g_p2_idle_cpu;
 static int32_t ground_total, ground_gaps;
 static float ground_worst;
 static int32_t gpu_programs; /* programs compiled so far: if this grows during play, the warm-up missed them */
-static cw_action a_left, a_right, a_back, a_fwd, a_throttle, a_trick, a_turbo, a_kick;
+static cw_action a_left, a_right, a_back, a_fwd, a_throttle, a_trick, a_turbo, a_kick, a_view;
+int32_t ride_view[2];
 
 static void start(int players, void *user) {
   (void)players, (void)user;
@@ -479,6 +480,7 @@ static void init(void *user) {
   a_left = cw_action_find("steer_left"), a_right = cw_action_find("steer_right");
   a_back = cw_action_find("lean_back"), a_fwd = cw_action_find("lean_fwd");
   a_throttle = cw_action_find("throttle"), a_trick = cw_action_find("trick"), a_turbo = cw_action_find("turbo"), a_kick = cw_action_find("kick");
+  a_view = cw_action_find("cycle_view");
   cw_shell_init(&(cw_shell_desc){ .title = "jetski", .max_players = 1, .start = start, .game_save_size = 128, .game_save_version = 1 });
   /* the rest: warmup */
 }
@@ -625,6 +627,7 @@ static void init_rest(void) {
   cw_debug_f32("p1.dist", &G.c[1].dist);
   cw_debug_f32("p2.dist", &G.c[2].dist);
   cw_debug_f32_array("cam.pos", G.cam, 3);
+  cw_debug_field("cam.mode", ride_view, CW_DBG_I32, 2);
   cw_debug_i32("cam.under_ticks", &G.cam_under);
   cw_debug_f32_array("perf.ms", perf, 7);
   cw_debug_f32_array("sun.dir", sun_dbg, 3);
@@ -844,6 +847,10 @@ static void fixed_update(void *user, double dt) {
     { void view_frozen(void), fx_frozen(void); view_frozen(), fx_frozen(); }
     if (cw_node_get_prop(G.water, "time_offset", &v)) cw_node_set(G.water, "time_offset", cw_val_float((float)v.f - (float)dt));
     return;
+  }
+  if (G.state == RACE_ON || G.state == RACE_GRID) {
+    for (int seat = 0; seat < PLAYERS; seat++)
+      if (cw_action_just_pressed(seat, a_view)) ride_view[seat] = (ride_view[seat] + 1) % 3;
   }
   /* a whole race on the CPU in a minute: JETSKI_SIMX=<ticks a frame> with JETSKI_SMALL (native checks; a cart has no environment) */
   { static int simx = -1;

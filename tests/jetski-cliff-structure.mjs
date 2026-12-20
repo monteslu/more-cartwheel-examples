@@ -1,6 +1,7 @@
 // A rock wall seen from a distance has big shapes, not only an even fine grain: for held cameras on a course, the contrast of 24 to 96 px forms against the contrast under 5 px,
 // on rock pixels. The check cannot pass a repeated grain: a small tile cut from each picture and repeated over the rectangle must read low. It says nothing about beauty: look at the pictures.
 //   node tests/jetski-cliff-structure.mjs [cart] [--expect-low: this cart is the control, it must fail]: GL and WebGPU on the one cart, pictures in out/cliff-structure
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -44,9 +45,9 @@ await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json
 let fail = 0;
 for (const GL of [false, true]) {
 console.log(GL ? 'GL' : 'WebGPU');
-await call('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(GL ? { wgpu: false } : {}) });
+await call('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, gpuPower: 'low-power', ...(GL ? { wgpu: false } : {}) });
 const cmd = (text) => call('wasm', { op: 'command', text });
-await call('frame', { op: 'step', frames: 20 });
+await waitForJetski(call);
 await cmd('mode 1');
 for (const [level, views] of Object.entries(VIEWS)) {
   await cmd(`course ${level}`); await cmd('race'); await call('frame', { op: 'step', frames: 30 });

@@ -1,9 +1,10 @@
-// The computer riders ride on their own ratings and in deep water, on the CPU with a software GL: a championship race on
+// The computer riders ride on their own ratings and in deep water, in fixed-clock CPU simulation: a championship race on
 // Crater Atoll, the computer in the player's seat too (sw autosteer 1). Each rival's pump, top speed, turn and trick speed
 // (rider.k) are the multipliers its rider's bars give (the cast: game.h RIDER_STATS), not the even 3s; and off the plane
 // a rival settles into the water: the deepest a rival under 4 m/s has sat is at least 0.3 m (on top of the water it sits about 0.22 m in).
 // Control: sw ai_rated 0 (the computer riders on even ratings and on top of the water, as before) must fail both.
 //   node tests/jetski-rivals.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -14,7 +15,7 @@ mkdirSync(OUT, { recursive: true });
 function run(cmds, frames, tag) {
   const state = join(OUT, tag + '.json'), input = join(OUT, 'i.json');
   writeFileSync(input, JSON.stringify([{ frame: 4, buttons: [] }]));
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--shot', join(OUT, tag + '.png'), '--start-cmds', cmds, '--exe', EXE],
+  const r = spawnSync('node', [TOOL, '--host', 'native', ...simulationArgs(join(OUT, tag + '.png')), '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--start-cmds', cmds, '--exe', EXE],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '400000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-400), r.stderr.slice(-600)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

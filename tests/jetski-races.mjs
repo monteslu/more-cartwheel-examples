@@ -1,6 +1,7 @@
-// A whole race on every course by computer riders, on the CPU with a software GL: nobody stuck, nobody off the course for long, buoys passed. Its numbers against those
+// A whole race on every course by computer riders, in CPU simulation: nobody stuck, nobody off the course for long, buoys passed. Its numbers against those
 // against BEFORE, computer riders' missed buoys when this was written: a change to the courses must not cost buoys. On a course with big ramps the rivals take them. Control: a race cut short has not finished.
 //   node tests/jetski-races.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -10,7 +11,7 @@ mkdirSync(OUT, { recursive: true });
 const C = ['Crater Atoll', 'Cold Sound', 'Red Reach', 'Iron Quay', 'Gale Bank'], BEFORE = [16, 18, 22, 11, 5], STUCK_TICKS = 60, BIG = [1, 1, 0, 1, 1];
 function run(lv, ticks) {
   const state = join(OUT, `r${lv}.json`), frames = Math.ceil(ticks / (SIMX + 1)) + 4;
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski_auto', '--frames', String(frames), '--state', state, '--shot', join(OUT, `r${lv}.png`), '--start-cmds', `${process.env.JETSKI_EXTRA || ''}course ${lv};no_dq 1;race`, '--exe', join(ROOT, 'build/native/games/jetski/jetski_auto')],
+  const r = spawnSync('node', [TOOL, '--host', 'native', '--app', 'jetski_auto', '--frames', String(frames), '--state', state, ...simulationArgs(join(OUT, `r${lv}.png`)), '--start-cmds', `${process.env.JETSKI_EXTRA || ''}course ${lv};no_dq 1;race`, '--exe', join(ROOT, 'build/native/games/jetski/jetski_auto')],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', JETSKI_SIMX: String(SIMX), SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '280000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-400), r.stderr.slice(-600)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

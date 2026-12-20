@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.70.6
+
+- Nearby fish follow individual waves and spread out as they feed.
+  The visibility test compares the same race tick across three replays
+  to distinguish the school from moving spray and reflections.
+
+- Fourteen Jetski gameplay checks now use fixed-clock CPU simulation.
+  Set `JETSKI_RENDER_CHECKS=1` to compare with software GL.
+- Wait for live simulation before measuring the minimap and cliff faces.
+  Measure dive recovery from first resurfacing so later waves cannot
+  postpone the speed check.
+
+- In Jetski, cycle from the original chase camera to rider-eye and wide
+  views with the left shoulder. Each player chooses their own view.
+- New waterfront materials and construction details include thatched
+  eaves and timber framing on Crater Atoll, red board siding and white
+  window frames on Cold Sound, and weathered metal at Iron Quay.
+
+- The starting lagoon on Crater Atoll now carries more swell under the
+  racers. The ramps still have sheltered approaches. Choose Calm for a
+  gentler ride.
+- Jetski keeps submerged hulls and riders visible on Very Low, Low and
+  Medium. These presets draw the underwater view at reduced resolution.
+- Updated the engine SDK and generated shader tables to v0.263.0.
+
 ## 0.70.5
 
 - Jetski riders wear dark webbing over the flotation panels with shoulder

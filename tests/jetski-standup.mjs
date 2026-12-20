@@ -12,6 +12,7 @@
 //   rumble: the stand-up's tricks on the water answer on the pad (feedback counts), and nothing flashes: no new light.
 // Frames from the race camera are kept in out/jetski-standup to look at.
 //   node tests/jetski-standup.mjs [--gl] [--webgpu] [--cart <path>] [--baseline <main's jetski_auto.wasc>]
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -45,9 +46,9 @@ let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 /* a deterministic load: the same frames are the same ticks on every run (the measures are the same bits run to run) */
 const load = async (backend) => {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, ...(backend === 'gl' ? { wgpu: false } : {}) });
+  const l = await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, ...(backend === 'gl' ? { wgpu: false } : {}) });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  return (await step(20)).frameCount;
+  await waitForJetski(tool);
 };
 /* the whole handling run as one timeline, from the frame after the setup commands */
 async function handling(backend, craft) {
@@ -194,7 +195,7 @@ const BASE = arg('--baseline', '');
 if (BASE) {
   const auto = join(dirname(CART), 'jetski_auto.wasc'), h = {};
   for (const [name, cart, pre] of [['main', resolve(BASE), ''], ['sit-down', auto, ''], ['stand-up', auto, 'craft 1']]) {
-    await tool('loadMedia', { platform: 'wasmcart', path: cart, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60 });
+    await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: cart, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60 });
     await step(2);
     if (pre) await cmd(pre);
     await step(1798);

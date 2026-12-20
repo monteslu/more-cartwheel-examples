@@ -64,7 +64,7 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 const f2 = (v) => (+v).toFixed(2);
 /* a fresh race on Crater Atoll at speed, the throttle held for a stretch of frames, then a picture */
 async function ride(backend, pre, frames, shot, extra = []) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, wgpu: backend === 'webgpu' });
+  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, isolatedSave: true, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, wgpu: backend === 'webgpu' });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
   await tool('frame', { op: 'step', frames: 120 });
   for (let k = 0; k < 120 && +(await rd('cw.loading')) !== 0; k++) await tool('frame', { op: 'step', frames: 30 });

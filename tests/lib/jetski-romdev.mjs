@@ -39,7 +39,7 @@ export function client(name) {
       /* a busy shared server can drop a host it has just loaded: load again, a few times, before calling it a failure */
       let l, s;
       for (let k = 0; ; k++) {
-        l = await tool('loadMedia', { platform: 'wasmcart', path: cart, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
+        l = await tool('loadMedia', { platform: 'wasmcart', path: cart, isolatedSave: true, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
         if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
         const r = await fetch(`${ROMDEV}/tool/frame`, { method: 'POST', headers: H, body: JSON.stringify({ op: 'step', frames: 1 }) });
         requests++;

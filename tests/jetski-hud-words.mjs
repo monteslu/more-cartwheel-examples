@@ -4,6 +4,7 @@
 //   The next buoy's distance never stands under a word: on every course the countdown, a big ramp with a trick and with a tail-first wipeout, and wipeouts along the course with the next buoy ahead, counting frames its box meets a word's box.
 //   Control: label_old 1 (the distance where it stood before) must meet a word in the same rides.
 //   node tests/jetski-hud-words.mjs [--gl] [--webgpu] [--cart <path>] [--pop-only]
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -44,30 +45,30 @@ const rdAll = async (names) => {
   for (const f of st.fields || []) if (names.includes(f.name)) o[f.name] = +(f.values ?? f.value);
   return o;
 };
-/** the gas held until the craft has been in the air 0.2 s (a look every 6 frames); the frames it took, or -1 */
+// The lagoon can lift a rider briefly before the ramp. Require an actual
+// flight above the surface, then 0.2 s in the air. Poll inside romdev.
+const until = (p, frames, field, atLeast, fields) => tool('input', { op: 'sequence',
+  steps: [{ input: { ports: [p] }, frames }], fields, stopWhen: { field, atLeast } });
 async function untilAir(p, cap) {
-  for (let f = 0; f < cap; f += 6) {
-    if ((await rdAll(['p0.air_time']))['p0.air_time'] > 0.2) return f;
-    await hold([[p, 6]]);
-  }
-  return -1;
+  const start = +(await rd('fly.flights'));
+  const flight = await until(p, cap, 'fly.flights', start + 1, ['p0.air_time']);
+  if (!flight.stopped || flight.framesRun >= cap) return -1;
+  if (+flight.fields['p0.air_time'] > 0.2) return flight.framesRun;
+  const air = await until(p, cap - flight.framesRun, 'p0.air_time', 0.201, ['fly.land_tick']);
+  return air.stopped && !+air.fields['fly.land_tick'] ? flight.framesRun + air.framesRun : -1;
 }
 let fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); if (!ok) fail++; };
 // up a ramp to a finished trick, and the frame its word is up: the gas to the flight, the trick (west with the stick
-// back for 6 ticks, the stick held to 30), then the gas until the trick's word is up, looking every 6 frames
+// back for 6 ticks, the stick held to 30), then the gas until the trick's word is up, stopping on the frame it registers
 async function trick(lv, ramp) {
   await pad({}); await cmd(`course ${lv}`); await cmd('no_dq 1'); await cmd('swell 0.5'); await cmd('race'); await step(4); await cmd(`ramp ${ramp} 50`);
   const air = await untilAir({ south: true }, 700);
-  if (air < 0) { await pad({}); return false; }
+  if (air < 0 || air + 30 >= 700) { await pad({}); return false; }
   await hold([[{ south: true, west: true, axes: { lx: 0, ly: 1 } }, 6], [{ south: true, axes: { lx: 0, ly: 1 } }, 24]]);
-  for (let f = air + 30; f < 700; f += 6) {
-    const r = await rdAll(['hud.pop_n', 'p0.tricks']);
-    if (r['hud.pop_n'] > 0 && r['p0.tricks'] > 0) { await pad({}); return true; }
-    await hold([[{ south: true }, 6]]);
-  }
+  const trick = await until({ south: true }, 700 - air - 30, 'p0.tricks', 1, ['hud.pop_n']);
   await pad({});
-  return false;
+  return !!trick.stopped && +trick.fields['hud.pop_n'] > 0;
 }
 async function popWords(backend, tag, lv, ramp, pre) {
   if (pre) await cmd(pre);
@@ -84,9 +85,9 @@ async function popWords(backend, tag, lv, ramp, pre) {
 }
 for (const backend of BACKENDS) {
   console.log(`--- ${backend}`);
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
+  const l = await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, deterministicSeed: 1, deterministicStepMs: 1000 / 60, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await step(20);
+  await waitForJetski(tool);
   const lv0 = COURSE_IDS.indexOf('atoll'), big0 = readCourse('atoll').ramps.findIndex((r) => r[5] > 0);
   const on = await popWords(backend, 'fixed', lv0, big0);
   check('a trick word is up before the restart', on.up && on.before > 0 && on.up2 && on.before2 > 0, `${on.before} and ${on.before2} words`);
@@ -94,6 +95,7 @@ for (const backend of BACKENDS) {
   check('a new race: no word over it', on.after2 === 0, `${on.after2} words`);
   const ctl = await popWords(backend, 'control', lv0, big0, 'sw pop_keep 1');
   await cmd('sw pop_keep 0');
+  check('control: both tricks produced words before reset', ctl.up && ctl.before > 0 && ctl.up2 && ctl.before2 > 0, JSON.stringify(ctl));
   check('control: pop_keep 1, the word carries over', ctl.after > 0 && ctl.after2 > 0, `${ctl.after} and ${ctl.after2} words`);
   if (POP_ONLY) continue;
   await pad({});

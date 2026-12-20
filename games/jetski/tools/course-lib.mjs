@@ -5,6 +5,7 @@
 //   height(x, z)      the ground, metres over the rest level of the sea
 //   paint(p)          [base layer, over layer, blend 0..255] at p = { x, z, y, slope }
 //   mask(p)           how free the swell is here, 0..1, p = { x, z, y, r0 }
+//   rampMask(r, along, across)  optional local swell multiplier around ramp r, distances in metres
 //   maps              name: density 0..1 at p = { x, z, y, slope }, for the scatter
 //   placed({ground, pointAt, LEN})  things set by hand on a grid, not scattered: { model, x, z, yaw, scale, solid: [half length, half width], floats }; placed_models names them for the pack
 //   keep_clear(x, z)  no buoy or ramp here
@@ -198,8 +199,13 @@ export function makeCourse(def) {
     const x = ((i + 0.5) / MN - 0.5) * SIZE, z = ((j + 0.5) / MN - 0.5) * SIZE;
     let pad = 1;
     for (const r of rp) {
-      const dx = x - r.x, dz = z - r.z, al = clamp(dx * r.dx + dz * r.dz, -60, 30), d = Math.hypot(dx - r.dx * al, dz - r.dz * al);
-      pad = Math.min(pad, lerp(0.14, 1, smooth(28, 80, d)));
+      const dx = x - r.x, dz = z - r.z, along = dx * r.dx + dz * r.dz;
+      const local = def.rampMask?.(r, along, dx * r.dz - dz * r.dx);
+      if (local != null) pad = Math.min(pad, local);
+      else {
+        const al = clamp(along, -60, 30), d = Math.hypot(dx - r.dx * al, dz - r.dz * al);
+        pad = Math.min(pad, lerp(0.14, 1, smooth(28, 80, d)));
+      }
     }
     M[j * MN + i] = def.mask({ x, z, y: hWorld(x, z), r0: Math.hypot(x, z) }) * pad;
   }

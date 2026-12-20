@@ -1,10 +1,11 @@
-// Steering that eases in, on the CPU with a software GL (the sit-down, open water, a small swell, full throttle).
+// Steering that eases in, in fixed-clock CPU simulation (the sit-down, open water, a small swell, full throttle).
 //   Six tenths of the stick puts the bars at most 45 % over (a squared response: 0.36), so a nudge corrects without a
 //   twitch; the whole stick still turns the hull as hard as before. Control: sw steer_curve 0 (the stick straight
 //   through, 0.6) must fail that bound.
 //   No weave: one correction on the d-pad (a quarter second), then hands off; over the next 3 s the hull's turn changes
 //   direction at most once (p0.yaw_flips counts sign changes of the yaw rate over 0.08 rad/s).
 //   node tests/jetski-steer.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -15,7 +16,7 @@ mkdirSync(OUT, { recursive: true });
 function run(cmds, frames, script) {
   const state = join(OUT, 's.json'), input = join(OUT, 'i.json');
   writeFileSync(input, JSON.stringify(script));
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--shot', join(OUT, 's.png'), '--start-cmds', cmds, '--exe', EXE],
+  const r = spawnSync('node', [TOOL, '--host', 'native', ...simulationArgs(join(OUT, 's.png')), '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--start-cmds', cmds, '--exe', EXE],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '400000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-400), r.stderr.slice(-600)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

@@ -18,6 +18,10 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), OUT = join(ROOT, 'out/waterline');
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
+// Use --quality low --course 0 for a fixed preset on the opening course.
+const QUALITY = arg('--quality', 'high'), COURSE = arg('--course', 'all');
+const level = ['verylow', 'low', 'medium', 'high', 'ultra'].indexOf(QUALITY);
+if (level < 0) throw new Error('Unknown quality ' + QUALITY);
 const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/jetski.wasc')));
 const SINK = +arg('--sink', 0.45), UP = 2.2, OUTM = 3;
 const PX_PER_M = 1080 / (2 * Math.hypot(UP, OUTM) * Math.tan(31 * Math.PI / 180)), PX_CM = PX_PER_M * (OUTM / Math.hypot(UP, OUTM)) / 100;
@@ -25,6 +29,7 @@ const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes(
 // (course, name, the least that shows 2 cm under the line: clear water barely changes it; the harbour's murky water at dusk
 // takes most of it within a few centimetres, as real murky water does, but a cut shows nothing)
 const COURSES = [[0, 'atoll', 0.6], [2, 'Red Reach', 0.25], [3, 'harbour', 0.25]], MOMENTS = 4;
+if (COURSE !== 'all' && !COURSES.some(([id]) => String(id) === COURSE)) throw new Error('Unknown course ' + COURSE);
 mkdirSync(OUT, { recursive: true });
 const H = { 'Content-Type': 'application/json', 'x-romdev-session': process.env.JETSKI_SESSION || 'jetski-waterline', 'x-romdev-agent': 'jetski-waterline' };
 const bye = async (code) => { try { await fetch(ROMDEV_URL + '/tool/host', { method: 'POST', headers: H, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {} process.exit(code); };
@@ -81,12 +86,14 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 /* one course: MOMENTS held moments 37 frames apart, each a pair (the control's pair takes the dry picture of the same
    moment the first run made: a deterministic load, the same simulation) */
 async function measure(backend, tag, course, dryFrom, env) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, wgpu: backend === 'webgpu', ...(env ? { firstCommand: env } : {}) });
+  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, isolatedSave: true, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, wgpu: backend === 'webgpu', ...(env ? { firstCommand: env } : {}) });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
   await tool('frame', { op: 'step', frames: 120 });
   for (let k = 0; k < 120 && +(await rd('cw.loading')) !== 0; k++) await tool('frame', { op: 'step', frames: 30 });
-  for (const c of ['sw life 0', `course ${course}`, 'craft 0', 'wxsw force 0', 'trial 1', `sw sink ${SINK}`]) await cmd(c);
+  for (const c of [`quality ${QUALITY}`, 'sw life 0', `course ${course}`, 'craft 0', 'wxsw force 0', 'trial 1', `sw sink ${SINK}`]) await cmd(c);
   await tool('frame', { op: 'step', frames: 60 });
+  const actual = +(await rd('cw.quality'));
+  check(`${backend} ${tag} course ${course} uses ${QUALITY}`, actual === level, String(actual));
   const res = [];
   for (let m = 0; m < MOMENTS; m++) {
     await cmd('sw freeze 0');
@@ -108,6 +115,7 @@ async function measure(backend, tag, course, dryFrom, env) {
 }
 for (const backend of BACKENDS) {
   for (const [course, name, least] of COURSES) {
+    if (COURSE !== 'all' && String(course) !== COURSE) continue;
     const inRange = (v) => v >= least;
     const now = await measure(backend, 'now', course), old = await measure(backend, 'old', course, true, 'env CW_TEST_WATER_CONTACT=old CW_TEST_WATER_REST_CLIP=1');
     const fmt = (r) => r.map((s) => `${s.v.toFixed(2)} (${s.n})`).join(', ');

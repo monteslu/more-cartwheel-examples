@@ -13,6 +13,7 @@
 // --assist: the menu's steering assist on ('sw assist 1'); the hands-off rider (the d-pad never touched) must then race
 // the marks too, 6 or more passed and at most one missed in the 45 s (without it, the same rider is the control that fails).
 //   node tests/jetski-newcomer.mjs [--gl] [--webgpu] [--cart <path>] [--craft sit|stand|both] [--finish] [--weather n]
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -58,10 +59,10 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 
 async function run(backend, steer, STAND) {
   const SECONDS = LIMIT(STAND);
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
+  const l = await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
   await step(180);
-  for (let k = 0; k < 120 && +(await rd('cw.loading')) !== 0; k++) await step(30); /* the loading screen, on a slow host */
+  await waitForJetski(tool);
   const page0 = +(await rd('menu.page'));
   /* --weather n: the day's weather, the one setup request (the course card puts it on the screen); the rest is the pad */
   if (WEATHER !== null) await tool('wasm', { op: 'command', text: `weather ${WEATHER}` });

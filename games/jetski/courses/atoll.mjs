@@ -74,9 +74,18 @@ return {
   },
   // how free the swell is: open sea 1; it dies in the lagoon's shelter and as the floor shoals
   mask({ x, z, y, r0 }) {
-  const open = smooth(250, 400, r0 + (fbm(x * 0.004, z * 0.004, 2, 71) - 0.5) * 60);
-  const shoal = smooth(-0.8, -8, y);
-    return Math.max(0.05, Math.max(open, 0.26) * shoal);
+    const open = smooth(250, 400, r0 + (fbm(x * 0.004, z * 0.004, 2, 71) - 0.5) * 60);
+    // Wind crosses the southern lagoon from the starting grid to the east
+    // pass. Keep the northern return sheltered and the open sea unchanged.
+    const fetch = smooth(-40, 115, z + 0.24 * x) * (1 - smooth(230, 360, r0));
+    const shoal = smooth(-0.8, -8 + 4.2 * fetch, y);
+    return Math.max(0.05, Math.max(open, 0.26 + 0.36 * fetch) * shoal);
+  },
+  // Protect the launch face without flattening the racing line 20 m to its side.
+  rampMask(r, along, across) {
+    if (r.z < 65 || Math.hypot(r.x, r.z) > 250) return;
+    const d = Math.hypot(along - clamp(along, -31, 12), across);
+    return lerp(0.10, 1, smooth(10, 41, d));
   },
   maps: {
     palms({ x, z, y, slope }) {

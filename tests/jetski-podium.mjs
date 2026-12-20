@@ -50,7 +50,7 @@ async function podium(backend, course, { place = 1, pre = [], craft = 0, shot = 
 }
 for (const backend of BACKENDS) {
   console.log(`--- ${backend}`);
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
+  const l = await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
   await tool('frame', { op: 'step', frames: 3720 }); /* the load and its warm-up, as the old loop ran (cw.loading is an array: its wait for 0 always ran out) */
   for (const course of COURSES) {

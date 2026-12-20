@@ -1309,6 +1309,10 @@ static void chase(int seat, float dt) {
   /* the stand-up: low and close, straight behind, the hull under and ahead of the rider */
   float side_off = 0;
   if (g_craft == CRAFT_STAND) back -= 0.4f, up += 0.6f;
+  if (ride_view[seat] == 2 && c->finish <= 0) {
+    back += 3.8f;
+    up += 2.25f;
+  }
   /* a flip turns the whole craft over in front of the camera, and from straight behind it is only the hull's bottom. Swing out to the side for it, so craft and
    * rider are seen going round together in profile, and look at the craft */
   static float off_s[2];
@@ -1494,6 +1498,28 @@ static bool to_screen(t3_vec3 p, t3_vec3 cp, t3_vec3 f, t3_vec3 r, t3_vec3 u, fl
   return true;
 }
 static t3_vec3 cpt(t3_quat q, t3_vec3 at, float x, float y, float z) { t3_vec3 v = t3_vec3_apply_quat((t3_vec3){ x, y, z }, q); return (t3_vec3){ v.x + at.x, v.y + at.y, v.z + at.z }; }
+/* Apply the eye view after posing, with the same interpolation as the hull.
+ * Keep the horizon stable and the chase running behind it so a spill, dive
+ * or trick can cut cleanly to an outside view. */
+static bool visor_view(int seat, float a, t3_vec3 *eye, t3_vec3 *target) {
+  const craft *c = &G.c[seat];
+  if (ride_view[seat] != 1 || (G.state != RACE_GRID && G.state != RACE_ON) ||
+      c->spill > 0 || c->dive_t > 0 || c->finish > 0 || c->trick_kind || g_peek_on || g_podium_on) return false;
+  float yaw = lerp_angle(c->pyaw, c->yaw, a), pitch = lerp_angle(c->ppitch, c->pitch, a);
+  t3_quat q = craft_quat(yaw, pitch, lerp_angle(c->proll, c->roll, a));
+  t3_vec3 at = { lerpf(c->px,c->x,a), lerpf(c->py,c->y,a), lerpf(c->pz,c->z,a) };
+  float width = rider_scale[seat][0];
+  bool stand = g_craft == CRAFT_STAND;
+  t3_vec3 p = rider_eye[seat];
+  *eye = cpt(q, at, p.x*width, p.y*rider_scale[seat][1] + (stand ? STAND_LIFT : SIT_RIDER_Y),
+             p.z*width + (stand ? 0 : SIT_RIDER_Z));
+  float water = cw_water_height_at(G.water, eye->x, eye->z, G.wt);
+  eye->y = fmaxf(eye->y, water + .34f);
+  float sy, cy;
+  cw_sincos(yaw, &sy, &cy);
+  *target = (t3_vec3){ eye->x + sy*10, eye->y - 1.55f + 2.4f*sinf(pitch), eye->z + cy*10 };
+  return true;
+}
 static void stand_screen(t3_vec3 cp, t3_vec3 lp, float fov, float a) {
   const craft *c = &G.c[0];
   if (g_craft != CRAFT_STAND || G.state != RACE_ON || g_peek_on || c->spill > 0 || c->dive_t > 0 || c->finish > 0) return;
@@ -1741,6 +1767,7 @@ void view_sync(double alpha) {
     if (g_cam_cut && !g_peek_on && G.state != RACE_ATTRACT && cp.y < h + 0.8f) cp.y = h + 0.8f;
     if (G.state != RACE_ATTRACT && cp.y < h) g_cam_drawn_under++; }
   t3_vec3 lp = { lerpf(G.look_prev[0], G.look[0], a), lerpf(G.look_prev[1], G.look[1], a), lerpf(G.look_prev[2], G.look[2], a) };
+  bool visor = visor_view(0, a, &cp, &lp);
   cw_node3d_set_position(G.clouds, (t3_vec3){ cp.x, 0, cp.z });
   {
     cw_sky_state sk;
@@ -1757,13 +1784,14 @@ void view_sync(double alpha) {
   if (g_peek_on) { cp = (t3_vec3){ g_peek[0], g_peek[1], g_peek[2] }; lp = (t3_vec3){ g_peek[3], g_peek[4], g_peek[5] }; }
   cw_node3d_set_position(G.camera, cp);
   { /* the up the camera keeps, leaned about its line of sight */
-    float roll = g_peek_on || G.state == RACE_ATTRACT ? 0.0f : lerpf(G.cam_roll_prev, G.cam_roll, a);
+    float roll = visor || g_peek_on || G.state == RACE_ATTRACT ? 0.0f : lerpf(G.cam_roll_prev, G.cam_roll, a);
     float fx = lp.x - cp.x, fz = lp.z - cp.z, fl = sqrtf(fx * fx + fz * fz);
     t3_vec3 upv = { 0, 1, 0 };
     if (fl > 1e-3f && roll != 0) { float rx = -fz / fl, rz = fx / fl; upv = (t3_vec3){ rx * sinf(roll), cosf(roll), rz * sinf(roll) }; }
     cw_node3d_look_at(G.camera, lp, upv); }
-  if (G.cam_fov > 1) cw_node_set(G.camera, "fov", cw_val_float(lerpf(G.cam_fov_prev > 1 ? G.cam_fov_prev : G.cam_fov, G.cam_fov, a)));
-  stand_screen(cp, lp, lerpf(G.cam_fov_prev > 1 ? G.cam_fov_prev : G.cam_fov, G.cam_fov, a), a);
+  float view_fov = visor ? 79.0f : lerpf(G.cam_fov_prev > 1 ? G.cam_fov_prev : G.cam_fov, G.cam_fov, a);
+  if (G.cam_fov > 1) cw_node_set(G.camera, "fov", cw_val_float(view_fov));
+  stand_screen(cp, lp, view_fov, a);
   /* split screen: the second player's camera beside the first (the pipeline draws one view each, side by side) */
   { static int views = 1;
     int want = SPLIT ? 2 : 1;
@@ -1787,12 +1815,13 @@ void view_sync(double alpha) {
       t3_vec3 c2 = { lerpf(G.cam_prev[0], G.cam[0], a), lerpf(G.cam_prev[1], G.cam[1], a), lerpf(G.cam_prev[2], G.cam[2], a) };
       t3_vec3 l2 = { lerpf(G.look_prev[0], G.look[0], a), lerpf(G.look_prev[1], G.look[1], a), lerpf(G.look_prev[2], G.look[2], a) };
       { float h = cw_water_height_at(G.water, c2.x, c2.z, G.wt); if (g_cam_cut && c2.y < h + 0.8f) c2.y = h + 0.8f; }
-      float roll = lerpf(G.cam_roll_prev, G.cam_roll, a), fx = l2.x - c2.x, fz = l2.z - c2.z, fl = sqrtf(fx * fx + fz * fz);
+      bool visor2 = visor_view(1, a, &c2, &l2);
+      float roll = visor2 ? 0.0f : lerpf(G.cam_roll_prev, G.cam_roll, a), fx = l2.x - c2.x, fz = l2.z - c2.z, fl = sqrtf(fx * fx + fz * fz);
       t3_vec3 upv = { 0, 1, 0 };
       if (fl > 1e-3f && roll != 0) { float rx = -fz / fl, rz = fx / fl; upv = (t3_vec3){ rx * sinf(roll), cosf(roll), rz * sinf(roll) }; }
       cw_node3d_set_position(cam2_n, c2);
       cw_node3d_look_at(cam2_n, l2, upv);
-      if (G.cam_fov > 1) cw_node_set(cam2_n, "fov", cw_val_float(lerpf(G.cam_fov_prev > 1 ? G.cam_fov_prev : G.cam_fov, G.cam_fov, a)));
+      if (G.cam_fov > 1) cw_node_set(cam2_n, "fov", cw_val_float(visor2 ? 79.0f : lerpf(G.cam_fov_prev > 1 ? G.cam_fov_prev : G.cam_fov, G.cam_fov, a)));
       cam_swap(&cam_p2);
     } }
 }

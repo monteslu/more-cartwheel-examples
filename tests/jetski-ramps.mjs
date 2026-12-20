@@ -3,6 +3,7 @@
 // water (a rider climbs on from the sea), the top clear of the water. Control: lifted 60 m, the check must see gaps. The jump: the same
 // approach at different moments of the sea gives the same air; control: decks that tip with the swell do not.
 //   node tests/jetski-ramps.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -15,7 +16,7 @@ function run(cmds, ticks, buttons = []) {
   const tag = 'r' + n++, state = join(OUT, tag + '.json'), input = join(OUT, tag + '.input.json'), frames = Math.ceil(ticks / (SIMX + 1)) + 4;
   // (after the commands: South pressed while the menu is still up starts a race on the menu's course, and these runs were all on the first course)
   writeFileSync(input, JSON.stringify([{ frame: cmds.split(';').length + 3, buttons }]));
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--shot', join(OUT, tag + '.png'), '--start-cmds', cmds, '--exe', process.env.JETSKI_EXE || join(ROOT, 'build/native/games/jetski/jetski')], {
+  const r = spawnSync('node', [TOOL, '--host', 'native', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, ...simulationArgs(join(OUT, tag + '.png')), '--start-cmds', cmds, '--exe', process.env.JETSKI_EXE || join(ROOT, 'build/native/games/jetski/jetski')], {
     cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26,
     env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', JETSKI_SIMX: String(SIMX), SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '280000' },
   });

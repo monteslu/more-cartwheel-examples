@@ -135,7 +135,7 @@ static bool other_stretch(float x, float z, float s, float clear) {
 static void place(void) {
   school_n = flock_n = 0;
   uint32_t lv = (uint32_t)G.level + 1;
-  /* schools: one in each sixteenth of the course, beside the line in water at least 1.4 m deep; they swim half a metre under the surface, where the clear water shows them */
+  /* schools: one in each sixteenth of the course, beside the line in water at least 1.4 m deep; the fish feed near the surface */
   for (int k = 0; k < SCHOOLS; k++) {
     float s0 = ((float)k + 0.5f) / SCHOOLS * COURSE_LEN;
     for (int tr = 0; tr < 80; tr++) {
@@ -252,7 +252,7 @@ void life_course_apply(cw_node root) {
   }
   /* the look by the switch: bright schools by default (gold and silver, a sheen), the old dark backs with fish_old */
   if (g_fish_old) fm->color = (t3_color){ 0.019f, 0.037f, 0.047f }, fm->roughness = 0.4f, fm->metalness = 0.2f, fm->emissive = (t3_color){ 0, 0, 0 };
-  else fm->color = (t3_color){ 0.95f, 0.72f, 0.16f }, fm->roughness = 0.3f, fm->metalness = 0.35f, fm->emissive = (t3_color){ 0.12f, 0.08f, 0.01f };
+  else fm->color = (t3_color){ 0.86f, 0.33f, 0.037f }, fm->roughness = 0.26f, fm->metalness = 0.48f, fm->emissive = (t3_color){ 0.065f, 0.018f, 0.003f };
   fm->version++;
   {
     gm = t3_mesh_standard_material_new(0xeeeeea), gm->roughness = 0.85f, gm->metalness = 0;    /* feathers: matte */
@@ -346,26 +346,53 @@ void life_sync(double wt) {
     g_life[6] = 0;
     for (int k = 0; k < school_n; k++) {
       const school *sc = &S[k];
-      float surf = cw_water_height_at(G.water, sc->x, sc->z, wt), mid = surf - (g_fish_old ? 0.22f : 0.03f) + g_fish_lift; /* (their backs just in the surface: under it, at a racing camera's low angle, the sea's mirror hides them) */ /* just under: the see-through water shows what is in its top half metre */
+      /* A school's diameter can span a crest and a trough. Blend to
+         individual wave heights near either camera without paying for
+         every distant fish or snapping at the edge of the near field. */
+      float center = cw_water_height_at(G.water, sc->x, sc->z, wt), local = 0;
+      if (!g_fish_old) for (int i = 0; i < g_players; i++) {
+        float dx = G.c[i].x - sc->x, dz = G.c[i].z - sc->z;
+        local = fmaxf(local, fminf(1, (3600 - dx * dx - dz * dz) / 2000));
+      }
       float e = sc->scatter * sc->scatter * (3 - 2 * sc->scatter); /* eased: a burst out, a slow drift back */
       for (int f = 0; f < FISH; f++) {
         const float *q = fish_k[k][f];
         float a = q[0] + sc->phase, r = sc->r * q[1];
-        float x = sc->x + cosf(a) * r, z = sc->z + sinf(a) * r, y = mid + q[2];
+        /* Overlapping feeding paths, with different centres and rates of
+           turn. Use the tangent for the nose so the fish do not slide
+           sideways as the school spreads out and folds back together. */
+        float x = sc->x, z = sc->z, aspect = 1;
+        if (!g_fish_old) {
+          x += sc->r * (q[3] - 0.53f) * 9;
+          z += sc->r * q[2] * 9;
+          a += sc->phase * (q[1] - 0.78f) * 0.6f;
+          aspect = 0.88f + 2.5f * q[2];
+          r *= 1.84f;
+        }
+        float ca = cosf(a), sa = sinf(a);
+        x += ca * r;
+        z += sa * r * aspect;
         /* scattered: out from the craft that came by and down */
         float ox = x - sc->ax, oz = z - sc->az, ol = sqrtf(ox * ox + oz * oz) + 1e-3f;
-        x += ox / ol * 5.5f * e * q[1], z += oz / ol * 5.5f * e * q[1], y -= 0.35f * e;
+        x += ox / ol * 5.5f * e * q[1], z += oz / ol * 5.5f * e * q[1];
+        float surf = center;
+        if (local > 0) surf += local * (cw_water_height_at(G.water, x, z, wt) - center);
+        /* Stagger surface feeding. The back breaks the water briefly,
+           and the school dives as the craft scatters it. */
+        float feed = sinf(sc->phase * (4 + 3 * q[1]) + 31 * q[3] + a);
+        float depth = g_fish_old ? 0.22f - q[2] : 0.025f - 0.45f * q[2] - 0.125f * feed;
+        float y = surf - depth + g_fish_lift - 0.35f * e;
         y = fmaxf(y, sc->bed + 0.3f);
         /* startled: half the school leaps clear of the water one after another, nose up then down, in the first second
            and a half after it is startled (what you see of a school from a racing craft: the water itself hides fish a few
            metres off) */
-        float pitch = 0;
+        float pitch = g_fish_old ? 0 : 0.14f * sinf(a + 15 * q[1] + sc->phase * 5);
         if (sc->st >= 0 && !(f & 1)) {
           float u = (sc->st - 0.09f * (float)(f / 2)) / 0.55f;
           if (u > 0 && u < 1) { y = fmaxf(y, surf - 0.2f) + 1.1f * q[1] * sinf(3.14159f * u); pitch = -0.9f * cosf(3.14159f * u); }
         }
-        /* heading along the ring (anticlockwise), turned out when fleeing, with a swimming wag */
-        float yaw = turn_to(cw_atan2(-sinf(a), cosf(a)), cw_atan2(ox, oz), e) + 0.18f * sinf(sc->phase * 9.0f + (float)f);
+        /* Turn away from the craft when fleeing, with a swimming wag. */
+        float yaw = turn_to(cw_atan2(-sa, ca * aspect), cw_atan2(ox, oz), e) + 0.18f * sinf(sc->phase * 9.0f + (float)f);
         float s = q[3] * (g_fish_old ? 1.0f : 2.0f);
         bool up = y > surf + 0.05f;
         if (up) g_life[6] += 1;

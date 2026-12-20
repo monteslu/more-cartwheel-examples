@@ -12,6 +12,7 @@ static t3_object *B[RACERS][BONES];
 float rider_torso[RACERS]; /* how far forward the upper body is thrown (radians, about): the rubric's measure */
 float rider_foot_side[RACERS];
 float rider_pole[RACERS];     /* the stand-up's handlepole: radians up from lying along the hood */
+t3_vec3 rider_eye[RACERS];
 float rider_scale[RACERS][2] = { { 1, 1 }, { 1, 1 }, { 1, 1 }, { 1, 1 }, { 1, 1 }, { 1, 1 } }; /* the rider node's scale across and up (view.c) */
 float rider_foot_gap[RACERS]; /* how far a boot ends from where it was asked to stand, metres (the tray, the hood) */
 float rider_hands_gap[RACERS];/* how far a glove ends from its grip */
@@ -129,6 +130,9 @@ void rider_pose(int i, const craft *c, float alpha) {
   /* world (craft frame) joints from the bones' bind offsets */
   t3_vec3 spine = vadd(hips, qrot(qh, V(0, 0.14f, 0)));
   t3_vec3 chest = vadd(spine, qrot(qs, V(0, 0.2f, 0)));
+  /* Both rigs have the same neck and head joints. Store the visor in
+   * unscaled rider space for this interpolated pose. */
+  rider_eye[i] = vadd(vadd(chest, qrot(qc, V(0, .37f, 0))), qrot(qhead, V(0, .105f, .115f)));
   /* arms to the grips (they turn with the bars) */
   float bar = steer * 0.42f;
   float bs = sinf(bar), bc = cosf(bar);
@@ -284,6 +288,9 @@ static void rider_pose_stand(int i, const craft *c, float steer, float by) {
   B[i][HEAD]->quaternion = t3_quat_multiply(qinv(qc), qhead);
   t3_vec3 spine = vadd(hips_r, qrot(qh, V(0, 0.14f, 0)));
   t3_vec3 chest = vadd(spine, qrot(qs, V(0, 0.2f, 0)));
+  /* Both rigs have the same neck and head joints. Store the visor in
+   * unscaled rider space for this interpolated pose. */
+  rider_eye[i] = vadd(vadd(chest, qrot(qc, V(0, .37f, 0))), qrot(qhead, V(0, .105f, .115f)));
   rider_hands_gap[i] = 0;
   t3_vec3 hands_m[2];
   for (int s = 0; s < 2; s++) {

@@ -1,9 +1,10 @@
-// The cast, on the CPU with a software GL: six riders, each rated 1 to 5 for acceleration, top speed, handling, tricks and
+// The cast, in fixed-clock CPU simulation: six riders, each rated 1 to 5 for acceleration, top speed, handling, tricks and
 // weight (the bars on the title menu's Rider row). The ratings change the ride: alone on open water, full throttle down a
 // straight, each rider's top speed ranks as their top-speed bars do and the fastest is at least 5 % over the slowest; the
 // time to get up on the plane ranks as their acceleration bars do (more bars, sooner). Control: sw rider_stats 0 (every
 // rider the same) must fail the 5 % spread.
 //   node tests/jetski-cast.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -16,7 +17,7 @@ function run(cmds, ticks, tag) {
   const state = join(OUT, 's.json'), input = join(OUT, 'i.json');
   writeFileSync(input, JSON.stringify([{ frame: 4, buttons: ['south'] }]));
   const frames = ticks + 4;
-  const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--shot', join(OUT, tag + '.png'), '--start-cmds', cmds, '--exe', EXE],
+  const r = spawnSync('node', [TOOL, '--host', 'native', ...simulationArgs(join(OUT, tag + '.png')), '--app', 'jetski', '--frames', String(frames), '--input', input, '--state', state, '--start-cmds', cmds, '--exe', EXE],
     { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', SDL_AUDIODRIVER: 'dummy', CW_RUN_TIMEOUT_MS: '400000' } });
   if (r.status !== 0) { console.error(r.stdout.slice(-400), r.stderr.slice(-600)); process.exit(3); }
   return JSON.parse(readFileSync(state, 'utf8'));

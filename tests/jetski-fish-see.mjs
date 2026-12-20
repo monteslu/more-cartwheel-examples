@@ -2,9 +2,10 @@
 // the river, whose current carries the craft, nor the storm, whose whitecaps bury them): a school brought
 // 12 m ahead of the craft at rest on open water (no spray over the picture) and 3.5 m to its side, the world held still, the race camera's picture with the fish and
 // without them (sw fish_hide 1). The pixels that change by over 8 % of the luminance range, less those that change
-// between two pictures of the same held moment (the spray and the wind keep moving): at least 3000, and at least 1.4 times
-// what the old small dark school half a metre down gave (sw fish_old 1, the control that must fail the bound).
-//   node tests/jetski-fish-see.mjs [--gl] [--webgpu] [--courses 0,1,2]
+// between two identical replays at the same tick: at least 3000, and at least 1.4 times
+// what the old small dark school below the surface gave (sw fish_old 1, the control that must fail the bound).
+//   node tests/jetski-fish-see.mjs [--gl] [--webgpu] [--courses 0,1,3]
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -50,25 +51,41 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 const shot = async (path) => { await tool('frame', { op: 'stepAndShot', frames: 2, path }); return path; };
 for (const backend of BACKENDS) {
   console.log(`--- ${backend}`);
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
-  if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await tool('frame', { op: 'step', frames: 120 });
-  for (let k = 0; k < 120 && +(await rd('cw.loading')) !== 0; k++) await tool('frame', { op: 'step', frames: 30 });
-  for (const c of COURSES) {
-    const seen = {};
-    for (const old of [0, 1]) {
+  // Changing fish visibility between consecutive captures also measures
+  // animated water, wind and spray. Repeat exactly the same inputs from
+  // a fresh load, changing only the visible instance count at the end.
+  const ticks = new Map();
+  const file = (c, old, tag) => join(OUT, `${backend}-c${c}-old${old}-${tag}.png`);
+  for (const tag of ['fish', 'fish2', 'none']) {
+    const l = await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: CART,
+      deterministicSeed: 1, deterministicStepMs: 1000 / 60, gpuPower: 'low-power', wgpu: backend === 'webgpu' });
+    if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
+    const tick = await waitForJetski(tool);
+    if (tick >= 180) throw new Error('Unexpected start tick ' + tick);
+    await tool('frame', { op: 'step', frames: 180 - tick });
+    for (const c of COURSES) for (const old of [0, 1]) {
       await cmd(`sw fish_old ${old}`); await cmd('sw life 1'); await cmd(`course ${c}`); await cmd('mode 1'); await cmd('wxsw force 0'); await cmd('trial 0.05'); await cmd('sw hud 0');
       await tool('frame', { op: 'step', frames: 40 });
-      await cmd('life_here 0 12'); await tool('frame', { op: 'step', frames: 90 }); await cmd('sw freeze 1'); await tool('frame', { op: 'step', frames: 3 });
-      const a = await shot(join(OUT, `${backend}-c${c}-old${old}-fish.png`)), a2 = await shot(join(OUT, `${backend}-c${c}-old${old}-fish2.png`));
-      await cmd('sw fish_hide 1'); await tool('frame', { op: 'step', frames: 2 });
-      const b = await shot(join(OUT, `${backend}-c${c}-old${old}-none.png`));
+      await cmd('life_here 0 12'); await tool('frame', { op: 'step', frames: 90 }); await cmd('sw freeze 1');
+      await cmd('sw fish_hide ' + Number(tag === 'none'));
+      await tool('frame', { op: 'step', frames: 3 });
+      await shot(file(c, old, tag));
+      const key = c + '-' + old, now = Number(await rd('cw.tick'));
+      if (tag === 'fish') ticks.set(key, now);
+      check(`${backend} ${key} ${tag} matches tick`, now === ticks.get(key), String(now));
       await cmd('sw fish_hide 0'); await cmd('sw freeze 0'); await cmd('sw hud 1');
-      seen[old] = Math.max(0, changed(a, b) - changed(a, a2)); /* less what changes between two pictures of the same held moment (spray, wind) */
     }
-    await cmd('sw fish_old 0'); await cmd('sw life 1');
+    await tool('host', { op: 'shutdown' });
+  }
+  for (const c of COURSES) {
+    const seen = [0, 1].map(old => {
+      const [a, a2, b] = ['fish', 'fish2', 'none'].map(tag => file(c, old, tag));
+      const noise = changed(a, a2);
+      check(`${backend} course ${c} old ${old}: stable replay`, noise < 300, String(noise));
+      return Math.max(0, changed(a, b) - noise);
+    });
     check(`${backend} course ${c}: the school reads from the race camera`, seen[0] >= 3000 && seen[0] >= 1.4 * seen[1], `${seen[0]} pixels, the old school ${seen[1]}`);
   }
-  await tool('host', { op: 'shutdown' });
+
 }
 await bye(fail ? 1 : 0);

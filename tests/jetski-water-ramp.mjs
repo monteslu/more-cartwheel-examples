@@ -6,6 +6,7 @@
 // Control: v0.12.3's cart, whose ramp decks were in the refraction, must show the band: several times the pixels.
 // Pictures are kept in out/jetski-water-ramp to look at.
 //   node tests/jetski-water-ramp.mjs [--gl] [--webgpu] [--cart <path>] [--control <path>]
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -20,7 +21,7 @@ const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes(
 const BOX = { x0: 100, x1: 1700, y0: 260, y1: 900 }, GO = { x0: 800, x1: 1120, y0: 330, y1: 520 }, STAND = { x0: 40, x1: 380, y0: 230, y1: 460 }; /* clear of the HUD (STAND: the standings column down the left) */
 const MAX_NEW = 4000, RATIO = 3; /* pixels, and how many times the control must show */
 mkdirSync(OUT, { recursive: true });
-if (!existsSync(CONTROL)) { mkdirSync(dirname(CONTROL), { recursive: true }); const r = spawnSync('gh', ['release', 'download', 'v0.12.3', '-R', 'monteslu/more-cartwheel-examples', '-p', 'jetski.wasc', '-D', dirname(CONTROL)], { encoding: 'utf8' }); if (r.status) { console.error(r.stderr); process.exit(3); } }
+if (!existsSync(CONTROL)) { mkdirSync(dirname(CONTROL), { recursive: true }); const r = spawnSync('gh', ['release', 'download', 'v0.12.3', '-R', 'monteslu/more-cartwheel-examples', '-p', 'jetski.wasc', '-D', dirname(CONTROL)], { encoding: 'utf8' }); if (r.status !== 0 || !existsSync(CONTROL)) { console.error("Missing control cart", CONTROL, r.error?.message ?? r.stderr); process.exit(3); } }
 const H = { 'Content-Type': 'application/json', 'x-romdev-session': process.env.JETSKI_SESSION || 'jetski-water-ramp', 'x-romdev-agent': 'jetski-water-ramp' };
 async function bye(code) {
   try { await fetch(ROMDEV_URL + '/tool/host', { method: 'POST', headers: H, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {}
@@ -40,9 +41,9 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 const dist = (a, b, k) => Math.abs(a.rgba[k] - b.rgba[k]) + Math.abs(a.rgba[k + 1] - b.rgba[k + 1]) + Math.abs(a.rgba[k + 2] - b.rgba[k + 2]);
 /* the foam pixels, per view */
 async function foam(cart, backend, tag) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: cart, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, ...(backend === 'gl' ? { wgpu: false } : {}) });
+  const l = await tool('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: cart, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, ...(backend === 'gl' ? { wgpu: false } : {}) });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
-  await tool('frame', { op: 'step', frames: 20 }); await cmd('course 0'); await tool('frame', { op: 'step', frames: 30 });
+  await waitForJetski(tool); await cmd('course 0'); await tool('frame', { op: 'step', frames: 30 });
   await cmd('race'); await tool('frame', { op: 'step', frames: 240 });
   const w = (await cmd('ramp_where 0')).reply, { x, z, sy, cy } = w;
   const views = { top: [x, 28, z, x + 0.01, 0, z + 0.01] };

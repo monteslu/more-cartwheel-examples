@@ -55,11 +55,12 @@ const f2 = (x) => x.toFixed(2);
 const WATERS = { shown: [], opaque: ['see_through 0'], hidden: ['visible false'], full: ['see_night 1'] };
 /* one scene: the sim held still on open water, the craft where it rides, the plate and the lowered craft shot with each water */
 async function scene(backend, craft, tod, course) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, ...(backend === 'gl' ? { wgpu: false } : {}) });
+  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, isolatedSave: true, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, ...(backend === 'gl' ? { wgpu: false } : {}) });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
   await tool('frame', { op: 'step', frames: 20 });
   await cmd(`course ${course}`); await tool('frame', { op: 'step', frames: 30 });
   /* the chase camera as these bounds were set from (sw cam_old 1): this check measures the water, jetski-camera the camera */
+  await cmd('quality high');
   await cmd('sw cam_old 1');
   await cmd(`craft ${craft}`); await cmd('trial 0.05');
   await tool('frame', { op: 'step', frames: 90 });
@@ -78,6 +79,15 @@ async function scene(backend, craft, tod, course) {
   }
   await cmd('sw plate -1');
   out.noise = [out.alone.opaque]; await tool('frame', { op: 'step', frames: 20 }); await water('opaque'); out.noise.push(await shot('alone-opaque-later'));
+  // Frame the stern itself. The chase camera can crop it out at the
+  // lower edge, even with the hull just 10 cm below its riding position.
+  const read = async name => {
+    const v = await tool('wasm', { op: 'read', name });
+    return v.values ?? v.value;
+  };
+  const [x,,z] = (await read('p0.pos')).map(Number);
+  const y = +(await read('p0.surf')), yaw = +(await read('p0.yaw'));
+  await cmd(`peek ${x-3.6*Math.sin(yaw)} ${y+1.5} ${z-3.6*Math.cos(yaw)} ${x} ${y} ${z}`);
   for (const w of ['shown', 'opaque']) { await water(w); for (const d of DEPTHS) { await cmd(`sw sink ${d}`); (out.stern[w] ||= []).push(await shot(`stern-${w}-${d}`)); } }
   await cmd('sw sink 0'); await water('shown');
   return out;

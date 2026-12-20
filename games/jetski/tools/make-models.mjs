@@ -1,6 +1,7 @@
 // The rider, the stand-up, buoys and palms, every vertex from our own code: assets/models/*.glb (the sit-down craft: tools/make-craft.py)
 //   node games/jetski/tools/make-models.mjs
 // The rider is skinned on a bind pose with identity bone rotations: src/rider.c poses every bone each frame.
+import { waterfront, quay } from './waterfront.mjs';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -440,6 +441,7 @@ for (const [name, dir] of [['mark_left', 1], ['mark_right', -1]]) {
   const write = (name, node, P, cols) => {
     const g = new Glb(), mi = {};
     for (const [k, [rgb, rough, metal, em]] of Object.entries(cols)) { mi[k] = g.material(k, rough, metal ?? 0, em ?? null); g.materials[mi[k]].pbrMetallicRoughness.baseColorFactor = [...rgb, 1]; g.materials[mi[k]].doubleSided = true; }
+    quay(g, P.g, mi, name);
     g.sceneNodes.push(g.node({ name: node, mesh: g.mesh(name, P.prims(mi)) }));
     g.write(join(OUT, name + '.glb'));
   };
@@ -505,6 +507,7 @@ for (const [name, dir] of [['mark_left', 1], ['mark_right', -1]]) {
       g.materials[mi[k]].pbrMetallicRoughness.baseColorFactor = [...rgb, 1];
       g.materials[mi[k]].doubleSided = true;
     }
+    quay(g, P.g, mi, name);
     g.sceneNodes.push(g.node({ name: node, mesh: g.mesh(name, P.prims(mi)) }));
     g.write(join(OUT, name + '.glb'));
   };
@@ -549,6 +552,14 @@ for (const [name, dir] of [['mark_left', 1], ['mark_right', -1]]) {
     box(P, 'wall', -18, 18, 0, 11, -18, 18);
     P.grid('roof', [[[-18, 11, -18], [0, 15, -18], [18, 11, -18]], [[-18, 11, 18], [0, 15, 18], [18, 11, 18]]], { flip: false });
     for (const s of [-1, 1]) { for (let k = -2; k <= 2; k++) box(P, 'windows', k * 6.4 - 1.6, k * 6.4 + 1.6, 7.5, 9.2, s * 18.05 - 0.05, s * 18.05 + 0.05); box(P, 'door', -5, 5, 0, 5.8, s * 18.05 - 0.05, s * 18.05 + 0.05); }
+    for (const sign of [-1,1]) {
+      const z=sign*18;
+      P.grid('wall', [[[-18,11,z],[18,11,z]],[[0,15,z],[0,15,z]]], {flip:sign<0});
+      for (const x of [-17,-11,-5.2,5.2,11,17]) box(P,'roof',x-.14,x+.14,0,11,z-.19,z+.19);
+      for (const x of [-18,18]) P.tube('roof',[[x,11,z],[0,15,z]],.22,6);
+      box(P,'roof',-5.7,5.7,5.86,6.12,z-1.65,z+1.65);
+      for (const x of [-3.9,3.9]) P.tube('roof',[[x,6,z+sign*1.54],[x,7.2,z]],.067,5);
+    }
     write('warehouse', 'Warehouse', P, { wall: [[0.26, 0.28, 0.3], 0.85], roof: [[0.14, 0.15, 0.17], 0.7, 0.3], door: [[0.34, 0.13, 0.05], 0.8], windows: LIT.windows });
   }
   // office blocks with some of their lights on. Which ones by a hash, a few warm, fewer cold, some dim: a rule of floor and bay reads as a checkerboard
@@ -727,6 +738,13 @@ for (const [name, dir] of [['mark_left', 1], ['mark_right', -1]]) {
   g.materials[mi.wall].pbrMetallicRoughness.baseColorFactor = [0.82, 0.8, 0.74, 1];
   g.materials[mi.band].pbrMetallicRoughness.baseColorFactor = [0.55, 0.1, 0.07, 1];
   g.materials[mi.dark].pbrMetallicRoughness.baseColorFactor = [0.08, 0.08, 0.09, 1];
+  for (const p of ring(2.55,21.7).slice(0,-1)) P.tube('dark',[p,[p[0],22.72,p[2]]],.048,5);
+  for (const y of [22.18,22.72]) P.tube('dark',ring(2.55,y),.052,6);
+  for (let i=0;i<12;i++) {
+    const a=i*Math.PI/6,x=Math.cos(a)*1.36,z=Math.sin(a)*1.36;
+    P.tube('dark',[[x,21.8,z],[x,24,z]],.062,5);
+  }
+  quay(g, P.g, mi, 'lighthouse');
   g.sceneNodes.push(g.node({ name: 'Lighthouse', mesh: g.mesh('lighthouse', P.prims(mi)) }));
   g.write(join(OUT, 'lighthouse.glb'));
 }
@@ -826,6 +844,7 @@ for (let v = 0; v < 3; v++) {
   const write = (name, P, cols) => {
     const g = new Glb(), mi = {};
     for (const [k, [rgb, rough, metal, em]] of Object.entries(cols)) { mi[k] = g.material(k, rough, metal ?? 0, em ?? null); g.materials[mi[k]].pbrMetallicRoughness.baseColorFactor = [...rgb, 1]; g.materials[mi[k]].doubleSided = true; }
+    waterfront(g, P.g, mi, name);
     g.sceneNodes.push(g.node({ name, mesh: g.mesh(name, P.prims(mi)) }));
     g.write(join(OUT, name + '.glb'));
     console.log(name, P.tris(), 'tris');
@@ -847,7 +866,55 @@ for (let v = 0; v < 3; v++) {
     P.grid('thatch', [[[eave, R0 - 0.3, eave], [-eave, R0 - 0.3, eave]], [[0.8, peak, 0.2], [-0.8, peak, 0.2]]], { flip: true });
     P.grid('thatch', [[[-eave, R0 - 0.3, eave], [-eave, R0 - 0.3, -eave]], [[-0.8, peak, 0.2], [-0.8, peak, -0.2]]], { flip: true });
     P.grid('thatch', [[[eave, R0 - 0.3, -eave], [eave, R0 - 0.3, eave]], [[0.8, peak, -0.2], [0.8, peak, 0.2]]], { flip: true });
-    write('hut', P, { post: [dark, 0.85], deck: [timber, 0.85], wall: [[0.62, 0.5, 0.36], 0.9], shade: [[0.06, 0.05, 0.04], 0.95], thatch: [[0.58, 0.47, 0.27], 0.95] });
+    // Overhang, ridge cap, split cane eaves and corner rafters.
+    box(P, 'post', -.83,.83,peak-.05,peak+.09,-.23,.23);
+    for (const side of [-1,1]) {
+      for (const sign of [-1,1]) {
+        P.tube('post', [[side*eave,R0-.32,sign*eave],[side*.8,peak,sign*.2]], .085, 6);
+        P.tube('post', [[side*3.31,D,sign*3.31],[side*3.31,R0+.25,sign*3.31]], .12, 7);
+      }
+      for (let n=0; n<47; n++) {
+        const a=eave*(2*n/47-1), b=a+2*eave/47;
+        const h=R0-.41-.19*(.5+.5*Math.sin(n*93.71+side*18.7));
+        for (const swap of [true,false]) {
+          const p=(x,y,z)=>swap?[x,y,side*z]:[side*z,y,x];
+          P.grid('thatch', [[p(a,h,eave),p(b,h+.04,eave)],[p(a,R0-.29,eave),p(b,R0-.29,eave)]]);
+        }
+      }
+      for (const z of [-3.2,3.2]) P.tube('post',[[side*3.2,.45,z],[0,D,z]],.115,6);
+      for (const x of [-3.2,3.2]) P.tube('post',[[x,.45,side*3.2],[x,D,0]],.115,6);
+      // Shuttered openings on the sides and timber window surrounds out front.
+      for (const z of [-1.58,1.58]) {
+        box(P,'shade',side*3.32-.025,side*3.32+.025,D+1,D+2.22,z-.63,z+.63);
+        for (const h of [1,1.6,2.22]) P.tube('deck',[[side*3.38,D+h,z-.69],[side*3.38,D+h,z+.69]],.052,5);
+      }
+      for (const x of [side*1.5,side*2.1,side*2.7,side*.63])
+        P.tube('post',[[x,D+(Math.abs(x)<1?.25:1.19),3.4],[x,D+2.29,3.4]],.06,5);
+      for (const h of [1.21,2.26]) P.tube('post',[[side*1.4,D+h,3.4],[side*2.8,D+h,3.4]],.065,6);
+      for (const z of [3.45,4.5,5.5]) P.tube('post',[[side*4.1,D+.25,z],[side*4.1,D+1.19,z]],.06,6);
+      P.tube('post',[[side*4.1,D+1.2,3.42],[side*4.1,D+1.2,5.5]],.065,6);
+    }
+    for (let x=-3.5;x<=3.5;x+=.7) P.tube('post',[[x,D+.25,5.5],[x,D+1.2,5.5]],.042,5);
+    P.tube('post',[[-4.1,D+.79,5.5],[4.1,D+.79,5.5]],.04,6);
+    // Boarding ladder on the seaward end. A low beam closes the deck edge.
+    for (const x of [-3.5,-2.8]) P.tube('post',[[x,-.6,5.86],[x,D+1.16,5.67]],.06,6);
+    for (let i=0;i<8;i++) {
+      const y=.12+i*.31,z=5.86-.052*(y+.6);
+      P.tube('deck',[[-3.53,y,z],[-2.77,y,z]],.057,6);
+    }
+    for(const side of [-1,1]) {
+      box(P,'post',-4.18,4.18,D-.19,D,3.2*side-.08,3.2*side+.08);
+      box(P,'post',side*3.8-.09,side*3.8+.09,D-.2,D,-4,5.55);
+      // Sills and open louvered shutters, offset from the windows.
+      const x=side*2.1;
+      box(P,'deck',x-.76,x+.76,D+1.15,D+1.24,3.3,3.57);
+      for(const sx of [x-.94,x+.94]) {
+        box(P,'shutter',sx-.235,sx+.235,D+1.24,D+2.25,3.31,3.38);
+        for(let j=0;j<7;j++)box(P,'shutter',sx-.2,sx+.2,D+1.32+j*.128,D+1.38+j*.128,3.38,3.43);
+      }
+    }
+    box(P,'post',-4.18,4.18,D-.2,D,5.48,5.59);
+    write('hut', P, { shutter: [[.09,.32,.31],.65], post: [dark, 0.85], deck: [timber, 0.85], wall: [[0.62, 0.5, 0.36], 0.9], shade: [[0.035, 0.064, 0.077], 0.27], thatch: [[0.58, 0.47, 0.27], 0.95] });
   }
   { // a jetty: a boardwalk 3 m wide and 24 m long along +z on piles, a rail of posts, a lamp at its end
     const P = new Plain(), D = 1.6, L = 12;
@@ -856,6 +923,13 @@ for (let v = 0; v < 3; v++) {
     for (const x of [-1.3, 1.3]) P.tube('post', [[x, D + 1.1, -L + 1], [x, D + 1.1, L - 1]], 0.05, 5);
     P.tube('post', [[1.3, D + 1.1, L - 1], [1.3, D + 3.4, L - 1]], 0.07, 6);
     P.tube('lamp', [[1.3, D + 3.4, L - 1], [1.3, D + 3.75, L - 1]], 0.2, 8);
+    for (const s of [-1,1]) {
+      for (let z=-11;z<11;z+=4) {
+        P.tube('post',[[s*1.3,.05,z],[s*1.3,D,z+4]],.10,6);
+        P.tube('post',[[s*1.3,.05,z+4],[s*1.3,D,z]],.10,6);
+      }
+      box(P,'post',s*1.39-.07,s*1.39+.07,D-.25,D,-L,L);
+    }
     write('jetty', P, { post: [dark, 0.85], deck: [timber, 0.85], lamp: [[1.0, 0.75, 0.4], 0.5, 0, [1.6, 1.1, 0.5]] });
   }
   { // a fjord boathouse: a red board shed on stilts with a white-trimmed gable, its doors to the water facing +z
@@ -869,6 +943,22 @@ for (let v = 0; v < 3; v++) {
     P.grid('roof', [[[-W - 0.5, D + E - 0.35, -L - 0.5], [-W - 0.5, D + E - 0.35, L + 0.5]], [[0, D + R + 0.2, -L - 0.5], [0, D + R + 0.2, L + 0.5]]], { flip: true });
     P.grid('roof', [[[W + 0.5, D + E - 0.35, L + 0.5], [W + 0.5, D + E - 0.35, -L - 0.5]], [[0, D + R + 0.2, L + 0.5], [0, D + R + 0.2, -L - 0.5]]], { flip: true });
     for (const s of [-1, 1]) P.tube('trim', [[s * (W + 0.5), D + E - 0.3, L + 0.55], [0, D + R + 0.25, L + 0.55]], 0.09, 5);
+    for (const side of [-1,1]) {
+      for (const z of [-L,L]) {
+        P.tube('post',[[side*W,.2,z],[0,D,z]],.15,6);
+        P.tube('trim',[[side*W,D+.25,z],[side*W,D+E,z]],.11,6);
+      }
+      for (const z of [-3,0,3]) {
+        box(P,'shade',side*W-.04,side*W+.04,D+1.28,D+2.39,z-.82,z+.82);
+        for (const h of [1.26,1.81,2.4]) P.tube('trim',[[side*(W+.08),D+h,z-.88],[side*(W+.08),D+h,z+.88]],.05,5);
+        for (const off of [-.84,0,.84]) P.tube('trim',[[side*(W+.08),D+1.25,z+off],[side*(W+.08),D+2.4,z+off]],.045,5);
+      }
+      P.tube('trim',[[side*1.65,D+.25,L+.08],[side*1.65,D+E,L+.08]],.095,5);
+      P.tube('trim',[[side*4.5,D+E-.35,-L-.5],[side*4.5,D+E-.35,L+.5]],.085,5);
+    }
+    P.tube('trim',[[-W,D+E,L+.06],[W,D+E,L+.06]],.1,6);
+    box(P,'shade',-.57,.57,D+E+.38,D+E+1.4,L,L+.08);
+    for (const h of [.39,.89,1.39]) P.tube('trim',[[-.59,D+E+h,L+.12],[.59,D+E+h,L+.12]],.044,5);
     write('boathouse', P, { post: [dark, 0.85], deck: [timber, 0.85], wall: [[0.55, 0.1, 0.07], 0.85], shade: [[0.05, 0.04, 0.04], 0.95], roof: [[0.16, 0.17, 0.18], 0.8], trim: [[0.88, 0.87, 0.82], 0.7] });
   }
   { // a fish drying rack: an A-frame of poles 10 m long on a low trestle in the shallows, rows of fish hung on it

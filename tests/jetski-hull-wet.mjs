@@ -24,16 +24,18 @@ async function shot(gpu, tag, frames = 2) {
   return readImage(p);
 }
 /* the hull's contact with the water in the side view (the rider's boots are above it): changed pixels where either picture
- * is the hull's grey or black (the teal sea, whose ripples keep moving in a held moment, is left out) */
-const sat = (p, i) => Math.max(p.rgba[i], p.rgba[i + 1], p.rgba[i + 2]) - Math.min(p.rgba[i], p.rgba[i + 1], p.rgba[i + 2]);
-const box = (a, b) => { let n = 0; for (let y = 525; y < 650; y++) for (let x = 420; x < 1520; x++) { const i = (y * a.w + x) * 4; if (sat(a, i) > 40 && sat(b, i) > 40) continue; const d = Math.abs(a.rgba[i] - b.rgba[i]) + Math.abs(a.rgba[i + 1] - b.rgba[i + 1]) + Math.abs(a.rgba[i + 2] - b.rgba[i + 2]); if (d > 18) n++; } return n; };
+ * is the red hull. Neutral reflections in the moving sea are outside this mask. */
+const hull = (p, i) => p.rgba[i] > 8 + Math.max(p.rgba[i + 1], p.rgba[i + 2]);
+const box = (a, b) => { let n = 0; for (let y = 525; y < 650; y++) for (let x = 420; x < 1520; x++) { const i = (y * a.w + x) * 4; if (!hull(a, i) && !hull(b, i)) continue; const d = Math.abs(a.rgba[i] - b.rgba[i]) + Math.abs(a.rgba[i + 1] - b.rgba[i + 1]) + Math.abs(a.rgba[i + 2] - b.rgba[i + 2]); if (d > 18) n++; } return n; };
 const shows = (d, noise) => d >= 1000 && d >= 3 * noise;
 /* the share of the contact band that is white water (every channel at 200 or more): at rest the reference photos show none
  * (a calm hull's reflection meets it, jt2; an ankle in swash a 1 to 3 px rim, pd3), so at most 3 % */
-const foam = (a) => { let n = 0, t = 0; for (let y = 525; y < 650; y++) for (let x = 420; x < 1520; x++) { const i = (y * a.w + x) * 4; t++; if (Math.min(a.rgba[i], a.rgba[i + 1], a.rgba[i + 2]) >= 200) n++; } return n / t; };
+// The flood control emits 12 cm above the surface, about 40 px higher at
+// 3.2 m. Include the hull above the waterline as well as the water below.
+const foam = (a) => { let n = 0, t = 0; for (let y = 470; y < 650; y++) for (let x = 420; x < 1520; x++) { const i = (y * a.w + x) * 4; t++; if (Math.min(a.rgba[i], a.rgba[i + 1], a.rgba[i + 2]) >= 200) n++; } return n / t; };
 for (const gpu of BACKENDS) {
   await C.load(CART, gpu);
-  for (const s of ['quality high', `course ${course}`, 'mode 0', 'sw players 1', 'race', 'sw cam_side 3.2', 'sw hud 0']) await C.cmd(s);
+  for (const s of ['quality high', `course ${course}`, 'mode 0', 'sw players 1', 'wxsw force 0', 'race', 'sw cam_side 3.2', 'sw hud 0']) await C.cmd(s);
   await C.run(800); /* (the grid's first splash soaks every racer: dry by now) */
   await C.cmd('sw freeze 1');
   const on = await shot(gpu, 'rest-on', 4), on2 = await shot(gpu, 'rest-on2'), on3 = await shot(gpu, 'rest-on3');

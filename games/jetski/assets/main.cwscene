@@ -41,6 +41,7 @@ near = 0.4
 far = 6500
 
 [node name="Water" parent="." type="Water3D"]
+keep_refraction = true
 size = vec2(1792, 1792)
 grid = VIEW
 subdivisions = 256

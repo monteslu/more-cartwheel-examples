@@ -1,8 +1,9 @@
 // What a trick is worth in stunt mode, from the game's own scorer (stunt_score: tricks as one flight's combo, banked, on a
-// clean slate), on the CPU with a software GL. The same trick twice in one combo pays at most 80 % of what two of that
+// clean slate), in fixed-clock CPU simulation. The same trick twice in one combo pays at most 80 % of what two of that
 // trick would in full (the combo's 1.5x on both); two different tricks pay over 2x the first alone. Control: wxsw
 // trick_repeat 0 (every repeat in full) fails the first bound.
 //   node tests/jetski-trick-value.mjs
+import { simulationArgs } from './lib/jetski-simulation.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -12,7 +13,7 @@ const EXE = process.env.JETSKI_EXE || join(ROOT, 'build/native/games/jetski/jets
 mkdirSync(OUT, { recursive: true });
 writeFileSync(join(OUT, 'i.json'), '[]');
 const cmds = ['stunt_score 1', 'stunt_score 1 1', 'stunt_score 1 2', 'wxsw trick_repeat 0', 'stunt_score 1 1'];
-const r = spawnSync('node', [TOOL, '--host', 'native', '--gpu', 'gl', '--app', 'jetski', '--frames', '12', '--input', join(OUT, 'i.json'), '--state', join(OUT, 's.json'), '--shot', join(OUT, 's.png'), '--start-cmds', cmds.join(';'), '--exe', EXE],
+const r = spawnSync('node', [TOOL, '--host', 'native', ...simulationArgs(join(OUT, 's.png')), '--app', 'jetski', '--frames', '12', '--input', join(OUT, 'i.json'), '--state', join(OUT, 's.json'), '--start-cmds', cmds.join(';'), '--exe', EXE],
   { cwd: join(ROOT, 'deps/cartwheel-engine'), encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, CW_PROJECT_ROOT: ROOT, LIBGL_ALWAYS_SOFTWARE: '1', LP_NUM_THREADS: '2', CW_TEST_GPU: 'software', CW_WGPU_ADAPTER: 'llvmpipe', JETSKI_SMALL: '1', SDL_AUDIODRIVER: 'dummy' } });
 if (r.status !== 0) { console.error(r.stdout.slice(-400), r.stderr.slice(-600)); process.exit(3); }
 const got = JSON.parse(readFileSync(join(OUT, 's.json'), 'utf8'))['stunt.probe'].map(Number).filter((v) => v > 0);

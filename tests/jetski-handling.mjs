@@ -26,7 +26,9 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 const f2 = (v) => (+v).toFixed(2);
 const HULL = (extra) => `difficulty 2;swell 1;${extra}go 1500`;
 const TH = 'south';
-const S = 'go 150';
+// Hold a small swell for paired steering and drop tests. A second wave landing
+// can overwrite land_keep before the sample. The rough-water runs below use full swell.
+const S = 'swell 0.05;go 150';
 const straight = run(S, [TH], 360);
 const steer = run(S, [TH, 'right'], 360);
 const carve = run(S, [TH, 'right', 'down'], 360);

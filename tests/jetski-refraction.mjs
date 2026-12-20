@@ -5,6 +5,7 @@
 // floats reached the refraction and showed through rivals' wakes as patches of saturated lime (17,802 pixels, GL about 100). Control: that release
 // must fail on WebGPU, at the held moment and along the ride.
 //   node tests/jetski-refraction.mjs
+import { waitForJetski } from './lib/jetski-ready.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { inflateSync } from 'node:zlib';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), OUT = join(ROOT, 'out/refraction'), U = ROMDEV_URL+'/mcp', MAX = 1000;
 mkdirSync(OUT, { recursive: true });
 const CONTROL = join(ROOT, 'build/control/v0.14.0/jetski.wasc'); mkdirSync(dirname(CONTROL), { recursive: true });
-if (!existsSync(CONTROL)) { const r = spawnSync('gh', ['release', 'download', 'v0.14.0', '-R', 'monteslu/more-cartwheel-examples', '-p', 'jetski.wasc', '-D', dirname(CONTROL)], { encoding: 'utf8' }); if (r.status) { console.error(r.stderr); process.exit(3); } }
+if (!existsSync(CONTROL)) { const r = spawnSync('gh', ['release', 'download', 'v0.14.0', '-R', 'monteslu/more-cartwheel-examples', '-p', 'jetski.wasc', '-D', dirname(CONTROL)], { encoding: 'utf8' }); if (r.status !== 0 || !existsSync(CONTROL)) { console.error("Missing control cart", CONTROL, r.error?.message ?? r.stderr); process.exit(3); } }
 let sid, id;
 const H = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'x-romdev-session': process.env.JETSKI_SESSION || 'jetski' };
 async function rpc(m, p) { const h = { ...H }; if (sid) h['mcp-session-id'] = sid; const r = await fetch(U, { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: id++, method: m, params: p }) }); if (!sid) sid = r.headers.get('mcp-session-id'); const t = await r.text(), l = t.split('\n').find((x) => x.startsWith('data:')); return JSON.parse(l ? l.slice(5) : t); }
@@ -25,9 +26,9 @@ async function measure(cart, gl, tag) {
   sid = null, id = 1;
   await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jetski-refraction', version: '1' } });
   await fetch(U, { method: 'POST', headers: { ...H, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
-  await call('loadMedia', { platform: 'wasmcart', path: cart, gpuPower: 'low-power', ...(gl ? { wgpu: false } : {}) });
+  await call('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: cart, gpuPower: 'low-power', ...(gl ? { wgpu: false } : {}) });
   const cmd = (t) => call('wasm', { op: 'command', text: t });
-  await call('frame', { op: 'step', frames: 20 }); await cmd('mode 0'); await cmd('course 0'); await cmd('race');
+  await waitForJetski(call); await cmd('mode 0'); await cmd('course 0'); await cmd('race');
   await call('frame', { op: 'step', frames: 360 }); await cmd('buoy_shot 1 1 1');
   const p = join(OUT, tag + '.png');
   await call('frame', { op: 'stepAndShot', frames: 3, path: p });
@@ -39,9 +40,9 @@ async function ride(cart, gl, tag) {
   sid = null, id = 1;
   await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jetski-refraction', version: '1' } });
   await fetch(U, { method: 'POST', headers: { ...H, 'mcp-session-id': sid }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
-  await call('loadMedia', { platform: 'wasmcart', path: cart, gpuPower: 'low-power', ...(gl ? { wgpu: false } : {}) });
+  await call('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: cart, gpuPower: 'low-power', ...(gl ? { wgpu: false } : {}) });
   const cmd = (t) => call('wasm', { op: 'command', text: t });
-  await call('frame', { op: 'step', frames: 20 }); await cmd('mode 0'); await cmd('course 0'); await cmd('race');
+  await waitForJetski(call); await cmd('mode 0'); await cmd('course 0'); await cmd('race');
   await call('frame', { op: 'step', frames: 300 });
   const counts = [];
   for (let i = 0; i < 12; i++) {
