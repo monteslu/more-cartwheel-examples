@@ -17,6 +17,9 @@ Each player can switch independently in split screen.
 | --- | --- |
 | [![Rider-eye](art/shot-6.jpg)](art/shot-6.jpg) | [![Wide chase](art/shot-7.jpg)](art/shot-7.jpg) |
 
+Keep the launcher gallery at six shots. The wide view covers Cold Sound,
+so the [standard chase view](art/shot-5.jpg) stays in the documentation.
+
 [![A waterfront hut on Crater Atoll](../../docs/screenshots/jetski-hut.jpg)](../../docs/screenshots/jetski-hut.jpg)
 
 The close-up uses the in-game inspection camera. Look for timber braces,
