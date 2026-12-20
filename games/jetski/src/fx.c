@@ -420,6 +420,19 @@ void fx_tick(float dt) {
        * wakes and a rider's own trough streaming under the camera at race speed were five flashes a second at the bottom
        * left, Red Reach 49 s) */
       float wfoam = g_spray_soft ? (c->human ? 0.8f : 0.4f) : 1.0f;
+      /* At speed an opaque wake shows each ripple as an identical white
+       * scallop. Let water through between the bubbles and vary aeration
+       * along the actual track, independently on each side. Keep the
+       * ripple impulses and the craft's response to them unchanged. */
+      float port = 1, starboard = 1;
+      if (g_spray_soft) {
+        float a = sinf(c->x * .174f + c->z * .23f + i * 2.1f);
+        float b = sinf(c->z * .37f - c->x * .219f + a * 1.7f);
+        float mix = cw_smoothstep(8, 24, v);
+        wfoam *= 1 - mix * (.23f + .12f * a + .085f * b);
+        port -= mix * (.32f - .19f * b);
+        starboard -= mix * (.32f + .18f * a);
+      }
       {
         /* (sw spray_soft: the three dents ride smooth tracks along the trough, each swinging back and forth and side to
          * side at its own slow, unrelated rates (0.9 to 2.6 s), so their foam lies in continuous threads. The old stepped
@@ -445,8 +458,8 @@ void fx_tick(float dt) {
        * Red Reach's pack; the trough between them keeps its foam) */
       float fan = g_spray_soft ? 0.5f : 1.0f;
       cw_water_wake(G.water, c->x - sy * 1.3f, c->z - cy * 1.3f, c->vx, c->vz, 0.5f, (0.045f + 0.03f * k) * ct, (0.12f + 0.17f * k) * ct * wfoam);
-      cw_water_wake(G.water, c->x + rx * 0.6f + sy * 0.3f, c->z + rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.38f * k * ct * fan * wfoam);
-      cw_water_wake(G.water, c->x - rx * 0.6f + sy * 0.3f, c->z - rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.38f * k * ct * fan * wfoam);
+      cw_water_wake(G.water, c->x + rx * 0.6f + sy * 0.3f, c->z + rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.38f * k * ct * fan * wfoam * port);
+      cw_water_wake(G.water, c->x - rx * 0.6f + sy * 0.3f, c->z - rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.38f * k * ct * fan * wfoam * starboard);
     }
     /* the hull's collar: the ring of bubbles a moving hull pushes up along its sides, three rings along it, thickest
      * at the bow, from walking pace up (a hull at rest has none: the water at its side shows the hull through it); the
@@ -458,6 +471,10 @@ void fx_tick(float dt) {
         float plane = g_craft == CRAFT_STAND ? c->plane : 0;
         float along = (0.85f - plane * 0.38f) * (float)r - 0.32f * plane;
         float strength = (0.9f - plane * 0.36f) * fminf(1.0f, (v - 1.0f) / 6.0f) * (g_spray_soft ? ct : 1.0f);
+        /* At planing speed separate contact rings leave a stamped row.
+         * Crossfade to the continuous swept wake and hull-local skirt. */
+        strength *= 1 - cw_smoothstep(6, 15, v);
+        if (strength <= 0) continue;
         cw_water_collar(G.water, c->x + sy * along, c->z + cy * along, 0.5f - 0.11f * plane, c->vx, c->vz, strength);
       }
     /* a ring on the water at each buoy passed cleanly: the water keeps the score */

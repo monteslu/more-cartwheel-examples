@@ -84,6 +84,20 @@ static void finish_measure(int i, const craft *c, float cel, t3_vec3 top, const 
   g_finish_pose[0] = c->finish > 0 ? G.clock - c->finish : -1, g_finish_pose[1] = (float)c->place;
   g_finish_pose[2] = fmaxf(hands[0].y, hands[1].y) - top.y, g_finish_pose[3] = cel;
 }
+/* Brace against the hull and look into the turn ahead of the shoulders.
+ * The small resting movements have an independent phase for each racer.
+ * Sample the race clock, so extra render passes never advance the pose. */
+static float breath(int i) {
+  int team = rider_of(i);
+  return sinf(G.clock * (1.72f + .074f * team) + team * 2.4f);
+}
+static t3_quat gaze(int i, const craft *c, float pitch, float yaw, float free) {
+  float idle = clampf(1 - c->speed / 9, 0, 1);
+  float scan = sinf(G.clock * 1.24f + rider_of(i) * 2.27f);
+  float turn = c->steer * .19f + idle * scan * .22f;
+  return euler(pitch + free * (.046f * breath(i) - .48f * clampf(c->pitch, -.4f, .4f)),
+               yaw - free * turn, free * (.04f * scan - .52f * clampf(c->roll, -.55f, .55f)));
+}
 static void rider_pose_stand(int i, const craft *c, float steer, float by);
 void rider_pose(int i, const craft *c, float alpha) {
   (void)alpha;
@@ -110,12 +124,26 @@ void rider_pose(int i, const craft *c, float alpha) {
   float hx = -steer * 0.2f, hz = -0.58f - 0.24f * (lean > 0 ? lean : 0) + 0.12f * (lean < 0 ? -lean : 0);
   float hy = 0.86f - crouch + stand - 0.05f * speedk;
   { float k = c->legout > 0 ? sinf(3.14159265f * clampf(1.0f - c->legout / KICK_T, 0, 1)) : 0; hx -= c->leg_side * 0.14f * k; hy += 0.12f * k; }
+  /* Seat top at z=-.75 is .64 m above the hull origin. Settle on it
+   * at rest, then rise onto the footrests to ride the chop. */
+  float seated = (1.0f - cw_smoothstep(1.0f, 14.0f, c->speed)) * (1-off);
+  float saddle = .48f / rider_scale[i][1] + .115f;
+  /* Carry some weight through the feet at speed, with room to clear
+   * the saddle when airborne. Avoid a rigid squat above the seat. */
+  float ride = .68f * (1-off) * (1-clampf(c->air_time * 4, 0, 1)) *
+               (1-clampf(c->kick + c->load, 0, 1));
+  float settle = seated + (1-seated)*ride;
+  hy += settle * (saddle - hy);
+  hz += settle * (-.37f / rider_scale[i][0] - hz);
   t3_vec3 hips = V(hx, hy - off * 0.5f, hz - off * 2.3f);
   /* the upper body leans into the corner and over the bars, more when it hunts for speed */
   /* off the craft he lies back on the water: flat, on his back, feet toward the hull */
   float fwd = (0.78f + 0.2f * speedk - 0.42f * (lean > 0 ? lean : 0) + 0.25f * c->kick - by[i] * 1.2f + 0.35f * slump - 0.45f * (cheer ? cel : 0)) * (1.0f - off) - off * 1.45f;
+  fwd -= .19f * settle;
+  float live = (1-off)*(1-cel), inhale = breath(i)*live;
+  fwd += .027f * inhale + live * .1f * clampf(c->pitch,-.45f,.45f);
   rider_torso[i] = fwd;
-  float side = steer * 0.34f;
+  float side = steer * 0.34f + .03f * inhale;
   t3_quat qh = euler(fwd * 0.45f, -steer * 0.15f, side * 0.4f);
   t3_quat qs = t3_quat_multiply(qh, euler(fwd * 0.3f, -steer * 0.12f, side * 0.3f));
   t3_quat qc = t3_quat_multiply(qs, euler(fwd * 0.25f, -steer * 0.12f, side * 0.3f));
@@ -124,7 +152,7 @@ void rider_pose(int i, const craft *c, float alpha) {
   B[i][SPINE]->quaternion = t3_quat_multiply(qinv(qh), qs);
   B[i][CHEST]->quaternion = t3_quat_multiply(qinv(qs), qc);
   /* the head stays level and looks through the turn */
-  t3_quat qhead = euler(0.1f - (fwd * 0.2f) + 0.55f * slump - 0.2f * (cheer ? cel : 0), -steer * 0.55f, 0);
+  t3_quat qhead = gaze(i, c, 0.1f - (fwd * 0.2f) + 0.55f * slump - 0.2f * (cheer ? cel : 0), -steer * 0.55f, live);
   B[i][NECK]->quaternion = t3_quat_multiply(qinv(qc), qc);
   B[i][HEAD]->quaternion = t3_quat_multiply(qinv(qc), qhead);
   /* world (craft frame) joints from the bones' bind offsets */
@@ -142,7 +170,8 @@ void rider_pose(int i, const craft *c, float alpha) {
     int arm = s ? ARMR : ARML, fore = s ? FORER : FOREL, hand = s ? HANDR : HANDL;
     t3_vec3 sh = vadd(chest, qrot(qc, V(sg * 0.2f, 0.2f, 0)));
     /* (the grips 0.354 m either side of the column, tools/make-craft.py; view.c moves the rider node onto the hull's bars) */
-    t3_vec3 grip = V(0 + sg * 0.354f * bc, 0.885f, 0.3f + sg * 0.354f * bs - 0.03f);
+    t3_vec3 grip = V(sg * .354f * bc / rider_scale[i][0], .885f / rider_scale[i][1],
+                     (.27f + sg * .354f * bs) / rider_scale[i][0]);
     /* let go of the bars, arms out on the water */
     if (off > 0) { t3_vec3 out = vadd(sh, V(sg * 0.5f, -0.04f, -0.05f)); grip = V(grip.x + (out.x - grip.x) * off, grip.y + (out.y - grip.y) * off, grip.z + (out.z - grip.z) * off); }
     /* a style move on a short hop: that hand off the bar, thrown up and out, and back on before the water */
@@ -153,13 +182,18 @@ void rider_pose(int i, const craft *c, float alpha) {
     }
     if (cheer && cel > 0 && off <= 0) { t3_vec3 up = vadd(sh, V(sg * 0.2f, 0.48f, 0.06f)); grip = V(grip.x + (up.x - grip.x) * cel, grip.y + (up.y - grip.y) * cel, grip.z + (up.z - grip.z) * cel); }
     hands_m[s] = hand_at(sh, grip);
-    t3_vec3 elbow = joint(sh, grip, 0.29f, 0.26f, V(sg * 0.95f, 0.15f, -0.25f));
+    t3_vec3 elbow = joint(sh, grip, 0.29f, 0.26f, V(sg * (.63f + .16f * sg * steer), -.55f + .16f * sg * steer, -.65f));
     t3_vec3 d0 = V(sg, 0, 0);
     t3_quat qa = qbetween(d0, vnorm(vsub(elbow, sh)));
     t3_quat qf = qbetween(d0, vnorm(vsub(grip, elbow)));
     B[i][arm]->quaternion = t3_quat_multiply(qinv(qc), qa);
     B[i][fore]->quaternion = t3_quat_multiply(qinv(qa), qf);
-    B[i][hand]->quaternion = t3_quat_multiply(qinv(qf), qf);
+    /* The wrist follows the grip rather than continuing the forearm. */
+    t3_quat grasp = euler(.32f, -bar, 0);
+    float hold = live;
+    if (c->style > 0 && sg * c->style_side > 0)
+      hold *= 1 - clampf(sinf(3.14159265f * clampf(1 - c->style / STYLE_T, 0, 1)) * 1.6f, 0, 1);
+    B[i][hand]->quaternion = t3_quat_multiply(qinv(qf), t3_quat_slerp(qf, grasp, hold));
   }
   /* legs to the footwells */
   rider_foot_side[i] = 0;
@@ -167,13 +201,15 @@ void rider_pose(int i, const craft *c, float alpha) {
     float sg = s ? -1.0f : 1.0f;
     int th = s ? THIGHR : THIGHL, sh = s ? SHINR : SHINL, ft = s ? FOOTR : FOOTL;
     t3_vec3 hipj = vadd(hips, qrot(qh, V(sg * 0.1f, -0.06f, 0)));
-    t3_vec3 ankle = V(sg * 0.38f, 0.27f + 0.1f, -0.36f - 0.08f * (sg * steer > 0 ? 1.0f : 0.0f));
+    /* The flat part of the footwell is .316 m above the keel. */
+    t3_vec3 ankle = V(sg * .415f / rider_scale[i][0], .157f / rider_scale[i][1] + .1f,
+                      (-.36f - .08f * fmaxf(0,sg * steer)) / rider_scale[i][0]);
     /* off the craft the legs go with the body, out toward the hull */
     if (off > 0) { t3_vec3 out = vadd(hipj, V(sg * 0.14f, 0.02f, 0.8f)); ankle = V(ankle.x + (out.x - ankle.x) * off, ankle.y + (out.y - ankle.y) * off, ankle.z + (out.z - ankle.z) * off); }
     /* a kick out: that foot leaves the craft, straight out to the side and up, the other stays in its well */
     if (c->legout > 0 && sg * c->leg_side > 0) { float k = sinf(3.14159265f * clampf(1.0f - c->legout / KICK_T, 0, 1)); k = clampf(k * 1.6f, 0, 1); ankle = V(ankle.x + (sg * 0.86f - ankle.x) * k, ankle.y + (hips.y + 0.1f - ankle.y) * k, ankle.z + (hips.z - 0.05f - ankle.z) * k); }
     if (fabsf(ankle.x) > rider_foot_side[i]) rider_foot_side[i] = fabsf(ankle.x);
-    t3_vec3 knee = joint(hipj, ankle, 0.44f, 0.43f, V(sg * 0.5f, 0.2f, 1));
+    t3_vec3 knee = joint(hipj, ankle, 0.44f, 0.43f, V(sg * .32f, .13f, 1));
     t3_vec3 d0 = V(0, -1, 0);
     t3_quat qt = qbetween(d0, vnorm(vsub(knee, hipj)));
     t3_quat qn = qbetween(d0, vnorm(vsub(ankle, knee)));
@@ -240,8 +276,10 @@ static void rider_pose_stand(int i, const craft *c, float steer, float by) {
   fwd = fwd + (0.25f - fwd) * pk;
   fwd = fwd + (1.45f - fwd) * sk;
   fwd = fwd * (1.0f - off) - off * 1.45f;
+  float live = (1-off)*(1-cel)*(1-pk)*(1-sk), inhale = live*breath(i);
+  fwd += .024f * inhale;
   rider_torso[i] = fwd;
-  float side = steer * 0.5f - c->wobble * 0.6f;
+  float side = steer * 0.5f - c->wobble * 0.6f + .035f * inhale;
   t3_quat qh = euler(fwd * 0.45f, -steer * 0.1f, side * 0.4f);
   t3_quat qs = t3_quat_multiply(qh, euler(fwd * 0.3f, -steer * 0.08f, side * 0.3f));
   t3_quat qc = t3_quat_multiply(qs, euler(fwd * 0.25f, -steer * 0.08f, side * 0.3f));
@@ -283,7 +321,7 @@ static void rider_pose_stand(int i, const craft *c, float steer, float by) {
   B[i][SPINE]->quaternion = t3_quat_multiply(qinv(qh), qs);
   B[i][CHEST]->quaternion = t3_quat_multiply(qinv(qs), qc);
   /* the head up, looking ahead past the bars (in a superman along the line of flight) */
-  t3_quat qhead = euler(0.15f - 0.15f * sk + 0.55f * slump - 0.2f * (cheer ? cel : 0), -steer * 0.5f, 0);
+  t3_quat qhead = gaze(i, c, 0.15f - 0.15f * sk + 0.55f * slump - 0.2f * (cheer ? cel : 0), -steer * 0.5f, live);
   B[i][NECK]->quaternion = t3_quat_multiply(qinv(qc), qc);
   B[i][HEAD]->quaternion = t3_quat_multiply(qinv(qc), qhead);
   t3_vec3 spine = vadd(hips_r, qrot(qh, V(0, 0.14f, 0)));
@@ -301,13 +339,14 @@ static void rider_pose_stand(int i, const craft *c, float steer, float by) {
     if (off > 0) { t3_vec3 out = vadd(sh, V(sg * 0.5f, -0.04f, -0.05f)); grip = vlerp(grip, out, off); }
     if (cheer && cel > 0 && off <= 0) grip = vlerp(grip, vadd(sh, V(sg * 0.2f, 0.48f, 0.06f)), cel);
     hands_m[s] = TO_C(hand_at(sh, grip));
-    t3_vec3 elbow = joint(sh, grip, 0.29f, 0.26f, V(sg * 0.9f, -0.2f, -0.3f));
+    t3_vec3 elbow = joint(sh, grip, 0.29f, 0.26f, V(sg * (.62f + .16f * sg * steer), -.42f + .18f * sg * steer, -.76f));
     t3_vec3 d0 = V(sg, 0, 0);
     t3_quat qa = qbetween(d0, vnorm(vsub(elbow, sh)));
     t3_quat qf = qbetween(d0, vnorm(vsub(grip, elbow)));
     B[i][arm]->quaternion = t3_quat_multiply(qinv(qc), qa);
     B[i][fore]->quaternion = t3_quat_multiply(qinv(qa), qf);
-    B[i][hand]->quaternion = t3_quat_multiply(qinv(qf), qf);
+    t3_quat grasp = euler(.32f + th, bar, 0);
+    B[i][hand]->quaternion = t3_quat_multiply(qinv(qf), t3_quat_slerp(qf, grasp, (1-off)*(1-cel)));
     if (off <= 0) { t3_vec3 reach = vadd(elbow, vmul(vnorm(vsub(grip, elbow)), 0.26f)); float g = vlen(vsub(reach, grip)) * kb; if (g > rider_hands_gap[i]) rider_hands_gap[i] = g; }
   }
   rider_foot_side[i] = 0;

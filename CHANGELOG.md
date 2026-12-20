@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.70.13
+
+- Jetski’s six racers wear panelled wetsuits, numbered flotation vests,
+  wraparound visors and fitted gloves and boots. Their heads turn into
+  corners and counter the pitch and roll of their craft.
+- Seated riders settle onto the saddle at rest and take weight through
+  their legs at speed. The changes affect the pose and rider-eye view.
+  Controls, race physics and rider ratings stay the same.
+- Switching racers now keeps wetness and rim lighting on the active gear.
+  Added the missing wet helmet shaders for lower graphics settings.
+- At racing speeds the foam behind each hull varies with position and
+  leaves more water visible. Wave forces are unchanged.
+
 ## 0.70.12
 
 - Jetski starts the countdown behind the racer. The camera could pass

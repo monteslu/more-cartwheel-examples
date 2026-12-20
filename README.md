@@ -106,7 +106,9 @@ controls and the power-up list).
 
 ### jetski
 
-![Two Jetski riders approaching a right turn in Red Reach with sunlight reflected off the sandstone walls](docs/screenshots/jetski.jpg)
+![Jetski approaching a ramp between sunlit sandstone walls in Red Reach](docs/screenshots/jetski.jpg)
+
+Watch the riders lean into a turn and brace against the waves. The number on each vest matches the stand-up hull.
 
 Try the [stand-up race craft](games/jetski/README.md#the-craft) for tight turns, submarines and pole stands. Your choice applies to the entire field.
 

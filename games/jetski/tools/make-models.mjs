@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Glb } from './gltf-writer.mjs';
+import { kit } from './rider-kit.mjs';
 import { buildStandup } from './standup-model.mjs';
 import { SkinMesh, sub, add, mul, norm, cross, frame } from './charmesh.mjs';
 const OUT = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'assets/models');
@@ -36,10 +37,12 @@ const XA = [1, 0, 0], ZA = [0, 0, 1];
 function limb(mat, chain, radii, o = {}) {
   const rings = []; const n = chain.length;
   for (let i = 0; i < n - 1; i++) {
-    const a = W[chain[i]], b = W[chain[i + 1]], steps = o.steps ?? 6;
+    const a = W[chain[i]], b = W[chain[i + 1]], steps = o.steps ?? 10;
     for (let k = i ? 1 : 0; k <= steps; k++) {
       const t = k / steps, c = add(a, mul(sub(b, a), t)), ra = radii[i], rb = radii[i + 1];
-      const bulge = 1 + (o.muscle ?? 0.12) * Math.sin(t * Math.PI) ;
+      // The forearm and calf are thickest near the joint and narrow into tendons.
+      const belly = Math.sin(t * Math.PI) * (i ? (1.9 - 1.8*t) : (.74+.52*t));
+      const bulge = 1 + (o.muscle ?? .12) * belly;
       const r = lerp(ra, rb, t) * bulge;
       rings.push({ c, r, i, t });
     }
@@ -48,6 +51,7 @@ function limb(mat, chain, radii, o = {}) {
   const [U, V] = frame(dir);
   const full = [];
   const r0 = rings[0], rl = rings[rings.length - 1];
+  if (o.flat) rings.splice(-2);
   if (!o.flat) {
     full.push({ c: sub(r0.c, mul(dir, r0.r * 0.6)), U, V, ru: 0.002, rv: 0.002, i: r0.i, t: 0 });
     full.push({ c: sub(r0.c, mul(dir, r0.r * 0.3)), U, V, ru: r0.r * 0.8, rv: r0.r * 0.8, i: r0.i, t: 0 });
@@ -57,7 +61,9 @@ function limb(mat, chain, radii, o = {}) {
     full.push({ c: add(rl.c, mul(dir, rl.r * 0.3)), U, V, ru: rl.r * 0.8, rv: rl.r * 0.8, i: rl.i, t: 1 });
     full.push({ c: add(rl.c, mul(dir, rl.r * 0.6)), U, V, ru: 0.002, rv: 0.002, i: rl.i, t: 1 });
   }
-  m.loft(mat, full, { n: o.n ?? 12, arc: o.arc, weights: (k) => {
+  m.loft(mat, full, { n: o.n ?? 12, arc: o.arc,
+    uvFn: mat==='suit' ? (p,k,j,n)=>[j/n,(full[k].i+full[k].t)/2] : undefined,
+    weights: (k) => {
     const q = full[k], cur = BI[chain[q.i]], nxt = q.i + 1 < n - 1 ? BI[chain[q.i + 1]] : cur;
     const w = smooth(0.78, 1.0, q.t);
     if (q.t < 0.22 && q.i > 0) { const pw = 1 - smooth(0, 0.22, q.t); return [[BI[chain[q.i - 1]], pw * 0.5], [cur, 1 - pw * 0.5]]; }
@@ -76,7 +82,7 @@ const BODY = [[H - 0.13, 0.002, 0.002, -0.01, [[hip, 1]]], [H - 0.115, 0.09, 0.0
 const bodyAt = (y) => { let k = 0; while (k < BODY.length - 2 && BODY[k + 1][0] < y) k++; const A = BODY[k], B = BODY[k + 1], t = clamp((y - A[0]) / (B[0] - A[0])), mixW = t < 0.5 ? A[4] : B[4]; return { rx: lerp(A[1], B[1], t), rz: lerp(A[2], B[2], t), zo: lerp(A[3], B[3], t), w: mixW }; };
 {
   const rings = BODY.map(([y, rx, rz, zo, b]) => ({ c: [0, y, zo], U: XA, V: ZA, ru: rx, rv: rz, e: 2.4, b, mod: (an) => 1 + 0.018 * Math.cos(an * 2) - 0.012 * Math.pow(Math.max(0, -Math.sin(an)), 8) }));
-  m.loft('suit', rings, { n: 28, weights: (k) => rings[k].b });
+  m.loft('suit', rings, { n: 28, uvFn:(p,k,j,n)=>[j/n,(N+.11-p[1])/.87], weights: (k) => rings[k].b });
 }
 // the buoyancy vest: foam ribs around the body, deeper at the back, a channel down the spine, cut in at the sides, a yoke over
 // the shoulders in a darker cloth, and buckled straps
@@ -87,7 +93,20 @@ const bodyAt = (y) => { let k = 0; while (k < BODY.length - 2 && BODY[k + 1][0] 
     const end = Math.min(1, Math.min(k, n - k) / 1.2);
     rings.push({ c: [0, y, q.zo], U: XA, V: ZA, ru: (q.rx + 0.024) * lerp(0.97, 1, end), rv: (q.rz + 0.03) * lerp(0.96, 1, end), e: 2.6, b: q.w, mod: (an) => ribs * (1 - 0.1 * Math.pow(Math.abs(Math.cos(an)), 14)) * (1 - 0.13 * Math.pow(Math.max(0, -Math.sin(an)), 40)) });
   }
-  m.loft('vest', rings, { n: 44, weights: (k) => rings[k].b });
+  m.loft('vest', rings, { n: 44, uvFn:(p,k,j,count)=>[j/count,1-k/n], weights: (k) => rings[k].b });
+  // A flexible bib between the two belts. Match its weights to the foam
+  // panel beneath it. Each number samples a different cell of one atlas.
+  for (let number=1;number<=6;number++) {
+    const verts=[], tris=[];
+    for(let row=0;row<=6;row++) for(let col=0;col<=6;col++) {
+      const u=col/6,v=row/6,y=C+.218-.134*v,x=(.5-u)*.138,q=bodyAt(y);
+      const z=q.zo-(q.rz+.048)+.012*(x/.069)**2;
+      verts.push({p:[x,y,z],n:norm([x*4,0,-1]),uv:[(number-1+.04+.92*u)/6,.04+.92*v],w:q.w});
+      const a=row*7+col;
+      if(row && col) tris.push([a-8,a-1,a],[a-8,a,a-7]);
+    }
+    m.raw('bib'+number,verts,tris);
+  }
   const yoke = [];
   for (let k = 0; k <= 8; k++) {
     const y = lerp(C + 0.19, C + 0.272, k / 8), q = bodyAt(y);
@@ -117,71 +136,119 @@ const bodyAt = (y) => { let k = 0; while (k < BODY.length - 2 && BODY[k + 1][0] 
     web('seam', 0.026, 0.051, C + 0.028, C + 0.069);
     web('visor', 0.016, 0.062, C + 0.042, C + 0.056);
   }
+  // Sloping chest harness with two raised cam buckles.
+  for(const sg of [-1,1]) {
+    const chestBand=(mat,y0,y1,w,d)=>{
+      const rings=Array.from({length:12},(_,i)=>{
+        const y=lerp(y0,y1,i/11),q=bodyAt(y),x=sg*(.059+.16*(y-S));
+        return {c:[x,y,q.zo+(q.rz+d)*(1-Math.abs(x/(q.rx+.03))**2.6)**(1/2.6)],
+          U:XA,V:ZA,ru:w,rv:.009,e:4,b:q.w};
+      });
+      m.loft(mat,rings,{n:8,weights:k=>rings[k].b});
+    };
+    chestBand('strap',S+.055,C+.24,.02,.045);
+    chestBand('seam',C+.025,C+.076,.029,.056);
+    chestBand('visor',C+.042,C+.055,.018,.065);
+  }
   // the collar, a soft roll
   m.loft('strap', [0, 1, 2, 3, 4].map((k) => { const an = (k / 4) * Math.PI, y = C + 0.27 + 0.03 * Math.sin(an), rr = 0.078 + 0.028 * Math.cos(an) + 0.012; return { c: [0, y, -0.004], U: XA, V: ZA, ru: rr, rv: rr * 0.92, e: 2 }; }), { n: 20, weights: () => [[ch, 1]] });
 }
 for (const s of ['L', 'R']) {
   const sg = s === 'L' ? 1 : -1, arm = 'Arm' + s, fore = 'Fore' + s, hand = W['Hand' + s], foot = W['Foot' + s];
-  limb('suit', [arm, fore, 'Hand' + s], [0.058, 0.044, 0.031], { muscle: 0.16, n: 14 });
+  limb('suit', [arm, fore, 'Hand' + s], [0.065, 0.042, 0.028], { muscle: 0.23, n: 18, ratio: 1.08 });
   // the shoulder's round cap
-  m.ellipsoid('suit', add(W[arm], [sg * 0.008, 0, 0]), 0.074, 0.078, 0.07, { steps: 8, n: 16, weights: () => [[BI[arm], 0.8], [ch, 0.2]] });
+  m.ellipsoid('suit', add(W[arm], [sg * 0.008, 0, 0]), 0.081, 0.069, 0.081, { steps: 8, n: 16, uvFn:(p,k,j,n)=>[j/n,.31-k*.025], weights: () => [[BI[arm], 0.8], [ch, 0.2]] });
   // a bright panel down the outside of each arm and thigh
-  limb('accent', [arm, fore], [0.0605, 0.047], { muscle: 0.16, n: 10, arc: sg > 0 ? [Math.PI * 0.75, Math.PI * 1.25] : [-Math.PI * 0.25, Math.PI * 0.25], flat: true });
-  limb('suit', ['Thigh' + s, 'Shin' + s, 'Foot' + s], [0.088, 0.056, 0.041], { muscle: 0.14, n: 16 });
-  limb('accent', ['Thigh' + s, 'Shin' + s], [0.0905, 0.0585], { muscle: 0.14, n: 10, arc: sg > 0 ? [Math.PI * 0.75, Math.PI * 1.25] : [-Math.PI * 0.25, Math.PI * 0.25], flat: true });
+  limb('accent', [arm, fore], [0.068, 0.045], { ratio:1.08, muscle: 0.23, n: 10, arc: [Math.PI * 1.35, Math.PI * 1.65], flat: true });
+  limb('suit', ['Thigh' + s, 'Shin' + s, 'Foot' + s], [0.092, 0.057, 0.037], { muscle: 0.21, n: 18, ratio: 1.13 });
+  limb('accent', ['Thigh' + s, 'Shin' + s], [0.095, 0.060], { ratio:1.13, muscle: 0.21, n: 10, arc: sg>0 ? [Math.PI * 1.35, Math.PI * 1.65] : [Math.PI * .35, Math.PI * .65], flat: true });
+  // A soft joint cap keeps the patella round in a deep crouch.
+  m.ellipsoid('suit',W['Shin'+s],.061,.066,.066,{n:14,steps:8,uvFn:()=>[.35,.42],
+    weights:()=>[[BI['Thigh'+s],.5],[BI['Shin'+s],.5]]});
   // a knee pad
   m.ellipsoid('strap', add(W['Shin' + s], [0, 0.005, 0.042]), 0.05, 0.062, 0.03, { steps: 6, n: 12, weights: () => [[BI['Thigh' + s], 0.5], [BI['Shin' + s], 0.5]] });
   // the glove: a padded palm, four fingers curled round the grip, a thumb, a cuff
   const hw_ = () => [[BI['Hand' + s], 1]], glove = 'glove';
-  m.capsule(glove, sub(hand, [sg * 0.018, 0, 0]), add(hand, [sg * 0.052, 0.002, -0.004]), 0.03, 0.034, { ratio: 0.62, weights: hw_ });
-  m.capsule('strap', sub(hand, [sg * 0.03, 0, 0]), sub(hand, [sg * 0.012, 0, 0]), 0.034, 0.034, { weights: hw_ });
-  for (let f = 0; f < 4; f++) {
-    const x = sg * (0.06 + 0.0), z = -0.014 + 0.0, off = -0.023 + 0.0155 * f;
-    m.capsule(glove, add(hand, [x + sg * 0.012, 0.008, off + z]), add(hand, [x + sg * 0.04, -0.012, off + z]), 0.0095, 0.0085, { caps: 2, rings: 2, n: 7, weights: hw_ });
-    m.capsule(glove, add(hand, [x + sg * 0.04, -0.012, off + z]), add(hand, [x + sg * 0.036, -0.034, off + z]), 0.0085, 0.0075, { caps: 2, rings: 2, n: 7, weights: hw_ });
+  // In the gripped hand frame the bar runs along X. Wrap four separate
+  // fingers from the knuckles over the front, thumb under the rubber.
+  m.ellipsoid(glove,add(hand,[0,.021,.006]),.05,.021,.04,{n:14,e:2.8,weights:hw_});
+  m.ellipsoid('accent',add(hand,[0,.039,.005]),.033,.005,.018,{steps:4,n:10,weights:hw_});
+  for(let f=0;f<4;f++) {
+    const x=sg*(f-1.5)*.021;
+    const rows=Array.from({length:9},(_,k)=>{
+      const a=k*.35-.24, r=.011-.0003*k;
+      return {c:add(hand,[x,.007+.032*Math.cos(a),.022+.032*Math.sin(a)]),
+        U:XA,V:[0,Math.cos(a),Math.sin(a)],ru:r,rv:r};
+    });
+    m.loft(glove,rows,{n:7,weights:hw_});
   }
-  m.capsule(glove, add(hand, [sg * 0.03, -0.012, 0.026]), add(hand, [sg * 0.06, -0.028, 0.03]), 0.0105, 0.009, { caps: 2, rings: 2, n: 7, weights: hw_ });
+  m.capsule(glove,add(hand,[-sg*.034,.006,-.018]),add(hand,[-sg*.021,-.023,.021]),.014,.011,{n:9,weights:hw_});
+  // Flared wrist seal over the palm, with a narrow contrasting welt.
+  const wrist=(name,x0,x1,r0,r1)=>m.loft(name,[[x0,r0],[x1,r1]].map(([x,r])=>({
+    c:add(hand,[sg*x,0,0]),U:[0,1,0],V:ZA,ru:r,rv:r*1.07,e:2.4
+  })),{n:14,weights:()=>[[BI[fore],1]]});
+  wrist('glove',-.068,.013,.043,.036);
+  wrist('accent',-.048,-.038,.043,.042);
   // the boot: shaped upper, a thick sole
   const bw = () => [[BI['Foot' + s], 1]];
-  m.capsule('boot', add(foot, [0, -0.02, -0.03]), add(foot, [0, -0.052, 0.14]), 0.052, 0.042, { ratio: 0.82, weights: bw });
-  m.capsule('boot', add(foot, [0, 0.03, 0]), add(foot, [0, -0.015, -0.02]), 0.05, 0.054, { weights: bw });
-  m.capsule('strap', add(foot, [0, -0.085, -0.05]), add(foot, [0, -0.09, 0.17]), 0.046, 0.04, { ratio: 0.32, weights: bw });
+  const shoe=(mat,rows)=>m.loft(mat,rows.map(([y,w,d,z])=>({
+    c:add(foot,[0,y,z]),U:XA,V:ZA,ru:w,rv:d,e:3.1
+  })),{n:18,weights:bw});
+  shoe('boot',[[-.1,.0001,.0001,.056],[-.1,.045,.113,.056],[-.098,.05,.119,.056],[-.075,.055,.134,.062],[-.049,.056,.131,.064],
+    [-.035,.054,.101,.04],[.01,.05,.071,.008],[.068,.052,.056,.001],[.08,.041,.044,0],[.078,.0001,.0001,0]]);
+  shoe('accent',[[-.084,.055,.13,.06],[-.076,.057,.136,.062]]);
+  shoe('strap',[[.025,.052,.066,.006],[.055,.055,.061,.002]]);
+  shoe('accent',[[.046,.056,.064,.003],[.054,.056,.063,.002]]);
+
 }
 // bare forearms and a ponytail: src/view.c turns them on and colours them rider by rider
-for (const s of ['L', 'R']) limb('skin', ['Fore' + s, 'Hand' + s], [0.0465, 0.033], { muscle: 0.16, n: 12 });
+for (const s of ['L', 'R']) limb('skin', ['Fore' + s, 'Hand' + s], [0.046, 0.032], { muscle: 0.25, ratio:1.08, n: 16 });
 for (let k = 0; k < 2; k++) {
   const a = add(W.Head, [0, 0.07 - k * 0.09, -0.125 - k * 0.035]), b = add(W.Head, [0, -0.02 - k * 0.11, -0.16 - k * 0.012]);
   m.capsule('hair', a, b, 0.036 - k * 0.012, 0.026 - k * 0.012, { n: 10, weights: () => [[BI.Head, 1]] });
 }
 // the helmet: a shell smaller than a cartoon's, a brow, a chin bar, a wrapping visor, a neck roll, vents and a stripe
 const Hd = W.Head, he = BI.Head, hw = () => [[he, 1]];
-m.ellipsoid('helmet', add(Hd, [0, 0.085, -0.012]), 0.103, 0.11, 0.122, { steps: 14, n: 26, weights: hw });
-m.capsule('helmet', add(Hd, [-0.065, 0.002, 0.075]), add(Hd, [0.065, 0.002, 0.075]), 0.036, 0.036, { n: 12, weights: hw });
-m.capsule('helmet', add(Hd, [-0.08, 0.135, 0.075]), add(Hd, [0.08, 0.135, 0.075]), 0.013, 0.013, { n: 8, weights: hw });
-m.ellipsoid('visor', add(Hd, [0, 0.08, 0.052]), 0.092, 0.05, 0.066, { steps: 8, n: 20, weights: hw });
-m.capsule('strap', add(Hd, [0, 0.0, -0.05]), add(Hd, [0, -0.055, -0.075]), 0.086, 0.07, { ratio: 0.9, n: 16, weights: () => [[he, 0.6], [ne, 0.4]] });
-m.ellipsoid('accent', add(Hd, [0, 0.086, -0.014]), 0.0255, 0.1125, 0.124, { steps: 10, n: 14, weights: hw });
-for (const s of [-1, 1]) m.capsule('strap', add(Hd, [s * 0.042, 0.15, -0.06]), add(Hd, [s * 0.046, 0.12, -0.115]), 0.008, 0.008, { caps: 2, rings: 2, n: 6, weights: hw });
-// goggles over the eyes (a rubber frame, two lenses), a peak over them, and the wetsuit's panel seams: dark stitched lines
-// down the outside of each limb and the sides of the body
-m.capsule('seam', add(Hd, [-0.078, 0.07, 0.098]), add(Hd, [0.078, 0.07, 0.098]), 0.03, 0.03, { ratio: 0.62, n: 12, weights: hw });
-for (const sg of [-1, 1]) m.ellipsoid('visor', add(Hd, [sg * 0.039, 0.07, 0.124]), 0.031, 0.021, 0.011, { steps: 6, n: 12, weights: hw });
-m.capsule('seam', add(Hd, [-0.1, 0.07, 0.04]), add(Hd, [-0.08, 0.07, 0.095]), 0.009, 0.009, { caps: 2, rings: 2, n: 6, weights: hw });
-m.capsule('seam', add(Hd, [0.1, 0.07, 0.04]), add(Hd, [0.08, 0.07, 0.095]), 0.009, 0.009, { caps: 2, rings: 2, n: 6, weights: hw });
-m.ellipsoid('helmet', add(Hd, [0, 0.168, 0.118]), 0.085, 0.012, 0.07, { steps: 6, n: 16, weights: hw });
-for (const s of ['L', 'R']) {
-  const sg = s === 'L' ? 1 : -1, seamLine = (a, b, ra, rb, bone) => m.capsule('seam', a, b, ra, rb, { caps: 2, rings: 2, n: 5, weights: () => [[BI[bone], 1]] });
-  seamLine(add(W['Thigh' + s], [sg * 0.092, -0.03, 0]), add(W['Shin' + s], [sg * 0.062, 0.03, 0]), 0.0045, 0.0045, 'Thigh' + s);
-  seamLine(add(W['Shin' + s], [sg * 0.06, -0.03, 0]), add(W['Foot' + s], [sg * 0.044, 0.06, 0]), 0.004, 0.004, 'Shin' + s);
-  seamLine(add(W['Arm' + s], [sg * 0.03, 0.062, 0]), add(W['Fore' + s], [-sg * 0.01, 0.047, 0]), 0.004, 0.004, 'Arm' + s);
-  seamLine(add(W.Hips, [sg * 0.162, -0.03, 0]), add(W.Chest, [sg * 0.158, 0.03, 0.01]), 0.0045, 0.0045, 'Spine');
+const shellStart=m.group('helmet').uv.length;
+m.ellipsoid('helmet', add(Hd, [0, 0.085, -0.012]), 0.116, 0.123, 0.134, { e:2.3,steps: 18, n: 32, weights: hw, uvFn:(p,k,j,n)=>[j/n,1-k/18] });
+const shellEnd=m.group('helmet').uv.length;
+// A single wraparound mirrored lens in a recessed gasket. The chin
+// guard projects forward below it, tapering into the ear protectors.
+function shell(name,profile,arc) {
+  m.loft(name,profile.map(([y,w,d,z])=>({c:add(Hd,[0,y,z]),U:XA,V:ZA,ru:w,rv:d,e:2.55})),
+    {n:arc?20:32,weights:hw,arc});
 }
+shell('strap',[[-.053,.074,.079,-.014],[-.038,.091,.101,.002],[.025,.105,.121,.009]]);
+shell('helmet',[[-.036,.082,.096,.018],[-.023,.099,.117,.035],[.027,.111,.128,.034],[.051,.115,.129,.014],[.063,.109,.122,.011]]);
+shell('accent',[[-.024,.1,.118,.036],[-.014,.104,.121,.036]]);
+shell('seam',[[.044,.119,.144,.002],[.081,.122,.151,.001],[.13,.118,.139,.002],[.149,.103,.121,.001]]);
+shell('visor',[[.052,.114,.137,.01],[.065,.123,.148,.009],[.107,.123,.149,.008],[.139,.114,.133,.01]],[.12,Math.PI-.12]);
+shell('seam',[[-.009,.105,.123,.039],[.018,.113,.128,.038]],[1.31,1.83]);
+shell('accent',[[.071,.123,.148,-.004],[.081,.124,.149,-.004]],[Math.PI,2*Math.PI]);
+shell('seam',[[.148,.109,.13,-.014],[.161,.114,.148,-.014],[.166,.101,.13,-.014]],[Math.PI,2*Math.PI]);
+for(const sg of [-1,1]) {
+  m.ellipsoid('helmet',add(Hd,[sg*.117,.088,.004]),.011,.029,.028,{steps:6,n:10,weights:hw});
+  m.ellipsoid('strap',add(Hd,[sg*.127,.088,.004]),.004,.014,.014,{steps:5,n:8,weights:hw});
+  m.capsule('seam',add(Hd,[sg*.045,.196,.02]),add(Hd,[sg*.07,.164,.072]),.008,.011,{n:7,caps:2,weights:hw});
+}
+// Swept sun peak, attached at the brow.
+m.loft('helmet',[[.06,.111,.15],[.115,.122,.161],[.18,.104,.167],[.205,.07,.168],[.211,.02,.168]].map(
+  ([z,w,y])=>({c:add(Hd,[0,y,z]),U:XA,V:[0,1,0],ru:w,rv:.007,e:3})),{n:16,weights:hw});
 const glb = new Glb();
 const suitMat = glb.material('suit', 0.66), vestMat = glb.material('vest', 0.64);
 const mats = { seam: glb.material('seam', 0.85), suit: suitMat, skin: glb.material('skin', 0.55), hair: glb.material('hair', 0.7), vest: vestMat, accent: vestMat, helmet: glb.material('helmet', 0.26), visor: glb.material('visor', 0.08, 0.35) };
 mats.strap = mats.glove = mats.boot = mats.seam;
-const color = { seam: [0.009, 0.013, 0.022, 1], skin: [0.7, 0.5, 0.38, 1], hair: [0.05, 0.03, 0.02, 1], suit: [0.03, 0.033, 0.04, 1], vest: [0.9, 0.3, 0.05, 1], helmet: [0.82, 0.82, 0.8, 1], visor: [0.02, 0.03, 0.05, 1] };
+const color = { seam: [0.009, 0.013, 0.022, 1], skin: [0.7, 0.5, 0.38, 1], hair: [0.05, 0.03, 0.02, 1], suit: [0.03, 0.033, 0.04, 1], vest: [0.9, 0.3, 0.05, 1], helmet: [0.82, 0.82, 0.8, 1], visor: [0.025, 0.21, 0.32, 1] };
 for (const [k, c] of Object.entries(color)) glb.materials[mats[k]].pbrMetallicRoughness.baseColorFactor = c;
+// Small trim pieces use an unprinted part of their material's map.
+for(const group of ['accent','helmet']) {
+  const uv=m.group(group).uv;
+  for(let i=0;i<uv.length;i+=2) {
+    if(group==='helmet' && i>=shellStart && i<shellEnd) continue;
+    uv[i]=.31; uv[i+1]=.32;
+  }
+}
+kit(glb,mats);
 const jn = BONES.map((n) => glb.node({ name: n, translation: T[n] }));
 BONES.forEach((n, i) => { if (PARENT[n]) (glb.nodes[jn[BI[PARENT[n]]]].children ||= []).push(jn[i]); });
 const ibm = new Float32Array(BONES.length * 16);
@@ -191,6 +258,7 @@ const body = glb.node({ name: 'Body', mesh: glb.mesh('rider', merged(m.prims(mat
 glb.sceneNodes.push(body, jn[0]);
 glb.write(join(OUT, 'rider.glb'));
 console.log('rider', m.tris(), 'tris');
+if(process.argv.includes('--rider-only')) process.exit(0);
 
 // ── a plain (unskinned) mesh helper: smooth grid strips ──
 class Plain {

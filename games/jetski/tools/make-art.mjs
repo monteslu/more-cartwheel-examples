@@ -40,7 +40,7 @@ mkdirSync(OUT, { recursive: true });
 const TRIES = 8;
 const SHOTS = [
   { name: 'shot-1', craft: 1, course: 0, clock: 6.52, place: 1 }, // leading the race
-  { name: 'shot-2', course: 2 }, // riders approaching the turn
+  { name: 'shot-2', course: 2, clock: 8.3 }, // first ramp in Red Reach
   { name: 'shot-3', course: 3, clock: 7.19 },
   { name: 'shot-4', course: 4, place: 2 }, // a rival ahead
   { name: 'shot-5', course: 1 },
@@ -233,6 +233,7 @@ if (EXPLORE) {
     writePng(png, small.w, small.h, small.rgba);
     console.log(`${png}: p0 ${f['p0.pos'].map((v) => v.toFixed(1))} dist ${f['p0.dist'].toFixed(1)} ${f['p1.dist'].toFixed(1)} ${f['p2.dist'].toFixed(1)} air ${f['p0.air_time']}`);
   }
+  await call('host',{op:'shutdown'});
   process.exit(0);
 }
 
@@ -270,4 +271,5 @@ if (want('icon')) {
   writePng(join(OUT, 'icon.png'), raw.w, raw.h, raw.rgba);
   console.log(`${join(OUT, 'icon.png')}  512x512`);
 }
+await call('host',{op:'shutdown'});
 process.exit(0);

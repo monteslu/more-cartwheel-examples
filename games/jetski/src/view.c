@@ -114,7 +114,10 @@ static void wl_wear(t3_object *o, int i) {
       if (!lk) continue;
       cw_waterline *own = NULL;
       if (cw_waterline_get(mat, &own, NULL) && own == wl[i]) continue;
-      if (mat->_refs > 1) { /* (the seats share it: this seat's own copy) */
+      /* All wet rider surfaces were cloned in paint. Rim lighting also
+       * retains them. Cloning here would detach the live suit, vest and
+       * helmet from their wetness, light and quality controls. */
+      if (o->type != T3_SKINNED_MESH && mat->_refs > 1) {
         t3_material *cl = t3_material_clone(mat);
         t3_release(m->materials[k]);
         m->materials[k] = mat = cl;
@@ -172,7 +175,7 @@ static void rider_wet(float dt) {
   }
 }
 /* a seat's models in its rider's colours (the human picks a rider: seat 0 wears theirs). Materials are kept by seat */
-static void paint(t3_object *o, int seat) {
+static void paint(t3_object *o, int seat, bool first) {
   int team = rider_of(seat);
   if ((o->type == T3_MESH || o->type == T3_SKINNED_MESH)) {
     t3_mesh *m = (t3_mesh *)o;
@@ -196,8 +199,11 @@ static void paint(t3_object *o, int seat) {
       else if (!strcmp(mat->name, "helmet")) c = lk->helmet;
       else if (!strcmp(mat->name, "skin")) { c = lk->skin; o->visible = !lk->sleeves; }
       else if (!strcmp(mat->name, "hair")) { c = lk->hair; o->visible = lk->ponytail; }
+      else if (!strncmp(mat->name, "bib", 3)) o->visible = mat->name[3] == '1' + seat;
       if (!c) continue;
-      t3_material *cl = t3_material_clone(mat);
+      /* Reuse the seat's private material when the player changes
+       * rider. Preserve the registered rim and waterline effects. */
+      t3_material *cl = first ? t3_material_clone(mat) : mat;
       cl->color = (t3_color){ c[0], c[1], c[2] };
       /* what each surface is: the helmet's shell a lacquered clear coat over its paint, the suit's fabric a matte knit
        * that goes flat at grazing angles (cloth never shines), skin a soft sheen of water */
@@ -209,11 +215,11 @@ static void paint(t3_object *o, int seat) {
       else if (!strcmp(mat->name, "hood")) cl->type = T3_MESH_PHYSICAL_MATERIAL, cl->roughness = 0.4f, cl->clearcoat = 0.5f, cl->clearcoat_roughness = 0.2f;
       if (o->type == T3_SKINNED_MESH && seat < RACERS) { if (!strcmp(mat->name, "suit")) suit_mat[seat] = cl; else if (!strcmp(mat->name, "vest")) vest_mat[seat] = cl; else if (!strcmp(mat->name, "helmet")) helmet_mat[seat] = cl; }
       if (o->type == T3_MESH && seat < RACERS && !strcmp(mat->name, "deck") && !deck_mat[seat]) deck_mat[seat] = cl; /* (the sit-down's, painted first) */
-      t3_retain(cl); t3_release(m->materials[k]); m->materials[k] = cl;
-      t3_release(cl);
+      if (first) { t3_release(m->materials[k]); m->materials[k] = cl; }
+      else cl->version++;
     }
   }
-  for (int i = 0; i < o->child_count; i++) paint(o->children[i], seat);
+  for (int i = 0; i < o->child_count; i++) paint(o->children[i], seat, first);
 }
 
 /* The evening sky: one painted dome around the camera (the ProceduralSky still gives the sun's direction, the sun's colour
@@ -967,7 +973,7 @@ static void view_init_racers(void) {
     char name[24];
     snprintf(name, sizeof name, "Craft%d", i);
     t3_object *co = cw_gltf_instantiate(craft_res);
-    paint(co, i);
+    paint(co, i, true);
     if (i == 0) shadows(co);
     craft_n[i] = model_node(dry_parent(root), name, co);
     bars_o[i] = t3_object_get_by_name(co, "Bars");
@@ -975,7 +981,7 @@ static void view_init_racers(void) {
     sit_part[i][0] = t3_object_get_by_name(co, "Hull"), sit_part[i][1] = bars_o[i];
     for (int l = 0; l < 2; l++) {
       t3_object *so = cw_gltf_instantiate(stand_res[l]);
-      paint(so, i);
+      paint(so, i, true);
       stand_o[i][l] = so;
       if (i == 0 || l == 0) shadows(so);
       snprintf(name, sizeof name, "Stand%d%s", i, l ? "Far" : "");
@@ -995,7 +1001,7 @@ static void view_init_racers(void) {
     cw_node_add_child(craft_n[i], rider_n[i]);
     cw_node3d_set_scale(rider_n[i], (t3_vec3){ rider_scale[i][0], rider_scale[i][1], rider_scale[i][0] });
     t3_object *ro = cw_gltf_instantiate(rider_res);
-    paint(ro, i);
+    paint(ro, i, true);
     rider_o[i] = ro;
     painted_as[i] = rider_of(i);
     if (i == 0) shadows(ro);
@@ -1856,16 +1862,9 @@ void view_repaint(void) {
   for (int i = 0; i < RACERS; i++) {
     if (painted_as[i] == rider_of(i) || !rider_o[i]) continue;
     deck_mat[i] = NULL;
-    /* (the waterline comes off the old paint and goes on the new) */
-    if (sit_o[i]) cw_waterline_remove_tree(sit_o[i]);
-    for (int l = 0; l < 2; l++) if (stand_o[i][l]) cw_waterline_remove_tree(stand_o[i][l]);
-    cw_waterline_remove_tree(rider_o[i]);
-    if (sit_o[i]) paint(sit_o[i], i);
-    for (int l = 0; l < 2; l++) if (stand_o[i][l]) paint(stand_o[i][l], i);
-    paint(rider_o[i], i);
-    if (sit_o[i]) wl_wear(sit_o[i], i);
-    for (int l = 0; l < 2; l++) if (stand_o[i][l]) wl_wear(stand_o[i][l], i);
-    wl_wear(rider_o[i], i);
+    if (sit_o[i]) paint(sit_o[i], i, false);
+    for (int l = 0; l < 2; l++) if (stand_o[i][l]) paint(stand_o[i][l], i, false);
+    paint(rider_o[i], i, false);
     rider_scale[i][0] = LOOK[rider_of(i)].broad, rider_scale[i][1] = LOOK[rider_of(i)].tall;
     cw_node3d_set_scale(rider_n[i], (t3_vec3){ rider_scale[i][0], rider_scale[i][1], rider_scale[i][0] });
     painted_as[i] = rider_of(i);

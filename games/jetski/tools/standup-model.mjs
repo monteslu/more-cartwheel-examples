@@ -27,7 +27,7 @@ export const POLE_PIVOT = [0, 0.94, 0.8], POLE_LEN = 1.06, GRIP = 0.34, TRAY_FLO
 export const PLATE_Z = -0.145, PLATE_LEN = 0.30, PLATE_TILT = 39, PLATE_W = 0.31;
 
 // ── PNG in memory ──
-function png(w, h, rgba) {
+export function png(w, h, rgba) {
   const raw = Buffer.alloc((w * 4 + 1) * h);
   for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4); }
   const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(td) >>> 0); return Buffer.concat([l, td, c]); };
@@ -57,7 +57,7 @@ const DIGITS = {
   6: [[[0.68, 0.1], [0.36, 0.42], ...ARC(0.5, 0.66, 0.27, 0.25, Math.PI * 1.0, Math.PI * 3.0)]],
 };
 /** the number plates: six cells side by side, a white rounded plate with a dark border and the racer's number */
-function plateTexture() {
+export function plateTexture() {
   const W = 1536, Hh = 256;
   return paint(W, Hh, (x, y) => {
     const cell = Math.min(5, Math.floor(x * 6)), cx = x * 6 - cell, n = cell + 1;

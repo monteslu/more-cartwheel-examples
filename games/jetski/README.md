@@ -106,6 +106,14 @@ down (`sw life 0` takes them all away). None of them is in the way or changes th
 
 ## The riders
 
+![Cruz seated at the starting grid at Crater Atoll](../../docs/screenshots/jetski-rider.jpg)
+
+Watch a racer at the grid and through the first turn. At rest the riders
+glance around and breathe at different rates. Under power their elbows bend,
+their heads turn into the corner and their helmets stay steadier than the
+hulls. Seated riders shift weight to the footrests as they accelerate.
+The stand-up rider’s gloves follow the hinged pole.
+
 The menu's Rider row picks who you are, from six: Cruz, Marlin, Kestrel, Tide, Juno and Reef, each in their own colours
 and build, with bars for acceleration, top speed, handling, tricks and weight. The ratings change the ride: more
 acceleration is a stronger pump, top speed a higher ceiling, handling a quicker turn, tricks a faster rotation, and a
@@ -149,10 +157,18 @@ at the same speed on the High preset. Both runs use a fixed seed and
 60 Hz clock. The gallery captures also use High so that GPU load
 cannot change the effects between courses.
 
-The back of the rider is in view for most of a race. The vest webbing
-follows the torso rings in `tools/make-models.mjs` and uses the same
-skin weights as the foam panels. Straps, buckles and reflectors share
-existing materials to keep the draw count steady.
+Run `node games/jetski/tools/make-models.mjs --rider-only` from the repository
+root to regenerate the skinned racer. `tools/rider-kit.mjs` bakes the suit,
+helmet and vest maps. The six bibs share the stand-up number artwork.
+Only the bib for the current seat draws. Its skin weights follow the foam
+panels. The gloves curl around the bar axis and the boots use the same
+ankle joints as the pose solver.
+
+After building the cart, run `node tests/jetski-riders.mjs` through romdev.
+The test captures the cast, both craft, consecutive moments in the chop
+and all three camera modes in `out/jetski-riders`. It checks for missing
+shader programs and measures stand-up hand and boot contact. Pass
+`--gl` or `--webgpu` to check a single backend.
 
 To tune the trail behind the craft, adjust the last argument to
 `cw_water_wake` in `src/fx.c` for foam and leave the impulse alone.
