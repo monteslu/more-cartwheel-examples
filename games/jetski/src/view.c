@@ -30,7 +30,6 @@ static int painted_as[RACERS];
 static t3_object *sit_o[RACERS], *pole_o[RACERS][2], *sbars_o[RACERS][2], *stand_o[RACERS][2], *rider_o[RACERS];
 /* the meshes shown or hidden by the type: an object's flag hides it alone, not what hangs under it (the rider hangs under the craft) */
 static t3_object *sit_part[RACERS][2], *stand_part[RACERS][2][9]; /* the stand-up near and far: Hull, Pole, Bars, Plate1..6 */
-static int stand_lod[RACERS] = { -1, -1, -1, -1, -1, -1 };
 #define STAND_FAR 45.0f /* past this from the camera a rival's stand-up is the far model (standup_lo.glb) */
 #define STAND_LIFT 0.1f /* the stand-up and its rider stand this much higher in the craft's frame: it rides up on its rear third */
 /* the sit-down's rider in the craft's frame (tools/make-craft.py): the hull's grips sit 0.16 m higher and 0.38 m further aft
@@ -1668,10 +1667,15 @@ void view_sync(double alpha) {
     { float dx = c->x - G.cam[0], dz = c->z - G.cam[2], d2 = dx * dx + dz * dz;
       if (SPLIT) { float ex = c->x - cam_p2.cam[0], ez = c->z - cam_p2.cam[2]; d2 = fminf(d2, ex * ex + ez * ez); }
       int lod = !stand ? -1 : (i == 0 || (i == 1 && SPLIT) || d2 < STAND_FAR * STAND_FAR) ? 0 : 1;
-      if (lod != stand_lod[i]) {
-        stand_lod[i] = lod;
-        for (int l = 0; l < 2; l++) for (int k = 0; k < 9; k++) if (stand_part[i][l][k]) set_visible(stand_part[i][l][k], l == lod && (k < 3 || k - 3 == i));
-      } }
+      /* A saved stand-up can be selected before the first scene draw. Reconcile the
+       * actual mesh flags, including the children of multi-material glTF parts. */
+      for (int l = 0; l < 2; l++) {
+        for (int k = 0; k < 9; k++) {
+          t3_object *part = stand_part[i][l][k];
+          if (part) set_visible(part, l == lod && (k < 3 || k - 3 == i));
+        }
+      }
+    }
     { t3_vec3 rp = { 0, stand ? STAND_LIFT : SIT_RIDER_Y, stand ? 0 : SIT_RIDER_Z }; cw_node3d_set_position(rider_n[i], rp); }
     rider_pose(i, c, a);
     /* the pole where the rider's hands put it (rider.c), the bars turned on it */
