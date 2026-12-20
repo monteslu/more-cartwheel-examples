@@ -1509,3 +1509,10 @@ standard+skin+senv+l1801+xclusterns_plain
 # Feathered beam ribbons
 basic+vcol+trans
 basic+vcol+trans+xhfog
+depth+skin+map+atest+xclusterns_csm
+depth+skin+map+atest
+# closure (tools/programs.mjs): 4 state(s), the surveyed materials in the environments surveyed for their class
+depth+skin+map+atest+xcluster
+depth+skin+map+atest+xcluster_csm
+depth+skin+map+atest+xclusterns
+depth+skin+map+atest+xcsm

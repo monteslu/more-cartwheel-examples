@@ -406,3 +406,14 @@ standard+map+rep+instbig+senv+atest+ds+l0001+xcsm_gi_gimrt
 standard+map+rep+senv+atest+ds+l0001+xcsm_gi_gimrt
 # surveyed (tools/programs.mjs): 1 state(s) the runs drew
 depth+instbig+xterrain_csm_plain_snow_gi_gimrt
+depth+instbig+map+atest+xcsm_needles_gi
+depth+instbig+map+atest+xcsm_foliage_gi
+# closure (tools/programs.mjs): 8 state(s), the surveyed materials in the environments surveyed for their class
+depth+instbig+map+atest+xcsm_foliage
+depth+instbig+map+atest+xcsm_foliage_gi_gimrt
+depth+instbig+map+atest+xcsm_needles
+depth+instbig+map+atest+xcsm_needles_gi_gimrt
+depth+instbig+map+atest+xfoliage
+depth+instbig+map+atest+xfoliage_gi
+depth+instbig+map+atest+xneedles
+depth+instbig+map+atest+xneedles_gi

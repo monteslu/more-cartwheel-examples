@@ -1,10 +1,13 @@
 # Changelog
 
-## 0.70.7
+## 0.70.8
+
+- Include alpha-tested depth shaders for Fighter’s hair and Tux Racer’s
+  foliage. The previous build failed its release checks on these materials.
 
 - The six launcher screenshots cover all five courses and all three
   camera views. This release includes the changes from the unpublished
-  0.70.6 build.
+  0.70.6 and 0.70.7 builds.
 
 - Nearby fish follow individual waves and spread out as they feed.
   The visibility test compares the same race tick across three replays
