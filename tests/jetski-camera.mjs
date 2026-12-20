@@ -1,4 +1,5 @@
-// The look of a ride, on the cart through romdev, GL and WebGPU.
+// The look of a ride, on the cart through romdev, GL and WebGPU at High. Keep both rides on the same
+// graphics preset. Auto can drop particle effects between loads under GPU contention.
 //   The chase camera, low and close in the spray: at race speed it sits at least 15 % nearer the craft and 15 % lower over
 //   the water than the old chase did at the same moment, and never under the water (cam.under_ticks stays 0). Control:
 //   sw cam_old 1 (the old chase) fails the bound against itself by construction; the numbers are printed for both.
@@ -63,11 +64,11 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${nam
 const f2 = (v) => (+v).toFixed(2);
 /* a fresh race on Crater Atoll at speed, the throttle held for a stretch of frames, then a picture */
 async function ride(backend, pre, frames, shot, extra = []) {
-  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', ...(backend === 'gl' ? { wgpu: false } : {}) });
+  const l = await tool('loadMedia', { platform: 'wasmcart', path: CART, gpuPower: 'low-power', deterministicSeed: 1, deterministicStepMs: 1000 / 60, wgpu: backend === 'webgpu' });
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
   await tool('frame', { op: 'step', frames: 120 });
   for (let k = 0; k < 120 && +(await rd('cw.loading')) !== 0; k++) await tool('frame', { op: 'step', frames: 30 });
-  for (const c of [...pre, 'course 0', 'no_dq 1', 'race', 'go 300', ...extra]) await cmd(c);
+  for (const c of ['quality high', ...pre, 'course 0', 'no_dq 1', 'race', 'go 300', ...extra]) await cmd(c);
   await tool('input', { op: 'sequence', steps: [{ input: { ports: [{ south: true }] }, frames }] });
   const path = join(OUT, `${backend}-${shot}.png`);
   await tool('frame', { op: 'stepAndShot', frames: 1, path });

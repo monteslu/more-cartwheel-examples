@@ -62,12 +62,16 @@ void fx_init(cw_node parent) {
   }
   /* the sheets a planing hull throws to each side: soft broad curtains with fine droplets flying out of their tops */
   for (int s = 0; s < 2; s++) {
-    sheet[s] = emitter(parent, s ? "SheetR" : "SheetL", 120, 0.6f, 0.7f, "0 1 1 1 0, 0.15 1 1 1 0.09, 0.6 1 1 1 0.05, 1 1 1 1 0", "0 0.3, 0.4 1, 1 1.5", 600 + s, false);
+    sheet[s] = emitter(parent, s ? "SheetR" : "SheetL", 188, 0.51f, 0.53f, "0 1 1 1 0, 0.15 1 1 1 0.058, 0.6 1 1 1 0.028, 1 1 1 1 0", "0 0.3, 0.4 1, 1 1.5", 600 + s, false);
     cw_node_set(sheet[s], "texture", cw_val_string("effects/mist.png"));
     cw_node_set(sheet[s], "camera_fade", cw_val_float(2.2f));
     cw_node_set(sheet[s], "soft_distance", cw_val_float(0.3f));
     cw_node_set(sheet[s], "energy", cw_val_float(1.15f));
-    cw_node_set(sheet[s], "spread", cw_val_float(14));
+    /* At racing speed the hull advances nearly half a metre per tick.
+     * Overlap the emission sites so the spray forms a continuous fan. */
+    cw_node_set(sheet[s], "emission_shape", cw_val_enum("BOX"));
+    cw_node_set(sheet[s], "emission_extents", cw_val_vec3(0.31f, 0.055f, 0.31f));
+    cw_node_set(sheet[s], "spread", cw_val_float(24));
     sheet_fine[s] = emitter(parent, s ? "SheetFineR" : "SheetFineL", 520, 0.7f, 0.017f, "0 1 1 1 0.9, 0.6 1 1 1 0.6, 1 1 1 1 0", NULL, 620 + s, true);
     cw_node_set(sheet_fine[s], "energy", cw_val_float(1.6f));
     cw_node_set(sheet_fine[s], "spread", cw_val_float(18));
@@ -298,7 +302,7 @@ static void spray_weight(void) {
     cw_node_set(mist[i], "color_ramp", cw_val_string(t ? "0 1 1 1 0, 0.12 1 1 1 0.3, 1 1 1 1 0" : "0 1 1 1 0, 0.12 1 1 1 0.16, 1 1 1 1 0"));
   }
   for (int s = 0; s < 2; s++) {
-    cw_node_set(sheet[s], "color_ramp", cw_val_string(t ? "0 1 1 1 0, 0.15 1 1 1 0.18, 0.6 1 1 1 0.1, 1 1 1 1 0" : "0 1 1 1 0, 0.15 1 1 1 0.09, 0.6 1 1 1 0.05, 1 1 1 1 0"));
+    cw_node_set(sheet[s], "color_ramp", cw_val_string(t ? "0 1 1 1 0, 0.15 1 1 1 0.17, 0.6 1 1 1 0.082, 1 1 1 1 0" : "0 1 1 1 0, 0.15 1 1 1 0.058, 0.6 1 1 1 0.028, 1 1 1 1 0"));
     cw_node_set(sheet_fine[s], "size", cw_val_float(t ? 0.024f : 0.017f));
   }
 }
@@ -432,7 +436,7 @@ void fx_tick(float dt) {
             ub = 0.5f + 0.5f * sinf((float)G.tick * TAU / RB[t] + ph), ul = 0.5f + 0.5f * sinf((float)G.tick * TAU / RL[t] + ph * 1.3f);
           }
           float back = 1.2f + ub * 5.0f, lat = (ul - 0.5f) * (0.6f + back * 0.24f);
-          cw_water_splash(G.water, c->x - sy * back + cy * lat, c->z - cy * back - sy * lat, 0.42f, 0.05f * k * ct, (0.18f + 0.26f * k) * ct * wfoam);
+          cw_water_splash(G.water, c->x - sy * back + cy * lat, c->z - cy * back - sy * lat, 0.42f, 0.05f * k * ct, (0.14f + 0.20f * k) * ct * wfoam);
         }
       }
       float rx = cy, rz = -sy;
@@ -440,9 +444,9 @@ void fx_tick(float dt) {
        * streaming past the bottom corners at race speed were a regular 8.5 Hz flicker there, five flashes a second in
        * Red Reach's pack; the trough between them keeps its foam) */
       float fan = g_spray_soft ? 0.5f : 1.0f;
-      cw_water_wake(G.water, c->x - sy * 1.3f, c->z - cy * 1.3f, c->vx, c->vz, 0.5f, (0.045f + 0.03f * k) * ct, (0.35f + 0.4f * k) * ct * wfoam);
-      cw_water_wake(G.water, c->x + rx * 0.6f + sy * 0.3f, c->z + rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.6f * k * ct * fan * wfoam);
-      cw_water_wake(G.water, c->x - rx * 0.6f + sy * 0.3f, c->z - rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.6f * k * ct * fan * wfoam);
+      cw_water_wake(G.water, c->x - sy * 1.3f, c->z - cy * 1.3f, c->vx, c->vz, 0.5f, (0.045f + 0.03f * k) * ct, (0.12f + 0.17f * k) * ct * wfoam);
+      cw_water_wake(G.water, c->x + rx * 0.6f + sy * 0.3f, c->z + rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.38f * k * ct * fan * wfoam);
+      cw_water_wake(G.water, c->x - rx * 0.6f + sy * 0.3f, c->z - rz * 0.6f + cy * 0.3f, c->vx, c->vz, 0.34f, 0.035f * k * ct, 0.38f * k * ct * fan * wfoam);
     }
     /* the hull's collar: the ring of bubbles a moving hull pushes up along its sides, three rings along it, thickest
      * at the bow, from walking pace up (a hull at rest has none: the water at its side shows the hull through it); the

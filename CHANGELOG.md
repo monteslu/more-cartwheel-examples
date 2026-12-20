@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.70.5
+
+- Jetski riders wear dark webbing over the flotation panels with shoulder
+  reflectors and buckles. The helmet and vest pick up cool light in Iron
+  Quay and Gale Bank.
+- Swell tilts the reflections more clearly. The wake breaks up sooner
+  behind the stern and smaller droplets fan out from the hull.
+- Red Reach has a ragged wet sand line, more varied rock sizes and
+  deeper blue-green channels. The racing line and wave forces are unchanged.
+
 ## 0.70.4
 
 - Arena FPS clears the haze over Farmlands so the hills, windmill and distant buildings stand out.

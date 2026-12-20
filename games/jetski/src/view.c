@@ -156,6 +156,11 @@ static void rider_wet(float dt) {
     int team = rider_of(i);
     if (suit_mat[i]) { const float *su = suit_of(team); suit_mat[i]->color = (t3_color){ su[0] * k, su[1] * k, su[2] * k }; }
     if (vest_mat[i]) vest_mat[i]->color = (t3_color){ TEAMS[team][3] * k, TEAMS[team][4] * k, TEAMS[team][5] * k };
+    /* A little cool reflected light reaches the safety panels even
+     * behind the cranes or underneath the storm clouds. */
+    float bounce = !strcmp(DEF->id, "harbour") ? 0.058f : !strcmp(DEF->id, "storm") ? 0.039f : 0;
+    if (vest_mat[i]) vest_mat[i]->emissive = (t3_color){ TEAMS[team][3] * bounce, TEAMS[team][4] * bounce * 1.32f, TEAMS[team][5] * bounce * 1.6f };
+    if (helmet_mat[i]) helmet_mat[i]->emissive = (t3_color){ bounce * 0.23f, bounce * 0.35f, bounce * 0.52f };
     if (helmet_mat[i] && (helmet_mat[i]->clearcoat > 0) != coat) { helmet_mat[i]->clearcoat = coat ? 1.0f : 0.0f; helmet_mat[i]->version++; }
     if (deck_mat[i] && (deck_mat[i]->clearcoat > 0) != coat) { deck_mat[i]->clearcoat = coat ? 0.8f : 0.0f; deck_mat[i]->version++; }
   }
@@ -192,7 +197,7 @@ static void paint(t3_object *o, int seat) {
        * that goes flat at grazing angles (cloth never shines), skin a soft sheen of water */
       if (!strcmp(mat->name, "helmet")) cl->type = T3_MESH_PHYSICAL_MATERIAL, cl->roughness = 0.3f, cl->clearcoat = 1.0f, cl->clearcoat_roughness = 0.06f;
       else if (!strcmp(mat->name, "suit")) cl->type = T3_MESH_PHYSICAL_MATERIAL, cl->roughness = 0.88f, cl->diffuse_roughness = 0.7f, cl->sheen = 0.35f, cl->sheen_roughness = 0.9f, cl->sheen_color = (t3_color){ c[0] * 2 + 0.05f, c[1] * 2 + 0.05f, c[2] * 2 + 0.05f };
-      else if (!strcmp(mat->name, "vest") || !strcmp(mat->name, "accent")) cl->type = T3_MESH_PHYSICAL_MATERIAL, cl->roughness = 0.86f, cl->diffuse_roughness = 0.5f;
+      else if (!strcmp(mat->name, "vest") || !strcmp(mat->name, "accent")) cl->type = T3_MESH_PHYSICAL_MATERIAL, cl->roughness = 0.64f, cl->diffuse_roughness = 0.38f;
       else if (!strcmp(mat->name, "deck")) cl->type = T3_MESH_PHYSICAL_MATERIAL, cl->roughness = 0.35f, cl->clearcoat = 0.8f, cl->clearcoat_roughness = 0.1f; /* gelcoat over the paint */
       else if (!strcmp(mat->name, "graphic")) cl->type = T3_MESH_PHYSICAL_MATERIAL, cl->roughness = 0.45f; /* a vinyl graphic on the gelcoat */
       else if (!strcmp(mat->name, "hood")) cl->type = T3_MESH_PHYSICAL_MATERIAL, cl->roughness = 0.4f, cl->clearcoat = 0.5f, cl->clearcoat_roughness = 0.2f;

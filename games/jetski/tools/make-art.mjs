@@ -8,7 +8,7 @@
 // (BACKGROUND, ICON; --background= and --icon= take JSON over them, as --cover= does).
 //
 // The computer rider plays every race (the jetski_auto cart). The screenshots are the race as a player sees it, HUD
-// and all, 21.40 s into lap 1 of a fresh race on each water (1920 x 1080). The cover is the atoll with the HUD off
+// and all, 7.20 or 21.40 s into lap 1 of a fresh race on each water (1920 x 1080). The cover is the atoll with the HUD off
 // (JETSKI_NO_HUD) and the sea held big (swell): the pack warped close together by the spire (warp, its gap and side),
 // the world held still and the course's buoys hidden (buoy_shot), and a held camera in front of the leader (peek). The
 // cart renders at twice the cover's height (6400 x 3600) and the middle 1200 x 1800 is the cover, a longer lens with
@@ -36,12 +36,12 @@ mkdirSync(OUT, { recursive: true });
 
 // the screenshots: COURSES order in src/courses/all.c (0 atoll, 1 sound, 2 canyon, 3 harbour, 4 storm); labels in art/art.json
 // place: the place the HUD must show for the label; the computer riders' races differ a little run to run, so a race
-// that does not show it at 0:21.40 is run again, up to TRIES times
+// that does not show it at the chosen time is run again, up to TRIES times
 const TRIES = 8;
 const SHOTS = [
-  { name: 'shot-1', course: 0, place: 1 }, // leading the race
-  { name: 'shot-2', course: 2 }, // riders side by side, whoever leads
-  { name: 'shot-3', course: 3 }, // its label names no place (eight races in a row showed 2nd at 0:21.40, none 1st)
+  { name: 'shot-1', course: 0, clock: 7.19, place: 1 }, // leading the race
+  { name: 'shot-2', course: 2 }, // riders approaching the turn
+  { name: 'shot-3', course: 3, clock: 7.19 },
   { name: 'shot-4', course: 4, place: 2 }, // a rival ahead
   { name: 'shot-5', course: 1 },
 ];
@@ -169,15 +169,16 @@ let live = LIVE;
 
 if (!EXPLORE && SHOTS.some((s) => want(s.name))) {
   await load({ width: 1920, height: 1080 });
+  await command('quality high'); // keep the wake and reflections consistent throughout the gallery
   await command('sw radio_gap 1e10'); // the race radio quiet (longer than radio.c's never-spoken 1e9): its subtitles would cover the top of the picture
   for (const s of SHOTS.filter((v) => want(v.name))) {
     let f;
     for (let t = 1; ; t++) {
-      f = await raceTo(s.course, +(arg('clock') || SHOT_CLOCK), live);
+      f = await raceTo(s.course, +(arg('clock') || s.clock || SHOT_CLOCK), live);
       live = 0;
       if (!s.place || f['p0.shown_place'] === s.place) break;
       console.log(`${s.name}: race ${t} showed place ${f['p0.shown_place']}, not ${s.place}`);
-      if (t === TRIES) throw new Error(`${s.name}: no race in ${TRIES} showed place ${s.place} at ${SHOT_CLOCK} s`);
+      if (t === TRIES) throw new Error(`${s.name}: no race in ${TRIES} showed place ${s.place} at ${arg("clock") || s.clock || SHOT_CLOCK} s`);
     }
     const png = join(WORK, `${s.name}.png`);
     await shot(png);

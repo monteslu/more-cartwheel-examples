@@ -97,6 +97,30 @@ A course is a definition in `courses/<id>.mjs`: track, ground, paint, wave mask,
 
 ## How it is made
 
+Run `node tests/jetski-waterline.mjs` with the built cart through romdev
+on GL and WebGPU. The test lowers the rider until the water crosses the
+shins. It compares four moments on Crater Atoll, Red Reach and Iron Quay
+against the same views with the water or the racers hidden. See-through
+depth remains course-specific, including 0.08 m on Red Reach.
+
+Run `node tests/jetski-camera.mjs` to compare the full and thin spray
+at the same speed on the High preset. Both runs use a fixed seed and
+60 Hz clock. The gallery captures also use High so that GPU load
+cannot change the effects between courses.
+
+The back of the rider is in view for most of a race. The vest webbing
+follows the torso rings in `tools/make-models.mjs` and uses the same
+skin weights as the foam panels. Straps, buckles and reflectors share
+existing materials to keep the draw count steady.
+
+To tune the trail behind the craft, adjust the last argument to
+`cw_water_wake` in `src/fx.c` for foam and leave the impulse alone.
+The Water node in `assets/main.cwscene` sets how the trail spreads,
+breaks up and fades. Red Reach paints the wet bank in `courses/canyon.mjs`.
+Run `node games/jetski/tools/make-course.mjs canyon` from the repository
+root after editing the course. Check that the track, buoys, ramps and
+height data stay identical for a visual change.
+
 - The course comes from `tools/make-course.mjs`: heights, painted ground, the wave mask (the swell dies in the lagoon's
   shelter and on the shoals), palms, track and buoys. `tools/make-models.mjs` makes the rider, the buoys and the
   palms (`tools/standup-model.mjs` the stand-up, its number plates and decals included). The sit-down craft is a generated model (`art/craft-source.glb`, see CREDITS) that `tools/make-craft.py` (headless Blender) levels, scales, decimates and splits into the materials that take each racer's colour; `tools/make-art.mjs` captures the launcher art from the cart. `tools/make-effects.mjs` paints the sky. `tools/make-audio.mjs` makes every sound and the music.

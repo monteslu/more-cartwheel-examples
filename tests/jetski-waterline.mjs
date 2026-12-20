@@ -6,7 +6,7 @@
 // goes into the water, what still shows of it 2 cm under the line (v: 1 seen as it is, 0 cut off), the median over the
 // columns: at least 0.6 in Crater Atoll's clear water, which barely changes an object in its first centimetres, and 0.25
 // in the harbour's murky water at dusk (see_through 0.07, as murky water that hides a leg within 5 to 10 cm). A cut is 0.
-// Checked on Crater Atoll (clear) and Harbour (murky). The fade under the line is the engine's (its water-contact gate
+// Checked on Crater Atoll (clear), Red Reach and Harbour (murky). The fade under the line is the engine's (its water-contact gate
 // holds see_through to the reference fade lengths); the course tables set see_through for their water.
 // Control (must fail): the same cart with the engine's water as before v0.87 (CW_TEST_WATER_CONTACT=old and
 // CW_TEST_WATER_REST_CLIP=1, sent with the load): under the bound at some moment.
@@ -24,7 +24,7 @@ const PX_PER_M = 1080 / (2 * Math.hypot(UP, OUTM) * Math.tan(31 * Math.PI / 180)
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 // (course, name, the least that shows 2 cm under the line: clear water barely changes it; the harbour's murky water at dusk
 // takes most of it within a few centimetres, as real murky water does, but a cut shows nothing)
-const COURSES = [[0, 'atoll', 0.6], [3, 'harbour', 0.25]], MOMENTS = 4;
+const COURSES = [[0, 'atoll', 0.6], [2, 'Red Reach', 0.25], [3, 'harbour', 0.25]], MOMENTS = 4;
 mkdirSync(OUT, { recursive: true });
 const H = { 'Content-Type': 'application/json', 'x-romdev-session': process.env.JETSKI_SESSION || 'jetski-waterline', 'x-romdev-agent': 'jetski-waterline' };
 const bye = async (code) => { try { await fetch(ROMDEV_URL + '/tool/host', { method: 'POST', headers: H, body: '{"op":"shutdown"}', signal: AbortSignal.timeout(30000) }); } catch {} process.exit(code); };

@@ -106,7 +106,7 @@ controls and the power-up list).
 
 ### jetski
 
-![jetski: racing up a river in a red canyon toward the next buoy, its arrow board pointing the way past, 30 m on the marker above it](docs/screenshots/jetski.jpg)
+![Two Jetski riders approaching a right turn in Red Reach with sunlight reflected off the sandstone walls](docs/screenshots/jetski.jpg)
 
 jetski, a wave racing game where the water is the track. Six riders race three laps through five places: a volcanic atoll at sunset, a
 granite fjord whose falling tide opens a shortcut, a river in a red canyon whose current carries you, a port at night with a tanker under way, and an open-sea

@@ -31,7 +31,10 @@ return {
   // layers 0 river sand, 1 wet silt, 2 red sandstone, 3 pale capstone, 4 deep red, 5 dark desert varnish
   paint({ x, z, y, slope, flow, hard, wall }) {
     const n = fbm(x * 0.03, z * 0.03, 3, 311);
-    if (y < 3.2) return [0, 1, 255 * (1 - smooth(-2.5, 1.5, y))];
+    if (y < 3.2) {
+      const wash = fbm(x * 0.051, z * 0.051, 4, 627);
+      return [0, 1, 255 * (1 - smooth(-0.6, 2.25, y + 2.8 * (wash - 0.5)))];
+    }
     // the wall: red sandstone in beds of its own colour, whole masses deeper red, pale hard beds, and the dark stain of water down from each ledge
     if (y > 7 && (wall > 0.25 || slope > 0.8)) {
       const mass = fbm(x * 0.0048 + 7, z * 0.0048, 3, 312);
@@ -48,16 +51,16 @@ return {
     cactus({ x, z, y, slope }) { return smooth(2.5, 4, y) * (1 - smooth(9, 12, y)) * (1 - smooth(0.3, 0.5, slope)) * smooth(0.4, 0.55, fbm(x * 0.03, z * 0.03, 3, 321)); },
     hoodoos({ x, z, y, slope }) { return smooth(3, 5, y) * (1 - smooth(10, 14, y)) * (1 - smooth(0.32, 0.5, slope)) * smooth(0.5, 0.62, fbm(x * 0.022 + 4, z * 0.022, 3, 322)); },
     drift({ x, z, y, slope }) { return (1 - smooth(0.16, 0.3, slope)) * smooth(0.4, 1, y) * (1 - smooth(2, 3, y)) * smooth(0.4, 0.6, fbm(x * 0.05 + 3, z * 0.05, 3, 323)); },
-    boulders({ x, z, y, slope }) { return smooth(1.6, 3, y) * (1 - smooth(9, 13, y)) * (1 - smooth(0.4, 0.6, slope)) * smooth(0.36, 0.56, fbm(x * 0.04 + 7, z * 0.04, 3, 324)); },
+    boulders({ x, z, y, slope }) { return smooth(0.55, 1.85, y) * (1 - smooth(9, 13, y)) * (1 - smooth(0.4, 0.6, slope)) * smooth(0.36, 0.56, fbm(x * 0.04 + 7, z * 0.04, 3, 324)); },
   },
   lying: ['drift', 'boulders'],
   scatter: [
     ['cactus', 'cactus', 0.065, 0.7, 1.4, 650, 277, false, 0.08],
     ['hoodoo', 'hoodoos', 0.04, 0.7, 1.7, 800, 278, false, 0.15],
     ['driftwood', 'drift', 0.04, 0.7, 1.6, 450, 279, true, 0.12],
-    ['boulder0', 'boulders', 0.09, 0.6, 2.6, 700, 280, true, 0.25],
-    ['boulder1', 'boulders', 0.07, 0.5, 2.0, 700, 281, true, 0.25],
-    ['boulder2', 'boulders', 0.055, 0.7, 3.4, 700, 282, true, 0.25],
+    ['boulder0', 'boulders', 0.16, 0.35, 3.7, 700, 280, true, 0.25],
+    ['boulder1', 'boulders', 0.13, 0.42, 2.6, 700, 281, true, 0.25],
+    ['boulder2', 'boulders', 0.076, 0.7, 5.8, 700, 282, true, 0.25],
   ],
   placed_models: ['bent','span'],
   // what stands in the water beside the line: each thing tried along a stretch until its whole footprint is over a bed
@@ -101,11 +104,11 @@ return {
   props: [
     ['Sky', 'ground_color', 'color(0.5, 0.26, 0.15, 1)'],
     ['Sky', 'time_of_day', '12.6'], ['Sky', 'sun_energy', '4.2'], ['Sky', 'sky_energy', '1.6'], ['Sky', 'north', '120'],
-    ['Fill', 'energy', '1.2'], ['Fill', 'rotation', 'vec3(-0.4, 2.2, 0)'], ['Fill', 'color', 'color(0.95, 0.62, 0.42, 1)'],
+    ['Fill', 'energy', '0.86'], ['Fill', 'rotation', 'vec3(-0.4, 2.2, 0)'], ['Fill', 'color', 'color(0.68, 0.74, 1.0, 1)'],
     ['Post', 'exposure', '0.9'], ['Post', 'bloom_intensity', '0.05'],
-    ['Water', 'shallow_color', 'color(0.26, 0.34, 0.16, 1)'], ['Water', 'deep_color', 'color(0.06, 0.13, 0.09, 1)'],
-    ['Water', 'color', 'color(0.95, 0.92, 0.82, 1)'], ['Water', 'clarity', '2.5'], ['Water', 'see_through', '0.08'], ['Water', 'murk', '1.6'],
-    ['Water', 'distortion', '0.16'], ['Water', 'normal_scale', '0.42'], ['Water', 'detail', '1'],
+    ['Water', 'shallow_color', 'color(0.115, 0.36, 0.25, 1)'], ['Water', 'deep_color', 'color(0.012, 0.084, 0.095, 1)'],
+    ['Water', 'color', 'color(0.95, 0.92, 0.82, 1)'], ['Water', 'clarity', '3.9'], ['Water', 'see_through', '0.08'], ['Water', 'murk', '1.18'],
+    ['Water', 'distortion', '0.105'], ['Water', 'normal_scale', '0.29'], ['Water', 'detail', '1'],
     ['Water', 'flow_speed', '0.18'], ['Water', 'flow_direction', 'vec2(1, 0)'],
     ['Water', 'crest_foam', '0.5'], ['Water', 'crest_light', '0.2'], ['Water', 'scatter', '0.4'], ['Water', 'glint', '1.6'], ['Water', 'shore_foam', '1.2'],
   ],

@@ -98,6 +98,24 @@ const bodyAt = (y) => { let k = 0; while (k < BODY.length - 2 && BODY[k + 1][0] 
     for (let k = 0; k <= 2; k++) { const yy = y - 0.016 + 0.016 * k; const qq = bodyAt(yy); r.push({ c: [0, yy, qq.zo], U: XA, V: ZA, ru: qq.rx + 0.039, rv: qq.rz + 0.046, e: 2.6, b: q.w }); }
     m.loft('strap', r, { n: 32, weights: (k) => r[k].b });
   }
+  // Load straps follow the buoyancy panels. The upper ends fold over
+  // the yoke and the lower ends tuck beneath the waist webbing.
+  for (const side of [-1, 1]) {
+    const web = (name, width, depth, start, end) => {
+      const path = [];
+      for (let i = 0; i <= 16; i++) {
+        const y = lerp(start, end, i / 16), q = bodyAt(y);
+        const x = side * (q.rx * 0.63 + 0.018 * Math.sin(9 * (y - S)));
+        const z = q.zo - (q.rz + depth) * (1 - Math.abs(x / (q.rx + 0.03)) ** 2.6) ** (1 / 2.6);
+        path.push({ c: [x, y, z], U: XA, V: ZA, ru: width, rv: 0.009, e: 4, b: q.w });
+      }
+      m.loft(name, path, { n: 8, weights: (k) => path[k].b });
+    };
+    web('seam', 0.021, 0.042, S + 0.055, C + 0.24);
+    web('helmet', 0.011, 0.049, C + 0.098, C + 0.161);
+    web('seam', 0.026, 0.051, C + 0.028, C + 0.069);
+    web('visor', 0.016, 0.062, C + 0.042, C + 0.056);
+  }
   // the collar, a soft roll
   m.loft('strap', [0, 1, 2, 3, 4].map((k) => { const an = (k / 4) * Math.PI, y = C + 0.27 + 0.03 * Math.sin(an), rr = 0.078 + 0.028 * Math.cos(an) + 0.012; return { c: [0, y, -0.004], U: XA, V: ZA, ru: rr, rv: rr * 0.92, e: 2 }; }), { n: 20, weights: () => [[ch, 1]] });
 }
@@ -158,9 +176,10 @@ for (const s of ['L', 'R']) {
   seamLine(add(W.Hips, [sg * 0.162, -0.03, 0]), add(W.Chest, [sg * 0.158, 0.03, 0.01]), 0.0045, 0.0045, 'Spine');
 }
 const glb = new Glb();
-const suitMat = glb.material('suit', 0.66), vestMat = glb.material('vest', 0.82);
-const mats = { seam: glb.material('seam', 0.85), suit: suitMat, strap: suitMat, glove: suitMat, boot: suitMat, skin: glb.material('skin', 0.55), hair: glb.material('hair', 0.7), vest: vestMat, accent: vestMat, helmet: glb.material('helmet', 0.26), visor: glb.material('visor', 0.08, 0.35) };
-const color = { seam: [0.02, 0.02, 0.025, 1], skin: [0.7, 0.5, 0.38, 1], hair: [0.05, 0.03, 0.02, 1], suit: [0.03, 0.033, 0.04, 1], vest: [0.9, 0.3, 0.05, 1], helmet: [0.82, 0.82, 0.8, 1], visor: [0.02, 0.03, 0.05, 1] };
+const suitMat = glb.material('suit', 0.66), vestMat = glb.material('vest', 0.64);
+const mats = { seam: glb.material('seam', 0.85), suit: suitMat, skin: glb.material('skin', 0.55), hair: glb.material('hair', 0.7), vest: vestMat, accent: vestMat, helmet: glb.material('helmet', 0.26), visor: glb.material('visor', 0.08, 0.35) };
+mats.strap = mats.glove = mats.boot = mats.seam;
+const color = { seam: [0.009, 0.013, 0.022, 1], skin: [0.7, 0.5, 0.38, 1], hair: [0.05, 0.03, 0.02, 1], suit: [0.03, 0.033, 0.04, 1], vest: [0.9, 0.3, 0.05, 1], helmet: [0.82, 0.82, 0.8, 1], visor: [0.02, 0.03, 0.05, 1] };
 for (const [k, c] of Object.entries(color)) glb.materials[mats[k]].pbrMetallicRoughness.baseColorFactor = c;
 const jn = BONES.map((n) => glb.node({ name: n, translation: T[n] }));
 BONES.forEach((n, i) => { if (PARENT[n]) (glb.nodes[jn[BI[PARENT[n]]]].children ||= []).push(jn[i]); });
