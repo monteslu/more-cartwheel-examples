@@ -176,6 +176,11 @@ From the repository root, run `node tests/jetski-profile.mjs --gl` or
 `--webgpu` with a development cart and romdev on a GPU worker. The test saves
 four views of the moving craft and a chase frame in `out/gate/jetski-profile`.
 
+Run `node tests/jetski-waterline.mjs --stand --course 0` to check the
+stand-up at its natural riding height on Crater Atoll. It compares the hull
+through the water at four points in the swell against the same views with
+the water hidden and with the craft hidden.
+
 For a release cart, run `REQUIRE_WEBGPU=1 WASMCART_WGPU_VALIDATION=1 node tests/jetski-libretro.mjs /path/to/lr_frontend /path/to/wasmcart_libretro.so /path/to/jetski.wasc`
 with the core's Dawn library alongside it. Add `--title-only` for the saved
 start alone. The test creates its own save and checks the stern below the

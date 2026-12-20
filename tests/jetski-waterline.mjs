@@ -11,19 +11,22 @@
 // Control (must fail): the same cart with the engine's water as before v0.87 (CW_TEST_WATER_CONTACT=old and
 // CW_TEST_WATER_REST_CLIP=1, sent with the load): under the bound at some moment.
 //   node tests/jetski-waterline.mjs [--gl] [--webgpu] [--cart <path>] [--sink 0.45]
+//   node tests/jetski-waterline.mjs --stand --course 0  (natural draft without forcing the hull down)
 import { ROMDEV_URL } from './lib/romdev-url.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), OUT = join(ROOT, 'out/waterline');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const STAND = process.argv.includes('--stand');
+const OUT = join(ROOT, STAND ? 'out/waterline-stand' : 'out/waterline');
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 // Use --quality low --course 0 for a fixed preset on the opening course.
 const QUALITY = arg('--quality', 'high'), COURSE = arg('--course', 'all');
 const level = ['verylow', 'low', 'medium', 'high', 'ultra'].indexOf(QUALITY);
 if (level < 0) throw new Error('Unknown quality ' + QUALITY);
 const CART = resolve(arg('--cart', join(ROOT, 'build/cart-wgpu/carts/jetski.wasc')));
-const SINK = +arg('--sink', 0.45), UP = 2.2, OUTM = 3;
+const SINK = +arg('--sink', STAND ? 0 : 0.45), UP = 2.2, OUTM = 3;
 const PX_PER_M = 1080 / (2 * Math.hypot(UP, OUTM) * Math.tan(31 * Math.PI / 180)), PX_CM = PX_PER_M * (OUTM / Math.hypot(UP, OUTM)) / 100;
 const BACKENDS = process.argv.includes('--gl') ? ['gl'] : process.argv.includes('--webgpu') ? ['webgpu'] : ['gl', 'webgpu'];
 // (course, name, the least that shows 2 cm under the line: clear water barely changes it; the harbour's murky water at dusk
@@ -90,7 +93,7 @@ async function measure(backend, tag, course, dryFrom, env) {
   if (!l.loaded) { console.error(JSON.stringify(l).slice(0, 300)); await bye(3); }
   await tool('frame', { op: 'step', frames: 120 });
   for (let k = 0; k < 120 && +(await rd('cw.loading')) !== 0; k++) await tool('frame', { op: 'step', frames: 30 });
-  for (const c of [`quality ${QUALITY}`, 'sw life 0', `course ${course}`, 'craft 0', 'wxsw force 0', 'trial 1', `sw sink ${SINK}`]) await cmd(c);
+  for (const c of [`quality ${QUALITY}`, 'sw life 0', `course ${course}`, STAND ? 'craft 1' : 'craft 0', 'wxsw force 0', 'trial 1', `sw sink ${SINK}`]) await cmd(c);
   await tool('frame', { op: 'step', frames: 60 });
   const actual = +(await rd('cw.quality'));
   check(`${backend} ${tag} course ${course} uses ${QUALITY}`, actual === level, String(actual));

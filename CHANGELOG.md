@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.70.9
+## 0.70.10
+
+This release includes the changes from the unpublished 0.70.9 build.
+
+- At rest, the stand-up sits 14 cm lower so water covers the bottom of
+  the hull. The rider and eye camera rise with the craft as it gains speed.
 
 - Jetski restores every stand-up hull when loading a saved craft selection.
   The title demo and races could show riders floating above their wakes.

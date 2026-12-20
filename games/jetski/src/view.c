@@ -32,6 +32,13 @@ static t3_object *sit_o[RACERS], *pole_o[RACERS][2], *sbars_o[RACERS][2], *stand
 static t3_object *sit_part[RACERS][2], *stand_part[RACERS][2][9]; /* the stand-up near and far: Hull, Pole, Bars, Plate1..6 */
 #define STAND_FAR 45.0f /* past this from the camera a rival's stand-up is the far model (standup_lo.glb) */
 #define STAND_LIFT 0.1f /* the stand-up and its rider stand this much higher in the craft's frame: it rides up on its rear third */
+/* Let the hull settle onto its chines at rest. The rider, eye point and hull
+ * rise together as the simulation eases onto the plane. Keep the keel clear
+ * of sand and ramp decks. */
+static float stand_draft(const craft *c) {
+  if (g_craft != CRAFT_STAND || c->beached || c->on_ramp) return 0.0f;
+  return 0.14f * (1.0f - c->plane);
+}
 /* the sit-down's rider in the craft's frame (tools/make-craft.py): the hull's grips sit 0.16 m higher and 0.38 m further aft
  * than where rider.c poses the hands (0.885 up, 0.27 forward), so the rider node moves by that and the body lands on the
  * seat with its boots in the footwells */
@@ -1506,7 +1513,7 @@ static bool visor_view(int seat, float a, t3_vec3 *eye, t3_vec3 *target) {
       c->spill > 0 || c->dive_t > 0 || c->finish > 0 || c->trick_kind || g_peek_on || g_podium_on) return false;
   float yaw = lerp_angle(c->pyaw, c->yaw, a), pitch = lerp_angle(c->ppitch, c->pitch, a);
   t3_quat q = craft_quat(yaw, pitch, lerp_angle(c->proll, c->roll, a));
-  t3_vec3 at = { lerpf(c->px,c->x,a), lerpf(c->py,c->y,a), lerpf(c->pz,c->z,a) };
+  t3_vec3 at = { lerpf(c->px,c->x,a), lerpf(c->py,c->y,a) - stand_draft(c), lerpf(c->pz,c->z,a) };
   float width = rider_scale[seat][0];
   bool stand = g_craft == CRAFT_STAND;
   t3_vec3 p = rider_eye[seat];
@@ -1528,7 +1535,7 @@ static void stand_screen(t3_vec3 cp, t3_vec3 lp, float fov, float a) {
   t3_vec3 u = { r.y * f.z - r.z * f.y, r.z * f.x - r.x * f.z, r.x * f.y - r.y * f.x };
   float k = 1.0f / tanf(fov * 0.5f * 3.14159265f / 180.0f);
   t3_quat q = craft_quat(lerp_angle(c->pyaw, c->yaw, a), lerp_angle(c->ppitch, c->pitch, a), lerp_angle(c->proll, c->roll, a));
-  t3_vec3 at = { lerpf(c->px, c->x, a), lerpf(c->py, c->y, a), lerpf(c->pz, c->z, a) };
+  t3_vec3 at = { lerpf(c->px, c->x, a), lerpf(c->py, c->y, a) - stand_draft(c), lerpf(c->pz, c->z, a) };
   #define W(px_, py_, pz_) cpt(q, at, px_, py_, pz_)
   /* the craft's outline: bow, the hood, the sides and the stern; the rider's: head, neck, hips, feet */
   static const float OUTLINE[8][3] = { { 0, 0.65f, 1.26f }, { 0, 0.91f, 0.5f }, { 0.36f, 0.58f, 0.1f }, { -0.36f, 0.58f, 0.1f }, { 0.35f, 0.55f, -0.95f }, { -0.35f, 0.55f, -0.95f }, { 0.3f, 0.3f, 0.5f }, { -0.3f, 0.3f, 0.5f } };
@@ -1602,7 +1609,7 @@ static float view_hull_low(int i) {
   low_of(root, &id, part, false, &low);
   if (low > 1e8f) return -1e9f;
   const craft *c = &G.c[i];
-  return c->y + (stand ? STAND_LIFT : 0.0f) + low;
+  return c->y - stand_draft(c) + (stand ? STAND_LIFT : 0.0f) + low;
 }
 float g_fov_span = 16.0f, g_cam_roll_max = 0.0785f; /* debug: fov_span 6, cam_roll 0 bring the old flat camera back (the speed gate control) */
 float g_peek[6];
@@ -1652,7 +1659,7 @@ void view_sync(double alpha) {
     } }
   for (int i = 0; i < RACERS; i++) {
     const craft *c = &G.c[i];
-    t3_vec3 p = { lerpf(c->px, c->x, a), lerpf(c->py, c->y, a) - (i == 0 ? g_sink : 0.0f), lerpf(c->pz, c->z, a) };
+    t3_vec3 p = { lerpf(c->px, c->x, a), lerpf(c->py, c->y, a) - stand_draft(c) - (i == 0 ? g_sink : 0.0f), lerpf(c->pz, c->z, a) };
     cw_node3d_set_position(craft_n[i], p);
     cw_node3d_set_quaternion(craft_n[i], craft_quat(lerp_angle(c->pyaw, c->yaw, a), lerp_angle(c->ppitch, c->pitch, a), lerp_angle(c->proll, c->roll, a)));
     if (bars_o[i]) {
