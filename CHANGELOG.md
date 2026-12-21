@@ -1,10 +1,10 @@
 # Changelog
 
-## Jetski PSP 0.1.0 preview
+## Jetski for PSP
 
-- Add an experimental PSP edition of Jetski. Race against five opponents on five circuits
-  in PPSSPP with three water conditions, jumps and boost. The PSP ELF is a
-  separate download. The Jetski cart is unchanged.
+- Find the standalone PSP adaptation, source and downloads in
+  [Cartwheel PSP Demos](https://github.com/monteslu/cartwheel-psp-demos).
+  The Jetski cart is unchanged.
 
 ## 0.70.16
 
