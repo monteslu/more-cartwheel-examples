@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.70.15
+
+- Fighter and Street Toughs have 32 distinct faces shaped with Google GNM
+  Head, including the ringside crowd and street enemies. Refined eyelids,
+  brows, reflections and skin tones improve close-ups.
+- The offline tools preserve the games’ rigs and facial expressions.
+  The carts carry the finished models without any inference runtime.
+- Align Street Toughs health bars to whole pixels across native and cart GL.
+
 ## 0.70.14
 
 - In Jetski, steering just after takeoff shifts your flight path a little.

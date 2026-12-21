@@ -1986,7 +1986,7 @@ function shading(cls, tint, sp) {
     const sk = hexRaw(sp.colors.skin), dark = 1 - (sk[0] + sk[1] + sk[2]) / 3;
     ext.KHR_materials_sheen = { sheenColorFactor: [0.05 + 0.18 * t[0], 0.02 + 0.08 * t[1], 0.015 + 0.05 * t[2]], sheenRoughnessFactor: 0.65 };
     ext.KHR_materials_specular = { specularFactor: 0.5 }; ext.KHR_materials_ior = { ior: 1.4 };
-    return { ext, extras: { skin_shading: { scatter: [lerp(1, 0.9, dark), lerp(0.36, 0.3, dark), lerp(0.24, 0.2, dark)], wrap: 0.5, translucency: lerp(0.38, 0.22, dark) } } };
+    return { ext, extras: { skin_shading: { scatter: [lerp(1, 0.9, dark), lerp(0.36, 0.3, dark), lerp(0.24, 0.2, dark)], wrap: 0.26, translucency: lerp(0.38, 0.22, dark) } } };
   }
   if (cls === 'hair') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((c) => 0.02 + 0.15 * c), sheenRoughnessFactor: 0.6 }; ext.KHR_materials_specular = { specularFactor: 0.15 }; ext.KHR_materials_anisotropy = { anisotropyStrength: 0.3, anisotropyRotation: PI / 2 }; } // a strong anisotropic lobe on many crossed cards blows out against a low sun
   // brows and lashes: no anisotropy (their strips have no clean texture direction: a derivative tangent frame there goes
@@ -1996,7 +1996,7 @@ function shading(cls, tint, sp) {
   if (cls === 'eye') {
     // A tight clearcoat reflection blooms across faces in direct sun.
     const glossy = sp.lod && !sp.face?.softGlint;
-    ext.KHR_materials_clearcoat = { clearcoatFactor: glossy ? .7 : .31, clearcoatRoughnessFactor: glossy ? .09 : .19 };
+    ext.KHR_materials_clearcoat = { clearcoatFactor: glossy ? .7 : .20, clearcoatRoughnessFactor: glossy ? .09 : .23 };
     ext.KHR_materials_ior = { ior: 1.376 };
   }
   if (cls === 'enamel') ext.KHR_materials_specular = { specularFactor: 0.6 };

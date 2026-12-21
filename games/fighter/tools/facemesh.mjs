@@ -1,3 +1,4 @@
+import {faceField, fitDepth} from '../../../scripts/faces/relief.mjs';
 // A sculpted head and face for skinned characters (used by make-characters.mjs; written to be copied by other games).
 //
 // The head is one dense surface (rows of height, columns of angle around the head, densest at the front) shaped in two
@@ -163,7 +164,7 @@ export function faceLayout(headBone, sp) {
   const Fw = F.width ?? 1, Fl = F.length ?? 1;
   const yE = headBone[1] + 0.128 * (sp.head ?? 1);
   const L = {
-    HS, Fw, Fl, yE, zoff: 0.006 * HS,
+    field: faceField(sp.name), HS, Fw, Fl, yE, zoff: 0.006 * HS,
     eyeX: 0.0318 * (F.eyeSpread ?? 1), eyeSize: F.eyeSize ?? 1, eyeR: 0.0119 * (F.eyeSize ?? 1),
     mouthY: -0.0705, mouthW: 0.0245 * (F.mouthW ?? 1), noseK: sp.nose ?? 1,
     outerSocket: sp.lod ? .0205 : .0135, jawW: sp.jaw ?? 1, brow: F.brow ?? 1, cheek: F.cheek ?? 1, hollow: F.hollow ?? 0.6, lips: F.lips ?? 1, chin: F.chin ?? 1, age: F.age ?? 0,
@@ -186,7 +187,10 @@ export function headSection(L, yw) {
 function headPoint(y, phi, L) {
   const [x0, z0, S] = basePoint(y, phi, L);
   const [kr, dz] = features(x0, y, phi, L);
-  return [x0 * (1 + kr), y, S.cz + (z0 - S.cz) * (1 + kr) + dz];
+  const x=x0*(1+kr), z=S.cz+(z0-S.cz)*(1+kr)+dz;
+  if(!L.field || Math.abs(phi)>1.35) return [x,y,z];
+  const depth=fitDepth(L.field,x*32/L.eyeX,y*1000,z*1000-94);
+  return [x,y,lerp(z,(depth+94)*.001,ss(1.35,.85,Math.abs(phi)))];
 }
 /** the front surface point at (x, y) (unit), by bisection on the angle, and its outward normal */
 function surfAt(x, y, L, out = 0) {
@@ -311,7 +315,7 @@ export function buildHead(ctx) {
     // Set the lash line on the rounded margin. The pupil needs to stay
     // visible under brow pinch and squint, including in three-quarter view.
     const lidR = er * 1.1, upR = [];
-    const lidAngle = u => hi ? .427 - .074 * u * u + .054 * sx * u : .3 + .24*u*u - .05*u*sx;
+    const lidAngle = u => hi ? .434 - .43 * u * u + .038 * sx * u : .3 + .24*u*u - .05*u*sx;
     for (let i = 0; i <= 10; i++) {
       const u = -1 + (2 * i) / 10, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a0 = lidAngle(u);
       upR.push({ c: add(ec, [u * er * 1.28, 0, 0]), U: [0, 0, 1], V: [0, 1, 0], ru: lidR * w, rv: lidR * w, arc: [a0 - 0.12, 2.25], mod: (an) => 1 + 0.09 * G(an - a0 + 0.02, 0.07) - 0.03 * G(an - a0 - 0.1, 0.05) + 0.04 * G(an - (a0 + 0.62), 0.12) });
@@ -319,13 +323,13 @@ export function buildHead(ctx) {
     tagLoft('face', upR, { n: hi ? 12 : 6, arc: [0.18, 2.25], bone: headB, tag: 'lidU' + sd, uvFn: ufrom });
     // lower lid
     const loR = [];
-    for (let i = 0; i <= 10; i++) { const u = -1 + (2 * i) / 10, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a1 = -0.5 - 0.15 * u * u; loR.push({ c: add(ec, [u * er * 1.22, 0, 0]), U: [0, 0, 1], V: [0, 1, 0], ru: er * 1.06 * w, rv: er * 1.06 * w, arc: [-2.0, a1 + 0.06], mod: (an) => 1 + 0.06 * G(an - a1, 0.07) }); }
+    for (let i = 0; i <= 10; i++) { const u = -1 + (2 * i) / 10, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a1 = hi ? -.464 + .41*u*u + .04*u*sx : -.5 - .15*u*u; loR.push({ c: add(ec, [u * er * 1.22, 0, 0]), U: [0, 0, 1], V: [0, 1, 0], ru: er * 1.06 * w, rv: er * 1.06 * w, arc: [-2.0, a1 + 0.06], mod: (an) => 1 + 0.06 * G(an - a1, 0.07) }); }
     tagLoft('face', loR, { n: hi ? 8 : 4, arc: [-2.0, -0.44], bone: headB, tag: 'lidD' + sd, uvFn: ufrom });
     // lashes: a dark strip along the upper margin, curling out
     if (hi) {
       const lashR = [];
       for (let i = 0; i <= 12; i++) {
-        const u = -1 + (2 * i) / 12, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a0 = lidAngle(u), L0 = 0.0042 * (1 - 0.5 * u * u) * (1 + 0.4 * u * sx);
+        const u = -1 + (2 * i) / 12, w = Math.sqrt(Math.max(0.03, 1 - u * u * 0.86)), a0 = lidAngle(u), L0 = 0.0024 * (1 - 0.65 * u * u) * (1 + 0.4 * u * sx);
         const base = add(ec, [u * er * 1.28, Math.sin(a0 - .092) * lidR * w * 1.065, Math.cos(a0 - .092) * lidR * w * 1.065]);
         const out = norm([u * 0.3 * sx * 0 + u * 0.25, Math.sin(a0) + 0.4, Math.cos(a0)]);
         lashR.push([base, add(base, mul(out, L0))]);
@@ -351,7 +355,7 @@ export function buildHead(ctx) {
         const s0 = surfAt(sx * xb, yb, L, lift * 0.5-seat);
         const s1 = surfAt(sx * (xb + Math.cos(ang) * len), yb + Math.sin(ang) * len, L, lift + 0.0006-seat);
         const a = W(s0.p), b = W(s1.p), up = norm(cross(norm(sub(b, a)), s0.n));
-        m.cone('brow', a, b, (0.00065 + 0.00029 * rnd()) * L.HS, { ratio: 0.55, U: up, V: s0.n, bone: headB, n: 3, rings: 1, tag: 'brow' + sd, pow: 1 });
+        m.cone('brow', a, b, (0.00032 + 0.00021 * rnd()) * L.HS, { ratio: 0.28, U: up, V: s0.n, bone: headB, n: 3, rings: 1, tag: 'brow' + sd, pow: 1 });
       }
     }
   }
@@ -570,17 +574,19 @@ export function eyePixel(iris, seed = 1) {
     const rim = ss(0.45, 1.0, r); o.r -= 0.16 * rim; o.g -= 0.18 * rim; o.b -= 0.16 * rim; // the eyeball darkens toward the lids (they shadow it)
     const vein = Math.pow(Math.abs(Math.sin(a * 17 + seed + 3 * Math.sin(r * 9 + a * 3))), 40) * ss(0.6, 0.95, r);
     o.r -= 0.02 * vein; o.g -= 0.12 * vein; o.b -= 0.1 * vein;
-    const ir = .472;
+    const shade = .87 - .36 * ss(-.03,-.4,y);
+    o.r *= shade; o.g *= shade; o.b *= shade;
+    const ir = .442;
     if (r < ir * 1.08) {
       const limb = ss(ir * 0.82, ir * 1.04, r), fib = 0.72 + 0.28 * Math.sin(a * 57 + seed) * Math.sin(a * 11 + r * 30);
       const crypt = 0.85 + 0.15 * Math.sin(a * 23 + seed * 2) * Math.sin(r * 55), coll = 1 + 0.35 * G(r - ir * 0.52, ir * 0.09);
       const k = (.99 + .7 * (1 - r / ir) + .22 * y / ir) * fib * crypt * coll * (1 - 0.75 * limb);
       const m = ss(ir * 1.08, ir * 1.0, r);
       o.r = lerp(o.r, iris[0] * k, m); o.g = lerp(o.g, iris[1] * k, m); o.b = lerp(o.b, iris[2] * k, m); o.h = -0.15 * m;
-      const pr = ir * .43, pm = ss(pr * 1.06, pr * 0.94, r);
+      const pr = ir * .50, pm = ss(pr * 1.06, pr * 0.94, r);
       o.r = lerp(o.r, 0.012, pm); o.g = lerp(o.g, 0.012, pm); o.b = lerp(o.b, 0.015, pm);
       // Preserve a small soft catchlight as the corneal highlight falls below one pixel.
-      const glint = 1.18 * G(x+.15,.111)*G(y+.103,.105) + .46*G(x-.22,.046)*G(y-.17,.048);
+      const glint = 1.08 * G(x+.135,.081)*G(y+.104,.072) + .30*G(x-.19,.04)*G(y-.15,.033);
       o.r += glint; o.g += glint; o.b += glint;
     }
   };

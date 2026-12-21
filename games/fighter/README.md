@@ -3,6 +3,13 @@
 A one-on-one fighting game: 2D rules, 3D look. Two players on one screen, or one player against the computer.
 Five fighters, three stages, a training mode that shows hitboxes and frame data.
 
+All five fighters and the nine spectators have individual facial shapes.
+The [shared face generator](../../scripts/faces/README.md) fits Google GNM
+Head geometry to each rig offline. The cart contains the finished models
+and the [Apache 2.0 notice](assets/GNM-LICENSE.txt).
+
+![Tempo and Mara on the Fighter selection screen](art/shot-4.jpg)
+
 ## Playing
 
 Run `fighter` (or `scripts/build.sh` then `build/native/.../fighter`). Pick Play, join with a pad (the south face button; the host maps the keyboard to pad 0), choose a fighter (left / right) and a stage (up / down), lock in with kick (the south face button).

@@ -73,8 +73,10 @@ void ui_draw(void) {
     const ent *p=&W.p[i];
     const struct card *c=&cards[i];
     float x=1.54f*u+i*step, y=.88f*u;
-    float by=y+name_h+(wrap ? score_h : 0), h=.57f*u;
-    float left=x-.39f*u, top=y-.16f*u, right=x+w+.37f*u, bottom=by+h+.2f*u;
+    /* Use 12 units at 720p so the meter scales evenly to 1080p. Native and
+     * cart GL could cover different rows after the canvas transform. */
+    float by=roundf(y+name_h+(wrap ? score_h : 0)), h=fmaxf(1,roundf(.6f*u));
+    float left=x-.39f*u, top=y-.16f*u, right=x+w+.37f*u, bottom=by+h+roundf(.2f*u);
     cw_vec2 shape[5]={cw_v2(left,top),cw_v2(right,top),cw_v2(right,bottom-.36f*u),
                       cw_v2(right-.36f*u,bottom),cw_v2(left,bottom)};
     cw_r2d_polygon(shape,5,ink);

@@ -373,9 +373,22 @@ for a release.
   `scripts/deps.lock`.
 - A change is done when its gates pass natively on GL and WebGPU.
 
+## Character faces
+
+Fighter and Street Toughs use [32 individual face shapes](scripts/faces/README.md)
+fitted to their animated characters. See them up close on the selection
+screens. The facial geometry is baked into the models before packing.
+
+![Tempo and Mara on the Fighter selection screen](games/fighter/art/shot-4.jpg)
+
+![Mika on the Street Toughs selection screen](games/brawler/art/shot-5.jpg)
+
 ## License
 
-MIT, see [LICENSE](LICENSE), except `games/tuxracer`, which is
+The face generator incorporates modified data from [Google GNM Head](https://github.com/google/GNM)
+under [Apache 2.0](games/fighter/assets/GNM-LICENSE.txt).
+
+The game code is MIT, see [LICENSE](LICENSE), except `games/tuxracer`, which is
 GPL-2.0-or-later (its [LICENSE](games/tuxracer/LICENSE) and
 [CREDITS](games/tuxracer/CREDITS): the original Tux Racer's courses, model,
 music and sounds are GPL v2). The fonts keep their own licence (SIL Open Font

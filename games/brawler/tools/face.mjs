@@ -1,3 +1,4 @@
+import {faceField, fitDepth} from '../../../scripts/faces/relief.mjs';
 // A procedural face for a skinned character: a sculpted head surface (eye sockets, brow ridge, nose with alae and
 // nostrils, lips with a real mouth opening, cheekbones, jaw, chin), eyeballs, eyelids that close, upper and lower teeth,
 // a mouth interior with a tongue, modelled ears, and the expression bones that move them (jaw, four lids, two brows, two
@@ -49,7 +50,7 @@ export function warp(x0, x1, dens, N = 4096) {
 /** the face parameters with their defaults; every number is in head units (R across, HY up) */
 export function faceParams(f = {}) {
   const o = {
-    eyeX: 0.375, eyeY: 0.03, eyeR: 0.175, tilt: 0.05, lidUp: 0.3, lidLow: -0.42, prot: 0.42, socket: 1, mono: 0, fold: 1,
+    lidTaper: .72, eyeX: 0.375, eyeY: 0.03, eyeR: 0.175, tilt: 0.05, lidUp: 0.3, lidLow: -0.42, prot: 0.42, socket: 1, mono: 0, fold: 1,
     brow: 1, browY: 0.2, browArch: 0.04, browThick: 0.065, browTilt: 0, browGap: 0.1, browLen: 0.62, browSparse: 0,
     noseLen: 1, noseW: 1, noseProj: 1, hook: 0, crook: 0, tipUp: 0, nostril: 1,
     mw: 0.25, tm: -0.58, lipU: 0.78, lipL: 0.76, muzzle: 0.8, relax: 1,
@@ -124,6 +125,7 @@ export function disp(xn, yn, F) {
  */
 export function headModel(H, F) {
   const { hc, R, RZ, HY, ring } = H;
+  const field=faceField(H.name);
   const Aw = warp(-PI, PI, (a) => 0.4 + 5.2 * G1(a, 0.68)); // the columns and rows go where the face is
   const Tw = warp(-1, 1, (t) => 1.6 + 2.2 * ss(-1.0, -0.9, t) * ss(0.42, 0.26, t));
   const base = (aRel, t) => {
@@ -152,6 +154,11 @@ export function headModel(H, F) {
       Q[1] += HY*(F.chinRound*under + .065*jaw*ss(.12,.65,ax) + .014*under*(1-fm));
       Q[0] *= 1+.08*under;
       Q[2] -= HY*(.045*jaw*ss(.1,.58,ax) + .036*under);
+    }
+    if (Math.sin(a) > .3) {
+      const scale = R / 80, bridge = hc[2] + .76 * HY * H.depth;
+      const depth = fitDepth(field, xn * 32 / F.eyeX, (yn - F.eyeY) * 70 / (F.eyeY - F.tm), (Q[2] - bridge) / scale);
+      Q[2] = lerp(Q[2], bridge + scale * depth, ss(.3, .76, Math.sin(a)));
     }
     return { P: Q, xn, yn, front: Math.sin(a) };
   };
@@ -466,6 +473,11 @@ export function paintFace(M, P, N = 512) {
       mix(c, [skin[0] * 1.03, skin[1] * 0.82, skin[2] * 0.8], clamp(red) * 0.3);
       mix(c, [skin[0] * 1.02, skin[1] * 0.98, skin[2] * 0.82], fm * G2(xn, yn - 0.4, 0.5, 0.2) * 0.25);
       let h = 0, ro = 0.55 - 0.08 * fm * (G2(xn, yn - 0.38, 0.4, 0.18) + G2(xn, yn - (yT + 0.05), 0.12, 0.2)), ao = 1;
+      // Warm cheeks and the narrow shadow where the lower lid meets the face.
+      const flush = fm * G2(ax-.47,yn+.23,.26,.15) * (.6+n1);
+      c[0] *= 1+.064*flush;
+      c[1] *= 1-.06*flush;
+      mulc(c, 1-.12*fm*G2(ax-F.eyeX,yn-F.eyeY+.094,.18,.037)+.055*(n2-.5));
       // pores and fine skin
       const pz = hash2(Math.floor(mu * 2600), Math.floor(mv * 2600), seed + 3), pore = pz > 0.86 ? (pz - 0.86) / 0.14 : 0;
       h += -0.14 * pore * (0.5 + fm) + 0.07 * (n2 - 0.5);
@@ -521,18 +533,18 @@ export function paintFace(M, P, N = 512) {
       // lips: colour, the vermilion edge, vertical lines, gloss on lipstick
       if (lipM > 0) {
         const lipC = P.lipstick ?? [skin[0] * 0.9, skin[1] * 0.58, skin[2] * 0.6];
-        mix(c, lipC, lipM * (P.lipstick ? 0.9 : 0.75));
+        mix(c, lipC, lipM * (P.lipstick ? 0.9 : 0.60));
         h += lipM * (0.06 * Math.sin(xn * 160 + 3 * n2) - 0.2 * G1(yn - tm, 0.008));
         ro = lerp(ro, P.lipstick ? 0.32 : 0.42, lipM);
       }
-      mix(c, [skin[0] * 0.3, skin[1] * 0.15, skin[2] * 0.13], fm * box(xn, mw, 0.03) * G1(yn - tm, 0.005) * 0.8);
+      mix(c, [skin[0] * 0.3, skin[1] * 0.15, skin[2] * 0.13], fm * box(xn, mw, 0.03) * G1(yn - tm, 0.009) * 0.87);
       // brows: a stroke field along each brow's curve
       {
         const bx = (ax - F.browGap) / (F.browLen - F.browGap);
         if (bx > -0.08 && bx < 1.1 && fm > 0) {
           const cy = F.browY + F.browArch * Math.sin(clamp(bx) * PI * 0.9) - F.browTilt * (bx - 0.4) - 0.01;
-          const th = F.browThick * (1 - 0.55 * clamp(bx)) * (1 - 0.3 * clamp(-bx * 10));
-          const dyb = yn - cy, inb = ss(th, th * 0.55, Math.abs(dyb)) * ss(-0.08, 0.04, bx) * ss(1.1, 0.95, bx);
+          const th = F.browThick * (0.84 - 0.49 * clamp(bx)) * (1 - 0.3 * clamp(-bx * 10));
+          const dyb = yn - cy, inb = ss(th, th * 0.55, Math.abs(dyb)) * ss(-0.05, 0.13, bx) * ss(1.08, 0.84, bx);
           const strand = vn(mu * 300 * 1.2 + dyb * 40 * sxn, mv * 900 - mu * 600 * sxn, seed + 13 + (sxn > 0 ? 0 : 50));
           const dens = inb * clamp(0.45 + 1.1 * (strand - 0.5) + 0.2) * (1 - 0.5 * (P.browSparse ?? 0) * vn(mu * 400, mv * 400, seed + 2));
           mix(c, brow, clamp(dens * 1.3) * 0.92); h += 0.6 * dens; ro = lerp(ro, 0.7, dens);
@@ -618,7 +630,7 @@ export function paintEye(iris, N = 128, seed = 3, glow = false, hero = false) {
     let c = [0.66, 0.62, 0.58], h = 0, ro = 0.2;
     const vein = Math.pow(1 - Math.abs(2 * vn(a * 9, r * 6, seed) - 1), 14) * ss(0.6, 0.95, r);
     c = [lerp(c[0], 0.78, vein * 0.6 + 0.2 * ss(0.7, 1.0, r)), lerp(c[1], 0.48, vein * 0.6 + 0.15 * ss(0.7, 1.0, r)), lerp(c[2], 0.46, vein * 0.6 + 0.15 * ss(0.7, 1.0, r))];
-    const IR = hero ? .45 : .54, PR = hero ? .20 : .2;
+    const IR = hero ? .424 : .47, PR = .21;
     if (r < IR + 0.03) {
       const fib = vn(a * 40 / PI, r * 3, seed + 1), k = ss(IR + 0.03, IR - 0.02, r);
       const ic = [iris[0] * (0.5 + 0.45 * fib), iris[1] * (0.5 + 0.45 * fib), iris[2] * (0.5 + 0.45 * fib)];
@@ -629,8 +641,8 @@ export function paintEye(iris, N = 128, seed = 3, glow = false, hero = false) {
     }
     const lidS = lerp(0.5, 1, ss(-0.26, 0.04, v)) * lerp(0.72, 1, ss(0.9, 0.5, Math.abs(u) * 2.1)); // the upper lid's shadow on the ball, the corners sunk: an eye sits in its socket
     // A soft window reflection survives the mip used by the roster camera.
-    if (hero) {
-      const glint = G2(u + .085, v + .064, .057, .044);
+    if (!glow) {
+      const glint = G2(u + .085, v + .064, .047, .037);
       const bounce = G2(u - .058, v - .117, .097, .046);
       for (let k = 0; k < 3; k++) c[k] = lerp(c[k] + .23*bounce, 1.22, glint);
     }

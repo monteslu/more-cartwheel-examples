@@ -542,7 +542,15 @@ export function faceSkin(spec) {
         mulc(o, 1 - .25*smooth(.91,.99,fleck)*near(.029,-.025,.035,.011));
       }
       const hollow = near(.055, -.048 + .45 * (ax - .05), .024, .019);
-      mulc(o, 1 - .18 * socket - .14 * hollow - .09 * near(.011, -.037, .011, .007));
+      // Let the new orbital and cheek planes take the key light. Keep the
+      // crease under the lower lid and the warm lower cheek at portrait distance.
+      const trough = near(.028, -.010 - .18*(ax-.027), .016, .0036);
+      mulc(o, 1 - .11*socket - .082*hollow - .12*trough - .08*near(.011,-.037,.011,.007));
+      const flush = near(.040, -.031, .022, .017) * (.55 + mott);
+      o.r *= 1 + .055*flush;
+      o.g *= 1 - .054*flush;
+      o.b *= 1 - .027*flush;
+      mulc(o, 1 + .09*(fine-.5) + .06*(mott-.5));
       if (spec.stubble) {
         const edge = -.071 + .036 * smooth(.024, .078, ax);
         const tip = edge + .0035 * (fine - .5);
@@ -565,8 +573,8 @@ export function faceSkin(spec) {
     if (lipm > 0) {
       const edge = M.up > M.lo ? 1 - Math.min(1, M.su) : 1 - Math.min(1, M.sl);
       const lc = lipCol.map((c, i) => c * (0.85 + 0.15 * (1 - edge)) * (1 - 0.12 * edge * edge));
-      mixc(o, lc, lipm * .83);
-      mulc(o, 1 - .43 * G(y-M.yl,.0012) * M.q * smooth(.2,.6,front));
+      mixc(o, lc, lipm * (spec.lip ? .83 : .61));
+      mulc(o, 1 - .60 * G(y-M.yl,.0013) * M.q * smooth(.2,.6,front));
       o.ro = lerp(o.ro, 0.36, lipm); o.h += lipm * (0.12 * Math.pow(Math.abs(Math.sin(x * 2600 + 2 * fine)), 3) - 0.06);
     }
     // brows: a dense underlay along the brow so skin never shows between the strands
@@ -574,7 +582,7 @@ export function faceSkin(spec) {
       const bu = Math.min(1, Math.max(0, (ax - 0.0105) / 0.0445)), yc = 0.0175 + 0.0075 * Math.sin(Math.min(1, bu * 1.15) * Math.PI * 0.82) * arch - 0.0035 * bu * bu;
       const band = (0.0058 - 0.0034 * bu) * bthick * 0.5, k = smooth(band * 1.6, band * 0.6, Math.abs(y - yc)) * smooth(0.008, 0.012, ax) * smooth(0.058, 0.052, ax);
       const hairy = 0.5 + 0.5 * Math.pow(Math.abs(Math.sin((x * 900 + y * 1500) + fine * 6)), 2);
-      mixc(o, spec.brow, 0.62 * k * hairy); o.ro = lerp(o.ro, 0.7, k);
+      mixc(o, spec.brow, 0.49 * k * hairy); o.ro = lerp(o.ro, 0.7, k);
     }
     // the hairline: the scalp under hair carries the hair's colour (roots between cards and clumps)
     if (spec.hair && spec.hairline) {

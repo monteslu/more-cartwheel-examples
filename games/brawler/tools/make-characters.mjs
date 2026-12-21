@@ -180,7 +180,7 @@ function headOf(sp, world) {
     features.relax = sp.face?.relax ?? .96;
     features.naso *= .8;
   }
-  const M = headModel({ hc, R, RZ, HY, HS, ring }, features);
+  const M = headModel({ name: sp.name, depth: K.d, hc, R, RZ, HY, HS, ring }, features);
   HEADS.set(sp.name, M);
   return M;
 }
@@ -2157,7 +2157,7 @@ function shading(cls, t, sp) {
   if (cls === 'pomade') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((x) => 0.02 + 0.06 * x), sheenRoughnessFactor: 0.5 }; ext.KHR_materials_specular = { specularFactor: 0.12 }; ext.KHR_materials_anisotropy = { anisotropyStrength: 0.25, anisotropyRotation: PI / 2 }; }
   if (cls === 'fur') { ext.KHR_materials_sheen = { sheenColorFactor: t.map((x) => 0.02 + 0.15 * x), sheenRoughnessFactor: 0.6 }; ext.KHR_materials_specular = { specularFactor: 0.15 }; }
   if (cls === 'leather') ext.KHR_materials_clearcoat = { clearcoatFactor: 0.35, clearcoatRoughnessFactor: 0.38 };
-  if (cls === 'eye') { ext.KHR_materials_clearcoat = { clearcoatFactor: 0.7, clearcoatRoughnessFactor: 0.09 }; ext.KHR_materials_ior = { ior: 1.376 }; }
+  if (cls === 'eye') { ext.KHR_materials_clearcoat = { clearcoatFactor: 0.28, clearcoatRoughnessFactor: 0.2 }; ext.KHR_materials_ior = { ior: 1.376 }; }
   if (cls === 'enamel') ext.KHR_materials_specular = { specularFactor: 0.6 };
   return { ext };
 }

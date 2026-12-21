@@ -6,6 +6,13 @@ Street Toughs is the game in `games/brawler/`. One to four players fight through
 and up and down its width, fight a crowd that surrounds you, break crates and barrels for food and weapons,
 beat a mini boss and a boss at the end of every stage.
 
+All four heroes and fourteen other characters have individual facial shapes.
+The [shared face generator](../../scripts/faces/README.md) fits Google GNM
+Head geometry to each rig offline. The cart contains the finished models
+and the [Apache 2.0 notice](assets/GNM-LICENSE.txt).
+
+![Mika on the Street Toughs selection screen](art/shot-5.jpg)
+
 ## Controls
 
 The game reads pads only and names no keys: every wasmcart host maps the keyboard to pad 0 with its own keymap.

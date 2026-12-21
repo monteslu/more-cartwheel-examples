@@ -1,7 +1,9 @@
 fighter: credits and licences
 
-Everything in this game is made by its own code (tools/ and the C sources): the characters, the stages, the
-textures, the sounds and the music. Nothing is downloaded.
+Facial geometry incorporates modified depth samples from Google GNM Head v4.0.
+Copyright 2026 Google LLC. Apache License 2.0, see assets/GNM-LICENSE.txt.
+https://huggingface.co/google/gnm-v4
+The offline generator fits the samples to the game's own skinned characters.
   tools/make-textures.mjs, texlib.mjs   every PBR texture set (albedo, normal, occlusion-roughness-metal, emissive)
   tools/make-characters.mjs, charmesh.mjs   the five fighters and the crowd (skinned glb files)
   tools/make-world.mjs, mesher.mjs, gltf-writer.mjs   the three stage backgrounds
