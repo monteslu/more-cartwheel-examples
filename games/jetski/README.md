@@ -1,5 +1,7 @@
 # jetski
 
+For the standalone PSP build, see [Jetski for PSP](psp/README.md).
+
 A wave racing game in five places, each with its own water, land and light. Six riders race three laps. The water is the
 track: it moves, its swells throw you into the air, and on each course it changes as the race goes on.
 

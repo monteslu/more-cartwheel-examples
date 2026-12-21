@@ -1,5 +1,11 @@
 # Changelog
 
+## Jetski PSP 0.1.0 preview
+
+- Add an experimental PSP edition of Jetski. Race against five opponents on five circuits
+  in PPSSPP with three water conditions, jumps and boost. The PSP ELF is a
+  separate download. The Jetski cart is unchanged.
+
 ## 0.70.16
 
 - Fighter and Street Toughs have 32 distinct faces shaped with Google GNM

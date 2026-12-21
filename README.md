@@ -106,6 +106,8 @@ controls and the power-up list).
 
 ### jetski
 
+The [PSP homebrew edition](games/jetski/psp/README.md) brings the five circuits to PPSSPP with a dedicated 480×272 renderer.
+
 ![Jetski approaching a ramp between sunlit sandstone walls in Red Reach](docs/screenshots/jetski.jpg)
 
 Nudge the stick left or right after takeoff to adjust your landing. Come down level and feel the hull bounce as it meets the water.
