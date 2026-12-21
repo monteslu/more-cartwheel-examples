@@ -108,6 +108,8 @@ controls and the power-up list).
 
 ![Jetski approaching a ramp between sunlit sandstone walls in Red Reach](docs/screenshots/jetski.jpg)
 
+Nudge the stick left or right after takeoff to adjust your landing. Come down level and feel the hull bounce as it meets the water.
+
 Watch the riders lean into a turn and brace against the waves. The number on each vest matches the stand-up hull.
 
 Try the [stand-up race craft](games/jetski/README.md#the-craft) for tight turns, submarines and pole stands. Your choice applies to the entire field.

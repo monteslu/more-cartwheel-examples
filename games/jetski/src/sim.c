@@ -103,6 +103,7 @@ static bool seat_driven(void) {
 float g_finish_hold = FINISH_HOLD;
 float g_finish_times[RACERS]; /* every racer's time when the results came up */
 int g_trick_guard = 1; /* trick_guard 0: a press on any hop starts a trick, the trick gate's control */
+int g_air_control = 1; /* sw air_control 0: yaw only and no rebound */
 int g_fair = 1; /* fair 0: every hop off the sea priced as a deliberate landing, the gate's control */
 int g_land_hist[21]; /* the human seat's landings by the share of speed kept, in twentieths */
 /* ramp_try: can a rider, by the craft's real handling, go from the buoy before a ramp over it and past the next buoy right? (tests/jetski-ramp-reach.mjs) */
@@ -652,6 +653,16 @@ static void craft_tick(craft *c, int idx, float dt) {
   if (!c->air) sx = s.normal.x * G_ACC * 1.15f * c->wet * dt, sz = s.normal.z * G_ACC * 1.15f * c->wet * dt;
   c->vx = wvx + fx * nvf + rx * vl + sx;
   c->vz = wvz + fz * nvf + rz * vl + sz;
+  /* Bend the flight path a few degrees without adding speed. Taper the
+   * authority on long flights so holding a direction cannot turn us around. */
+  bool player = c->human && !seat_driven() && g_air_control;
+  if (player && c->air && c->steer != 0 && c->spill <= 0 && c->dive_t <= 0 && c->air_time > 0.08f) {
+    float turn = 0.085f * c->steer * clampf(1.5f - c->air_time, 0.25f, 1) * dt;
+    float sn, cs, vx = c->vx;
+    cw_sincos(turn, &sn, &cs);
+    c->vx = vx * cs - c->vz * sn;
+    c->vz = vx * sn + c->vz * cs;
+  }
   c->vy += ay * dt;
   /* the pump: leaning back up a face and throwing forward at the top adds lift */
   if (!c->air && c->in.lean < -0.5f && c->load > 0.5f && c->lean > -0.3f) {
@@ -849,6 +860,9 @@ static void craft_tick(craft *c, int idx, float dt) {
       if (c->legout > 0.12f) keep *= 0.85f, c->legout = 0, c->leg_paid = true; /* came down with a foot out */
       c->vx *= keep, c->vz *= keep;
       c->land_keep = keep;
+      /* Store a fraction of a level water impact until the hull compresses. */
+      if (player && !land && !c->on_ramp && c->spill <= 0 && nose < 0.3f && e2 < 0.75f)
+        c->rebound = clampf((hit - 3.0f) * 0.28f, 0, 2.8f) * (1 - e2);
       if (c->human && c->air_time > 0.2f) g_land_hist[(int)(clampf(keep, 0, 1) * 20.0f)]++;
       bool clean = e2 < 0.25f && c->air_time > 0.6f;
       if (clean) { c->boost = 1; if (c->meter < 5) c->meter++; c->flash_ok = 1; }
@@ -859,6 +873,17 @@ static void craft_tick(craft *c, int idx, float dt) {
     }
     c->air_time = 0;
     c->air_rise = c->y;
+  }
+  /* Return that energy once, then let buoyancy and drag settle the hull. */
+  if (c->rebound > 0) {
+    if (c->air || land || c->on_ramp || c->dive_t > 0 || c->spill > 0 || !player) c->rebound = 0;
+    else if (hm - c->y + lift - sink >= 0.21f) {
+      /* A fast hull runs up the face as well as rising with the water.
+       * Account for that climb so the wave cannot swallow the rebound. */
+      float climb = vf * (hb - hs) / 2.3f + vl * (hq - hp) / 1.1f;
+      c->vy = s.velocity.y + c->rebound + clampf(climb, 0, fminf(c->rebound, 2.2f));
+      c->rebound = 0;
+    } else if (c->vy >= s.velocity.y) c->rebound = 0;
   }
   /* the stand-up's tricks on the water. A submarine: on the plane, the rider stamps the nose under and the hull runs on
    * under the surface for a second and bursts back out. A pole stand: up onto the hood at the pole's foot, standing tall,

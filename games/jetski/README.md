@@ -69,7 +69,7 @@ visor view cuts back outside until the rider recovers.
 
 | Pad | |
 |---|---|
-| Left stick, d-pad | Steer, and lean the rider into the turn |
+| Left stick, d-pad | Steer and lean into turns. In the air, nudge your landing left or right |
 | Stick down | Lean back: a tighter carve that costs speed. Throw it forward at a crest to jump higher |
 | South face button, right trigger | Throttle |
 | West face button | In the air: a barrel roll, a back flip with the stick pulled back, a front flip with it pushed forward |
@@ -84,6 +84,11 @@ left. The next one stands larger than the rest, and an arrow on screen sits over
 At full power every clean buoy and every trick charges a turbo, up to three in hand, shown by the chips over the arrows. A turbo in hand is a risk: pass a buoy on its wrong side and the store empties (the chips flash red and the screen says TURBO LOST). Five misses end your race, and the dots under the lap count show how many you have. So do five seconds away from the course,
 with a warning counting them down. Too much stick scrubs speed, and a long hard slide throws you off. The game does not nag: the same mistake made again within a few seconds is answered quietly, and after that only by the miss dots.
 Big ramps stand on piles along each course, some on the racing line and some off it: timber slipways on Crater Atoll, Cold Sound and Red Reach, painted steel in the port and on the open sea. Two masts at each one's lip carry chequered boards and amber lamps, so a jump reads from far down the course. They do not move: the sea comes and goes on their legs, the swell is held down around them, and the same approach gives the same jump, well over two seconds in the air, long enough for a trick. Each press of the trick button is one trick; land mid-trick and you are off the craft. From the side or behind a ramp is a wall.
+Steer early in a jump to move your landing a little to either side.
+The strongest correction comes just after takeoff. Release the stick to
+hold that line. Land level for a small bounce that grows with the impact.
+A nose dive or a wipeout still has its usual consequences.
+
 Four of the courses have a bigger ramp or two for far more air, close to three seconds. Push the stick forward in the air and the nose follows your line down: come down steep like that and you pierce the water, go under for a moment and come back up still going. Tail first, or dropping nose down off your line or straight down, throws you off. Landing straight keeps your speed and a long clean landing gives you a shove; nose down costs you most of it, and leaning
 back on the way in saves some. Start or Esc pauses, with restart and quit.
 

@@ -123,7 +123,7 @@ typedef struct craft {
   float wet, speed, surf;         /* share of hull in the water; horizontal speed; water height under the craft */
   float top;                      /* top speed now */
   bool air, big_splash;
-  float air_time, air_rise;
+  float air_time, air_rise, rebound;
   int trick_kind, last_trick;     /* 0 none, 1 barrel roll, 2 back flip */
   float trick_t, trick_dir;
   int meter;                      /* 0..5 */

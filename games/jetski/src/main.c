@@ -261,6 +261,7 @@ static void cmd_switch(int argc, const char **argv, cw_reply *r) {
     else if (!strcmp(argv[1], "rev_bog")) g_rev_bog = (int)v;
     else if (!strcmp(argv[1], "steer_curve")) g_steer_curve = (int)v;
     else if (!strcmp(argv[1], "gfx_open_press")) { extern int g_gfx_open_press; g_gfx_open_press = (int)v; } /* 1: the Graphics page reads the press that opened it (tests/jetski-graphics-open.mjs control) */
+    else if (!strcmp(argv[1], "air_control")) { extern int g_air_control; g_air_control = (int)v; }
     else if (!strcmp(argv[1], "deep")) { extern int g_deep; g_deep = (int)v; }
     else if (!strcmp(argv[1], "sit_lift")) { extern int g_sit_lift; g_sit_lift = (int)v; }
     else if (!strcmp(argv[1], "wl_part")) { extern int g_wl_part; g_wl_part = (int)v; }

@@ -1,5 +1,6 @@
 // What a rider does in the air, by the pad on the cart through romdev, GL and WebGPU. A ride up a ramp from a run-up, stick and buttons only once it is flying.
 //   big ramp: more air than a normal one on the same course. Control: the normal one fails the same bound.
+//   air control: steer off the takeoff line without gaining speed, then compare level landings with the rebound off and on.
 //   flips: the hull's pitch turns one whole turn, up and over for a back flip and nose first for a front flip, and it lands with no wipeout. Control: a barrel roll on the same button turns the roll and not the pitch.
 //   kick: the foot goes out to the side as the rider is posed, and stays in its well with no press. Pictures of both are kept to look at.
 //   ways down: nose down along the line of flight goes under the surface and comes back up with no wipeout, off a big ramp and a normal one. Tail first is a wipeout that never goes under; a flat landing does neither.
@@ -55,7 +56,7 @@ const F = ['fly.tick', 'fly.flights', 'race.tick', 'p0.air_time', 'fly.land_tick
  * 'land' (held until it is down; looked for every 6 frames). The answer is the flight's measures once it has been back
  * on top for `after` ticks (a picture at the first tick with shotAir of air, when asked).
  */
-async function ride(course, ramp, stick, until, { pre = '', shotAir = -1, shot = null, after = 150 } = {}) {
+async function ride(course, ramp, stick, until, { pre = '', shotAir = -1, shot = null, after = 150, probe = false } = {}) {
   await hold([[{}, 1]]);
   await cmd(`course ${course}`); await cmd('no_dq 1'); await cmd('swell 0.5');
   if (pre) await cmd(pre);
@@ -72,6 +73,8 @@ async function ride(course, ramp, stick, until, { pre = '', shotAir = -1, shot =
   let s = await advance(GAS, 804, 'fly.flights', n0 + 1, until === 'land' ? LOOK : FROM);
   // the stick from the flight's first tick: the ticks the run-up's look already ran had the gas alone
   let k = +s['race.tick'] - +s['fly.tick'];
+  const snapshot = () => rdAll(['p0.pos', 'p0.vel', 'p0.air_time', 'p0.steer']);
+  const start = probe ? await snapshot() : null;
   const pad = (i) => ({ ...GAS, ...stick(i) });
   if (until === 'land') {
     // held while it flies: a look every 6 frames for the tick it is down, then the gas alone
@@ -82,6 +85,7 @@ async function ride(course, ramp, stick, until, { pre = '', shotAir = -1, shot =
     for (; k < until; k++) { const p = pad(k); if (list.length && JSON.stringify(list.at(-1)[0]) === JSON.stringify(p)) list.at(-1)[1]++; else list.push([p, 1]); }
     if (list.length) await hold(list);
   }
+  const mid = probe ? await snapshot() : null;
   if (shot) {
     // the picture: the first frame after a tick with shotAir of air
     s = await rdAll(F);
@@ -100,7 +104,7 @@ async function ride(course, ramp, stick, until, { pre = '', shotAir = -1, shot =
   if (+m['fly.flights'] !== n0 + 1 || +m['race.tick'] !== target)
     throw new Error('Wrong flight or measurement tick (expected ' + target + ') on ramp ' + ramp + ' from ' + n0 + ': ' + JSON.stringify(m));
   await hold([[{}, 1]]);
-  return { flew: true, min: +m['fly.low'], foot: +m['fly.foot'], turnP: +m['fly.turn_pitch'], turnR: +m['fly.turn_roll'], air: +m['p0.air_max'], spills: +m['p0.spills'], dives: +m['p0.dives'], depth: +m['p0.dive_max'], underS: +m['p0.dive_under'], tricks: +m['p0.tricks'], kicks: +m['p0.kicks'], keep: +m['p0.land_keep'], camUnder: +m['cam.under_ticks'], spdEnd: +m['p0.speed'], endH: m['p0.pos'][1] - +m['p0.surf'], down: +m['fly.down_ticks'] };
+  return { start, mid, flew: true, min: +m['fly.low'], foot: +m['fly.foot'], turnP: +m['fly.turn_pitch'], turnR: +m['fly.turn_roll'], air: +m['p0.air_max'], spills: +m['p0.spills'], dives: +m['p0.dives'], depth: +m['p0.dive_max'], underS: +m['p0.dive_under'], tricks: +m['p0.tricks'], kicks: +m['p0.kicks'], keep: +m['p0.land_keep'], camUnder: +m['cam.under_ticks'], spdEnd: +m['p0.speed'], endH: m['p0.pos'][1] - +m['p0.surf'], down: +m['fly.down_ticks'] };
 }
 const f2 = (v) => (+v).toFixed(2);
 const PRESS = 6, FROM = 12; // ticks: the press 0.2 s into the flight, held 0.1 s, the stick 0.5 s from then
@@ -116,6 +120,32 @@ for (const backend of BACKENDS) {
   check('a big ramp gives more air than a normal one', plainB.flew && plainB.air >= plainN.air * AIR_MORE, `${f2(plainB.air)} s against ${f2(plainN.air)} s, bound ${AIR_MORE} times`);
   check('control: the normal ramp against the big one fails the same bound', plainN.flew && plainN.air < plainB.air * AIR_MORE, `${f2(plainN.air)} s is under ${f2(plainB.air * AIR_MORE)} s`);
   check('flat off a big ramp: no wipeout, no dive', plainB.spills === 0 && plainB.dives === 0 && plainB.min > -1, `${plainB.spills} spills, ${plainB.dives} dives, ${f2(plainB.min)} m at the lowest, kept ${f2(plainB.keep)}`);
+  // The waves change the takeoff position. Measure each flight from its own initial velocity.
+  for (const craft of [0, 1]) {
+    const name = craft ? 'stand-up' : 'sit-down';
+    const probe = async (lx, enabled) => {
+      // Reset the wave phase for the two impacts so they meet the same water.
+      if (!lx) await load(backend);
+      await cmd('craft ' + craft);
+      return ride(lv, big, () => ({ axes: { lx, ly: 0 } }), 66,
+        { pre: 'sw air_control ' + enabled, after: 10, probe: true });
+    };
+    const old = await probe(0, 0), flat = await probe(0, 1);
+    check(name + ' level impact rebounds and stays in contact', flat.start['p0.pos'].every((p, i) => Math.abs(p - old.start['p0.pos'][i]) < 0.001) &&
+      flat.endH > old.endH + 0.07 && flat.down === 10 && !flat.spills,
+      `${f2(flat.endH)} m vs ${f2(old.endH)} m, ${flat.down} ticks down`);
+    for (const sign of [-1, 1]) {
+      const { start, mid } = await probe(sign, 1);
+      const [vx,,vz] = start['p0.vel'], speed = Math.hypot(vx, vz);
+      const [x,,z] = mid['p0.pos'], [x0,,z0] = start['p0.pos'];
+      const offset = sign * ((z - z0) * vx - (x - x0) * vz) / speed;
+      const [dx,,dz] = mid['p0.vel'];
+      check(name + ' small airborne correction ' + (sign > 0 ? 'right' : 'left'),
+        mid['p0.air_time'] > start['p0.air_time'] && sign * mid['p0.steer'] > 0.9 && offset > 0.15 && offset < 1.5 && Math.hypot(dx, dz) <= speed + 0.05,
+        `${f2(offset)} m across, ${f2(Math.hypot(dx, dz))} vs ${f2(speed)} m/s`);
+    }
+  }
+  await cmd('craft 0');
   // flips
   const bf = await ride(lv, big, held(1, 'west'), FROM + 30), ff = await ride(lv, big, held(-1, 'west'), FROM + 30), roll = await ride(lv, big, held(0, 'west'), FROM + 30);
   check('a back flip turns the pitch one whole turn, nose up and over', bf.turnP > TURN * 0.9 && bf.turnP < TURN * 1.15 && bf.tricks === 1, `${f2(bf.turnP / TURN)} turns, ${bf.tricks} trick`);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.70.14
+
+- In Jetski, steering just after takeoff shifts your flight path a little.
+  The effect tapers off on long jumps.
+- Both craft rebound on level water landings. The bounce scales with
+  impact speed and leaves dives, wipeouts and trick scoring alone.
+
 ## 0.70.13
 
 - Jetski’s six racers wear panelled wetsuits, numbered flotation vests,
