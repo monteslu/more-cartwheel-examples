@@ -157,7 +157,7 @@ export function headModel(H, F) {
     }
     if (Math.sin(a) > .3) {
       const scale = R / 80, bridge = hc[2] + .76 * HY * H.depth;
-      const depth = fitDepth(field, xn * 32 / F.eyeX, (yn - F.eyeY) * 70 / (F.eyeY - F.tm), (Q[2] - bridge) / scale);
+      const depth = fitDepth(field, xn * 32 / F.eyeX, (yn - F.eyeY) * 70 / (F.eyeY - F.tm), (Q[2] - bridge) / scale, F.softMouth);
       Q[2] = lerp(Q[2], bridge + scale * depth, ss(.3, .76, Math.sin(a)));
     }
     return { P: Q, xn, yn, front: Math.sin(a) };
@@ -498,7 +498,8 @@ export function paintFace(M, P, N = 512) {
       // nasolabial line, forehead lines, crow's feet, frown lines (age and temper)
       const [nd, nt] = seg(ax, yn, 0.17 * F.noseW, yB + 0.02, mw + 0.07, tm - 0.06);
       const naso = fm * G1(nd, 0.012) * ss(0, 0.15, nt) * (0.3 + age);
-      mulc(c, 1 - 0.15 * naso); h -= 1.2 * naso;
+      const crease = F.softMouth ? .25 * naso : naso;
+      mulc(c, 1 - 0.15 * crease); h -= 1.2 * crease;
       if (age > 0) {
         for (const fy of [0.3, 0.37, 0.44]) { const wl = fm * G1(yn - fy - 0.012 * Math.sin(xn * 6 + fy * 9), 0.006) * box(xn, 0.42, 0.15); h -= 1.4 * age * wl; mulc(c, 1 - 0.1 * age * wl); }
         const ca = Math.atan2(yn - F.eyeY, ax - F.eyeX - 0.17), cd = Math.hypot(yn - F.eyeY, ax - F.eyeX - 0.17);

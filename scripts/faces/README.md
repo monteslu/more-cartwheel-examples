@@ -37,7 +37,8 @@ The character name seeds the identity coefficients. Each record starts with
 a 16-byte space-padded name followed by 161 rows of 131 little-endian
 signed 16-bit depths. One unit is 0.01 mm. The eye line and mouth height
 align each model with its game's rig. The fit fades out at the skull edge,
-inner lips and eye pivots. Existing UVs, hair, jaw, eyelids, expression
+inner lips and eye pivots. The `softMouth` option preserves the upper lip
+contour and spreads the transition over the cheeks. Existing UVs, hair, jaw, eyelids, expression
 targets and animation controllers remain in use. Each game includes
 the [Apache 2.0 notice](../../games/fighter/assets/GNM-LICENSE.txt).
 

@@ -180,6 +180,11 @@ function headOf(sp, world) {
     features.relax = sp.face?.relax ?? .96;
     features.naso *= .8;
   }
+  if (['mika','dolly','matron'].includes(sp.name)) {
+    features.softMouth = true;
+    features.browThick *= sp.name === 'mika' ? .55 : .63;
+    features.naso *= .4;
+  }
   const M = headModel({ name: sp.name, depth: K.d, hc, R, RZ, HY, HS, ring }, features);
   HEADS.set(sp.name, M);
   return M;

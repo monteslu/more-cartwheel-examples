@@ -140,8 +140,8 @@ function features(x, y, phi, L) {
     const dxs = b[0] - a[0], dys = b[1] - a[1], t = clamp(((ax - a[0]) * dxs + (y - a[1]) * dys) / (dxs * dxs + dys * dys), 0, 1);
     const px = a[0] + dxs * t, py = a[1] + dys * t, dd = Math.hypot(ax - px, y - py), side = Math.sign((ax - px) * -dys + (y - py) * dxs);
     const along = ss(-0.1, 0.15, t) * ss(1.15, 0.8, t);
-    dz -= 0.0011 * (0.15 + L.age) * G(dd, 0.0016) * along;
-    if (side > 0) dz += 0.0016 * G(dd - 0.0045, 0.0045) * along;
+    dz -= (L.softMouth ? .00035 : .0011) * (0.15 + L.age) * G(dd, 0.0016) * along;
+    if (side > 0) dz += (L.softMouth ? .00045 : .0016) * G(dd - 0.0045, 0.0045) * along;
   }
   // lips: rolled out from the mouth line, the upper with a bow and a fine ridge at its edge, the lower fuller; the line
   // itself turns in to the slit
@@ -164,7 +164,7 @@ export function faceLayout(headBone, sp) {
   const Fw = F.width ?? 1, Fl = F.length ?? 1;
   const yE = headBone[1] + 0.128 * (sp.head ?? 1);
   const L = {
-    field: faceField(sp.name), HS, Fw, Fl, yE, zoff: 0.006 * HS,
+    field: faceField(sp.name), softMouth: !!F.softMouth, HS, Fw, Fl, yE, zoff: 0.006 * HS,
     eyeX: 0.0318 * (F.eyeSpread ?? 1), eyeSize: F.eyeSize ?? 1, eyeR: 0.0119 * (F.eyeSize ?? 1),
     mouthY: -0.0705, mouthW: 0.0245 * (F.mouthW ?? 1), noseK: sp.nose ?? 1,
     outerSocket: sp.lod ? .0205 : .0135, jawW: sp.jaw ?? 1, brow: F.brow ?? 1, cheek: F.cheek ?? 1, hollow: F.hollow ?? 0.6, lips: F.lips ?? 1, chin: F.chin ?? 1, age: F.age ?? 0,
@@ -189,7 +189,7 @@ function headPoint(y, phi, L) {
   const [kr, dz] = features(x0, y, phi, L);
   const x=x0*(1+kr), z=S.cz+(z0-S.cz)*(1+kr)+dz;
   if(!L.field || Math.abs(phi)>1.35) return [x,y,z];
-  const depth=fitDepth(L.field,x*32/L.eyeX,y*1000,z*1000-94);
+  const depth=fitDepth(L.field,x*32/L.eyeX,y*1000,z*1000-94,L.softMouth);
   return [x,y,lerp(z,(depth+94)*.001,ss(1.35,.85,Math.abs(phi)))];
 }
 /** the front surface point at (x, y) (unit), by bisection on the angle, and its outward normal */
@@ -349,13 +349,13 @@ export function buildHead(ctx) {
         const yc = 0.0175 + (0.0075 * Math.sin(Math.min(1, u * 1.15) * PI * 0.82) * arch) - 0.0035 * u * u;
         const band = (0.0058 - 0.0034 * u) * thick, yb = yc + (rnd() - 0.5) * band;
         const ang = lerp(.86, 0.05, Math.min(1, u * 1.6)) - 0.35 * ss(0.6, 1, u) + (rnd() - 0.5) * 0.25; // from the horizontal, toward the tail
-        const len = (0.0062 + 0.003 * rnd()) * (u < 0.15 ? 0.8 : 1);
+        const len = (sp.face?.strandScale ?? 1) * (0.0062 + 0.003 * rnd()) * (u < 0.15 ? 0.8 : 1);
         // Seat the inner brow in the ridge, especially when it pinches.
         const lift = 0.0005 + 0.0012 * rnd(), seat = .00085*ss(.62,0,u);
         const s0 = surfAt(sx * xb, yb, L, lift * 0.5-seat);
         const s1 = surfAt(sx * (xb + Math.cos(ang) * len), yb + Math.sin(ang) * len, L, lift + 0.0006-seat);
         const a = W(s0.p), b = W(s1.p), up = norm(cross(norm(sub(b, a)), s0.n));
-        m.cone('brow', a, b, (0.00032 + 0.00021 * rnd()) * L.HS, { ratio: 0.28, U: up, V: s0.n, bone: headB, n: 3, rings: 1, tag: 'brow' + sd, pow: 1 });
+        m.cone('brow', a, b, (0.00032 + 0.00021 * rnd()) * (sp.face?.strandScale ?? 1) * L.HS, { ratio: 0.28, U: up, V: s0.n, bone: headB, n: 3, rings: 1, tag: 'brow' + sd, pow: 1 });
       }
     }
   }

@@ -42,6 +42,9 @@ try {
     await rd.cmd('cam 0.46 -3.7 0');
     await shot('close',18);
     await shot('clash',50);
+    await rd.cmd('spawn 11 0 0'); // The Matron
+    await rd.cmd('cam 0.58 0 0');
+    await shot('matron',12);
   }
 } catch(e) {console.error(e);await rd.bye(1);}
 await rd.bye(0);

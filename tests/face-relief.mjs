@@ -20,6 +20,8 @@ for (const [game,cast] of [
     assert(roots.includes('models/'+name+'.glb'));
     // The nose projects past the cheeks. The blink pivot, inner lip
     // and perimeter stay fixed for any incoming model depth.
+    for (const [x,y] of [[0,-55],[15,-59],[-15,-59],[25,-65]])
+      assert.equal(fitDepth(field,x,y,-5,true),-5,name+' upper lip');
     assert(fitDepth(field,0,-32,0)>fitDepth(field,35,-32,0)+3,name);
     for(const [x,y] of [[32,0],[-32,0],[0,-70],[65,0],[0,50],[0,-110]])
       assert.equal(fitDepth(field,x,y,-5),-5,name);
